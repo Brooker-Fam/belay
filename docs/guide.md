@@ -35,12 +35,18 @@ what you can see, made from the code that collects it.
 
 Privacy, in the project's own words (principle 5, [CLAUDE.md](../CLAUDE.md)):
 
-> **Private by default.** All data stays on the family's server. No analytics, telemetry, ads
-> or crash-reporting SDKs; no Firebase, Google Play services or ML Kit in the agent. The server
-> never sends family data in readable form to anyone, and never calls an AI: the parent's own
-> MCP client is the only AI. Its only outbound requests are reading an allowlisted AI client's
-> public metadata document (no family data) and end-to-end encrypted push to a parent's own
-> browser. Settings decide which data categories AI clients may read.
+> **Private by default.** A family's data stays on its Belay server: its own, or one whose
+> operator it chose at sign-up, walled off from every other family's. No analytics, telemetry,
+> ads or crash-reporting SDKs; no Firebase, Google Play services or ML Kit in the agent. The
+> server never sends family data in readable form to anyone, except to the model of Belay's
+> chat: on a server with an AI Gateway key, once a parent accepts the chat's consent card, what
+> they type and the family data the chat reads for them (only the categories Settings allow) go
+> to it through Vercel's AI Gateway, with zero data retention and no training required on every
+> call. The server calls no other AI; otherwise the parent's own MCP client is the only AI. Its
+> other outbound requests are reading an allowlisted AI client's public metadata document (no
+> family data), Google's token endpoint when a parent signs in with Google (no family data),
+> and end-to-end encrypted push to a parent's own browser. Settings decide which data
+> categories AI clients and the chat may read.
 
 Your own choices can send some things elsewhere, and this guide says so where you make them:
 what Claude reads goes to its provider (Anthropic), for the categories you allow; the web

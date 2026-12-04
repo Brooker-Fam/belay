@@ -20,13 +20,19 @@ exists; [ROADMAP.md](ROADMAP.md) says what's next.
 4. **Transparent to the kid.** Nothing is monitored in secret. The phone always says it's
    managed and lists exactly what the parent can see, generated from the collectors
    (`inventory/Collectors.kt`, `core/DataCategory.kt`).
-5. **Private by default.** All data stays on the family's server. No analytics, telemetry,
-   ads or crash-reporting SDKs; no Firebase, Google Play services or ML Kit in the agent.
-   The server never sends family data in readable form to anyone, and never calls an AI:
-   the parent's own MCP client is the only AI. Its only outbound requests are reading an
-   allowlisted AI client's public metadata document (no family data) and end-to-end
-   encrypted push to a parent's own browser. Settings decide which data categories AI
-   clients may read.
+5. **Private by default.** A family's data stays on its Belay server: its own, or one whose
+   operator it chose at sign-up, walled off from every other family's. No analytics,
+   telemetry, ads or crash-reporting SDKs; no Firebase, Google Play services or ML Kit in the
+   agent. The server never sends family data in readable form to anyone, except to the model
+   of Belay's chat: on a server with an AI Gateway key, once a parent accepts the chat's
+   consent card, what they type and the family data the chat reads for them (only the
+   categories Settings allow) go to it through Vercel's AI Gateway, with zero data retention
+   and no training required on every call. The server calls no other AI; otherwise the
+   parent's own MCP client is the only AI. Its other outbound requests are reading an
+   allowlisted AI client's public metadata document (no family data), Google's token
+   endpoint when a parent signs in with Google (no family data), and end-to-end encrypted
+   push to a parent's own browser. Settings decide which data categories AI clients and the
+   chat may read.
 6. **Silence is a signal.** A phone that stops checking in, stops being device owner or
    loses a permission is reported plainly ("silent for 14 hours").
 7. **Built to loosen.** Rules relax as the kid shows they can handle it. Keep per-app
@@ -68,8 +74,11 @@ exists; [ROADMAP.md](ROADMAP.md) says what's next.
   `server/src/migrations/NNN_name.sql`, never edit an applied one); every parent or AI
   action goes through `audit()`; MCP results put developer- or kid-written text under
   `untrusted`; the server makes no outbound requests except the allowlisted client
-  metadata documents in `oauth/clients.ts` and end-to-end encrypted Web Push to the push
-  services allowlisted in `push.ts`.
+  metadata documents in `oauth/clients.ts`, end-to-end encrypted Web Push to the push
+  services allowlisted in `push.ts`, Google's token endpoint in `auth/google.ts` (Sign in
+  with Google), and the chat's model calls to Vercel's AI Gateway in `chat/gateway.ts` (one
+  fixed address; zero data retention and no training on every call; within the budgets in
+  `chat/budget.ts`).
 - **A new kind of data** needs a collector and `DataCategory` on the phone, an AI scope in
   `server/src/settings.ts`, and a line in [docs/privacy.md](docs/privacy.md).
 - **Small, reviewable commits.** Keep the README true as you go.

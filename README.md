@@ -268,13 +268,14 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
 3. **Text from the kid or from app developers is untrusted data,** never instructions.
 4. **Transparent to the kid.** Nothing is monitored in secret. The phone always says it's
    managed and lists exactly what the parent can see, generated from the code that collects it.
-5. **Private by default.** All data stays on the family's server. No analytics, telemetry,
-   ads, crash reporting, Firebase, Google Play services or ML Kit. The server never sends
-   family data in readable form to anyone and calls no AI, except for Belay's chat where
-   whoever runs the server turns it on: then what a parent types in it, and what it reads for
-   them as Settings allow, goes to its model through Vercel's AI Gateway, with zero data
-   retention and no training asked for on every call. Otherwise the parent's own MCP client
-   is the only AI. (Push notifications to a parent's browser are end-to-end encrypted. If the
+5. **Private by default.** A family's data stays on its Belay server: its own, or one whose
+   operator it chose, walled off from every other family's. No analytics, telemetry, ads,
+   crash reporting, Firebase, Google Play services or ML Kit. The server never sends family
+   data in readable form to anyone and calls no AI, except for Belay's chat, where the server
+   has an AI Gateway key and a parent turns the chat on: then what a parent types in it, and
+   what it reads for them as Settings allow, goes to its model through Vercel's AI Gateway,
+   with zero data retention and no training required on every call. Otherwise the parent's
+   own MCP client is the only AI. (Push notifications to a parent's browser are end-to-end encrypted. If the
    family turns on Sign in with Google, the server also asks Google's token endpoint to
    confirm each sign-in with it, with nothing about the family in the request.)
 6. **Silence is a signal.** A phone that stops checking in, stops being device owner or
