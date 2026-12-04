@@ -66,7 +66,8 @@ jobs:
           # The image is this runner's architecture, and both native modules load and work in it.
           test "$(docker exec belay uname -m)" = "$(uname -m)"
           docker exec belay node -e 'import("@node-rs/argon2").then((a) => a.hash("made-up")).then((h) => process.exit(h.startsWith("$argon2id$") ? 0 : 1))'
-          docker logs belay 2>&1 | grep -q "/setup?token="
+          # Not grep -q: it stops at the match, and docker logs, still writing, dies of SIGPIPE (141) under pipefail.
+          docker logs belay 2>&1 | grep "/setup?token=" >/dev/null
           test "$(docker exec belay id -u)" != 0
           code=$(docker exec belay node dist/cli.js create-code "CI phone" 2>/dev/null)
           device='{"manufacturer":"Google","model":"sdk_gphone64_x86_64","android_release":"17","sdk":37,"sdk_full":"37.0","security_patch":"2026-10-05","agent_version_name":"ci","agent_version_code":1,"last_boot_at":0,"timezone":"UTC","device_time":0,"health":{"device_owner":true,"battery_exempt":true,"usage_access":true,"notifications_shown":true,"permissions":[],"standby_bucket":5,"background_restricted":false,"service_running":true,"test_only":true}}'
@@ -95,7 +96,8 @@ jobs:
           # The server is process 1, running as node, and the data directory is node's.
           test "$(docker exec railway awk '/^Uid:/ {print $2}' /proc/1/status)" = 1000
           test "$(docker exec railway stat -c %u /data)" = 1000
-          docker logs railway 2>&1 | grep -q "/setup?token="
+          # Not grep -q: it stops at the match, and docker logs, still writing, dies of SIGPIPE (141) under pipefail.
+          docker logs railway 2>&1 | grep "/setup?token=" >/dev/null
           # An admin command from a root shell runs as node, and leaves nothing of root's in /data.
           docker exec -u 0 railway belay create-code "CI phone" >/dev/null
           test -z "$(docker exec -u 0 railway find /data ! -user node)"
