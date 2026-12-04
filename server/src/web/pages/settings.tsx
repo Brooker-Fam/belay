@@ -6,6 +6,7 @@ import type { PushSubscription } from "../../push.js";
 import { ACTIVITY_DAYS, AI_SCOPES, CALL_DAYS, LOCATION_DAYS, MAP_SITES, MAX_PARENT_NUMBERS, MOBILE_DATA_DAYS, NETWORK_DAYS, OFF_BY_DEFAULT, type Settings, USAGE_MONTHS } from "../../settings.js";
 import { formatAgo, timeZones } from "../../time.js";
 import { ChangePasswordForm, ChoosePasswordForm } from "./auth.js";
+import { NumberRows } from "./help.js";
 import { Csrf, Fold, Layout, Notice, OnThisPage, PostButton, Time, type View } from "../ui.js";
 
 /** Web Push on this browser: the buttons only show once app.js finds the browser can do it. */
@@ -309,12 +310,7 @@ export const SettingsPage: FC<{
             numbers, on every phone that doesn't have its own (a phone's Location and help tab can give it its own), and the contacts marked parent on a
             phone's Calls tab.
           </p>
-          {Array.from({ length: MAX_PARENT_NUMBERS }, (_, i) => settings.parentNumbers[i] ?? { name: "", number: "" }).map((p, i) => (
-            <div class="row">
-              <input type="text" name="name" maxlength={40} value={p.name} placeholder={i === 0 ? "Mom" : "Name"} aria-label={`Name ${i + 1}`} />
-              <input type="text" name="number" value={p.number} placeholder="+15555550100" inputmode="tel" aria-label={`Number ${i + 1}`} />
-            </div>
-          ))}
+          <NumberRows rows={Array.from({ length: MAX_PARENT_NUMBERS }, (_, i) => settings.parentNumbers[i] ?? { name: "", number: "" })} />
           <p class="muted small">In international form: + and the country code, like +15555550100.</p>
           <div>
             <button type="submit">Save numbers</button>

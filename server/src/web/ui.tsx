@@ -317,3 +317,40 @@ export const PostButton: FC<PropsWithChildren<{ view: View; action: string; conf
     </button>
   </form>
 );
+
+/**
+ * Something in a list a parent can change (a limit, a schedule, a place, a contact): its icon, its
+ * name with its chips, and what it is or does under them. Its form folds under "Change or
+ * remove", with Remove after the form's Save, out of the way of a tap meant for something else.
+ * Both name it for a screen reader, which hears every row's.
+ */
+export const EditRow: FC<PropsWithChildren<{ view: View; icon: IconName; name: string; chips?: Child; about: Child; remove: { action: string; confirm: string } }>> = ({
+  view,
+  icon,
+  name,
+  chips,
+  about,
+  remove,
+  children,
+}) => (
+  <div class="rule">
+    <div class="ask-head">
+      <span class="list-icon">
+        <Icon name={icon} />
+      </span>
+      <div>
+        <strong>{name}</strong> {chips}
+        {about}
+      </div>
+    </div>
+    <details class="rule-edit">
+      <summary>
+        Change or remove<span class="sr-only"> {name}</span>
+      </summary>
+      {children}
+      <PostButton view={view} action={remove.action} kind="danger" confirm={remove.confirm}>
+        Remove<span class="sr-only"> {name}</span>
+      </PostButton>
+    </details>
+  </div>
+);

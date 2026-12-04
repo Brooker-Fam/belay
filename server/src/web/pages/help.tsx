@@ -10,6 +10,7 @@ import { distanceWords } from "../../family/location/describe.js";
 import type { FixView } from "../../family/location/store.js";
 import { type HelpView, helpWords } from "../../family/requests.js";
 import { LIMITS } from "../../family/policy.js";
+import type { ParentNumber } from "../../settings.js";
 import { formatAgo } from "../../time.js";
 import { Csrf, Time, type View } from "../ui.js";
 
@@ -113,3 +114,23 @@ export const HelpBanner: FC<{ requests: HelpView[]; showDevice: boolean }> = ({ 
       <a href="/requests#help">Open the Requests page</a> to see what they said, call, and mark it seen.
     </div>
   ) : null;
+
+/**
+ * The emergency card's numbers, in Settings and on a phone's Location and help tab: each name
+ * beside its number, under a row naming the two columns (each field has its own name for a
+ * screen reader, so the row is hidden from one).
+ */
+export const NumberRows: FC<{ rows: ParentNumber[] }> = ({ rows }) => (
+  <>
+    <div class="row number-row numbers-head" aria-hidden="true">
+      <span>Name</span>
+      <span>Number</span>
+    </div>
+    {rows.map((p, i) => (
+      <div class="row number-row">
+        <input type="text" name="name" maxlength={40} value={p.name} placeholder={i === 0 ? "Mom" : "Name"} aria-label={`Name ${i + 1}`} />
+        <input type="text" name="number" value={p.number} placeholder="+15555550100" inputmode="tel" aria-label={`Number ${i + 1}`} />
+      </div>
+    ))}
+  </>
+);
