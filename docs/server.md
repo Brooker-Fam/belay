@@ -482,21 +482,21 @@ times a family's monthly budget (with `BELAY_MAX_FAMILIES` set, that's a number 
 
 ### Turning it off
 
-Remove the key (on Fly.io, delete the repository secret, then
-`fly secrets unset BELAY_AI_GATEWAY_API_KEY --app belay-<id>`, or in Fly's dashboard > the app >
-Secrets) and restart: the Chat tab goes, and nothing more is sent. To stop it for a while
-without removing the key, set `BELAY_CHAT_FAMILY_DAILY_BUDGET_MICRO=0`. Each parent's
-conversations stay until they're 90 days old or the parent deletes them, in Settings → Belay's
-chat. To stop the key itself, delete it in Vercel's dashboard.
+Remove the key (on Fly.io, delete the repository secret, then `fly secrets unset
+BELAY_AI_GATEWAY_API_KEY --app belay-<id>`, or in Fly's dashboard > the app > Secrets) and
+restart: the Chat tab goes, and nothing more is sent. To stop it for a while without removing the
+key, set `BELAY_CHAT_FAMILY_DAILY_BUDGET_MICRO=0`. Each parent's conversations stay until they're
+90 days old or the parent deletes them, in Settings → AI access → Belay's chat. To stop the key
+itself, delete it in Vercel's dashboard.
 
 ### What it keeps
 
 On the family's server, for each parent: that they accepted the card, and which version; their
 conversations, what they typed and the chat's answers with their cards, for 90 days, when the
-hourly clean-up deletes them; and what each message cost (the model, the token counts, the
-money: never its words), 90 days too, for the budgets. Never a tool's result: the chat looks
-things up again when it needs them. A parent deletes their own conversations in the chat or in
-Settings → Belay's chat, which also shows what the family's chat cost this month. The server keeps
+hourly clean-up deletes them; and what each message cost (the model, the token counts, the money:
+never its words), 90 days too, for the budgets. Never a tool's result: the chat looks things up
+again when it needs them. A parent deletes their own conversations in the chat or in Settings → AI
+access → Belay's chat, which also shows what the family's chat cost this month. The server keeps
 one total a month of what the chat cost, every family's together, for its own budget.
 
 ## Hosting families

@@ -77,7 +77,7 @@ Disconnect or Revoke ends it at once: its tokens stop working on the next reques
 ## What reaches the AI provider
 
 Whatever a tool returns goes to the AI app's provider (Anthropic, for Claude), under that
-provider's terms. Settings → "What AI apps may read" turns each category off:
+provider's terms. Settings → Family → "What AI apps may read" turns each category off:
 
 - **Apps:** each app's name, package name, version, install and update dates, where it
   came from (Play Store, sideloaded, …), which sensitive permissions it holds (camera,
