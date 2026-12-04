@@ -6,7 +6,9 @@
  *
  * `providers` is the Gateway's `only` for the model: each one is on the Gateway's zero data
  * retention list, trains on nothing, and charges this row. A model with no row can't be priced,
- * and the chat stays off on it (config.ts).
+ * and the chat stays off on it (config.ts). Add a row only for a model that takes the request
+ * exactly as gateway.ts writes it (thinking turned off, no sampling settings, no prefill): some
+ * refuse thinking turned off that way, and every message would fail.
  */
 
 export interface Price {
@@ -32,10 +34,6 @@ export const PRICES: Readonly<Record<string, ModelPrice>> = {
   "anthropic/claude-haiku-5.5": {
     base: { input: 100_000n, cacheRead: 10_000n, cacheWrite: 125_000n, output: 500_000n },
     long: { above: 100_000, price: { input: 500_000n, cacheRead: 50_000n, cacheWrite: 625_000n, output: 2_500_000n } },
-    providers: ANTHROPIC_PROVIDERS,
-  },
-  "anthropic/claude-sonnet-5.5": {
-    base: { input: 2_000_000n, cacheRead: 100_000n, cacheWrite: 2_500_000n, output: 10_000_000n },
     providers: ANTHROPIC_PROVIDERS,
   },
 };
