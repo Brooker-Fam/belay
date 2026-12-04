@@ -24,7 +24,7 @@ import { createPersonalToken } from "../src/oauth/store.js";
 import { digestItems } from "../src/ops/notify.js";
 import { saveSubscription } from "../src/push.js";
 import { getSettings } from "../src/settings.js";
-import { createFamily } from "../src/tenancy.js";
+import { createFamily, deleteFamily } from "../src/tenancy.js";
 import { device, deviceCall, enrollPhone, get, ORIGIN, post, postForm, signIn, testServer, type TestServer } from "./helpers.js";
 import { elements, parseHtml, structureProblems, textOf } from "./html.js";
 
@@ -238,6 +238,26 @@ describe("the versions the server keeps", () => {
     removeFamilyAgentFiles(store, other.familyId);
     expect(existsSync(theirs)).toBe(false);
     expect(() => familyAgentsDir(store, "../elsewhere")).toThrow(AgentFileError);
+  });
+
+  it("keep nothing of an add that waited its turn while its family was deleted, file or folder", async () => {
+    const { t, store, files, apk } = await family();
+    const other = createFamily(t.deps.server, t.now(), "signup");
+    const theirs = familyAgentsDir(store, other.familyId);
+    // This family's add is under way, slowly; the other family's waits its turn.
+    const slow = new Readable({ read() {} });
+    slow.push(apk.bytes.subarray(0, 1000));
+    const first = addAgentFile(t.db, store, t.now(), slow, { code: 3, name: null }, { parentId: null });
+    const second = addAgentFile(other, store, t.now(), fakeApk(files, "theirs.apk").path, { code: 4, name: null }, { parentId: null });
+    // Meanwhile the other family is deleted, and its folder (its parent's page, or the operator's command).
+    expect(deleteFamily(t.deps.server, other.familyId)).toBe(true);
+    removeFamilyAgentFiles(store, other.familyId);
+    slow.push(apk.bytes.subarray(1000));
+    slow.push(null);
+    await expect(first).resolves.toMatchObject({ file: { sha256: apk.sha256 }, existed: false });
+    await expect(second).rejects.toThrow();
+    expect(existsSync(theirs)).toBe(false);
+    expect(readdirSync(store)).toEqual([t.db.familyId]);
   });
 
   it("move a server's files from before families into its family's folder", async () => {
