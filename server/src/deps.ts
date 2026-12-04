@@ -30,7 +30,10 @@ export interface Deps {
    * AI client (claude.ai's), which carries no family data; sending Web Push notices to the
    * parents' own browsers, end-to-end encrypted, at the push services those browsers use; and,
    * when a parent signs in with Google, Google's token endpoint (auth/google.ts), with the code
-   * and the family's own OAuth client, and no family data.
+   * and the family's own OAuth client, and no family data; and, on a server with an AI Gateway
+   * key, the chat's model calls to Vercel's AI Gateway (chat/gateway.ts): what a parent who
+   * accepted the chat's consent card types, and the family data the chat reads for them, as the
+   * family's AI access in Settings allows, with zero data retention asked for on every call.
    */
   fetch: typeof fetch;
   log: (message: string) => void;
