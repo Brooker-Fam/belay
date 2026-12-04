@@ -84,10 +84,14 @@ function retryable(e: GatewayError): boolean {
   return e.status === null || e.status === 408 || e.status >= 500 || (e.status === 200 && e.code !== "stream_too_large");
 }
 
-/** The answer's last line when a model call failed: a limit or the chat being off says so; otherwise whether anything may have changed. */
+/**
+ * The answer's last line when a model call failed: a limit or the chat being off says so (a key
+ * refused, zero data retention refused to the account, or no provider of the model keeping
+ * nothing); otherwise whether anything may have changed.
+ */
 export function stoppedLine(e: GatewayError, wrote: boolean): string {
   if (e.status === 402 || e.status === 429) return LIMIT_MESSAGE;
-  if (e.status === 401 || e.status === 403) return CHAT_OFF;
+  if (e.status === 401 || e.status === 403 || e.code === "no_zdr_providers_available") return CHAT_OFF;
   return wrote ? CHAT_FAILED : CHAT_NO_ANSWER;
 }
 

@@ -129,12 +129,16 @@ async function readCapped(body: ReadableStream<Uint8Array> | null, max: number):
   return new TextDecoder().decode(Buffer.concat(chunks));
 }
 
-/** A refused request's code: Anthropic's `{error: {type}}`, or the Gateway's own `{error: {code}}`. */
+/**
+ * A refused request's code: Anthropic's `{error: {type}}`, the Gateway's own `{error: {code}}`, or
+ * the Gateway's `{error: "words", type}`, as when zero data retention needs a paid account (403
+ * permission_denied) or no provider of the model keeps nothing (400 no_zdr_providers_available).
+ */
 async function errorCode(res: Response): Promise<string> {
   try {
-    const parsed = JSON.parse(await readCapped(res.body, MAX_ERROR_BYTES)) as { error?: unknown };
+    const parsed = JSON.parse(await readCapped(res.body, MAX_ERROR_BYTES)) as { error?: unknown; code?: unknown; type?: unknown };
     const error = typeof parsed.error === "object" && parsed.error !== null ? (parsed.error as { code?: unknown; type?: unknown }) : null;
-    return codeOf(error?.code) ?? codeOf(error?.type) ?? "error";
+    return codeOf(error?.code) ?? codeOf(error?.type) ?? codeOf(parsed.code) ?? codeOf(parsed.type) ?? "error";
   } catch {
     return "error";
   }

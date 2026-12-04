@@ -371,6 +371,12 @@ describe("each model call", () => {
     // The Gateway's own error shape, and a code that isn't one.
     await expect(call(replying(new Response(JSON.stringify({ error: { code: "insufficient_funds" } }), { status: 402 })))).rejects.toMatchObject({ status: 402, code: "insufficient_funds" });
     await expect(call(replying(new Response(JSON.stringify({ error: { type: "a code with words in it" } }), { status: 400 })))).rejects.toMatchObject({ code: "error" });
+    // The Gateway's flat shape: zero data retention on a team without a paid account, or for a model no provider serves that way.
+    const noZdr = { error: "Zero Data Retention (ZDR) requires a paid account. Current plan: hobby.", type: "permission_denied", statusCode: 403 };
+    const paid = await call(replying(new Response(JSON.stringify(noZdr), { status: 403 }))).catch((e: unknown) => e);
+    expect(String(paid)).toBe("GatewayError: AI Gateway 403 permission_denied");
+    const none = { error: "No ZDR (Zero Data Retention) providers available for model: madeup/model.", type: "no_zdr_providers_available", statusCode: 400 };
+    await expect(call(replying(new Response(JSON.stringify(none), { status: 400 })))).rejects.toMatchObject({ status: 400, code: "no_zdr_providers_available" });
     await expect(call(replying(new Response("<html>a proxy's page</html>", { status: 502 })))).rejects.toMatchObject({ status: 502, code: "error" });
     await expect(call(replying(new Response("{}", { status: 200, headers: { "content-type": "application/json" } })))).rejects.toMatchObject({ code: "not_a_stream" });
     const stream = (text: string) => replying(new Response(text, { status: 200, headers: { "content-type": "text/event-stream" } }));
@@ -650,6 +656,13 @@ describe("an answer never ends in silence", () => {
     expect(limited.gateway.sent).toHaveLength(1);
     const keyless = await family({ steps: [{ status: 401, code: "authentication_error" }] });
     expect((await streamed(keyless.t, keyless.me, "Hello")).answer).toBe(CHAT_OFF);
+    // Zero data retention refused: never asked again without it.
+    const unpaid = await family({ steps: [{ status: 403, code: "permission_denied" }] });
+    expect((await streamed(unpaid.t, unpaid.me, "Hello")).answer).toBe(CHAT_OFF);
+    const noZdr = await family({ steps: [{ status: 400, code: "no_zdr_providers_available" }] });
+    expect((await streamed(noZdr.t, noZdr.me, "Hello")).answer).toBe(CHAT_OFF);
+    expect(noZdr.gateway.sent).toHaveLength(1);
+    expect(noZdr.gateway.sent[0]?.body.providerOptions.gateway.zeroDataRetention).toBe(true);
   });
 
   it("shows the help card when the model won't answer", async () => {
