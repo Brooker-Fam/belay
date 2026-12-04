@@ -19,12 +19,15 @@ import {
   CHAT_FAILED,
   CHAT_MAX_OUTPUT_TOKENS,
   CHAT_MAX_STEPS,
+  CHAT_MAYBE_CHANGED,
   CHAT_NO_ANSWER,
+  CHAT_NO_CREDIT,
+  CHAT_NO_CREDIT_OPERATOR,
   CHAT_OFF,
   CHAT_REFUSED,
   CHAT_RETRY_MIN_MS,
   CHAT_TIMEOUT,
-  LIMIT_MESSAGE,
+  CHAT_TRY_LATER,
   STEP_PROMPT_LIMIT,
   TURN_TOKEN_LIMIT,
   capsVerdict,
@@ -88,14 +91,19 @@ function retryable(e: GatewayError): boolean {
 }
 
 /**
- * The answer's last line when a model call failed: a limit or the chat being off says so (a key
+ * The answer's last line when a model call failed: out of credit at the Gateway (who can add to
+ * it: the operator's own parents are told where), the Gateway busy, or the chat off (a key
  * refused, zero data retention refused to the account, or no provider of the model keeping
- * nothing); otherwise whether anything may have changed.
+ * nothing); otherwise whether anything may have changed. After a tool that changes things ran,
+ * each says to check the phone's page.
  */
-export function stoppedLine(e: GatewayError, wrote: boolean): string {
-  if (e.status === 402 || e.status === 429) return LIMIT_MESSAGE;
-  if (e.status === 401 || e.status === 403 || e.code === "no_zdr_providers_available") return CHAT_OFF;
-  return wrote ? CHAT_FAILED : CHAT_NO_ANSWER;
+export function stoppedLine(e: GatewayError, wrote: boolean, operator = false): string {
+  let why: string | null = null;
+  if (e.status === 402) why = operator ? CHAT_NO_CREDIT_OPERATOR : CHAT_NO_CREDIT;
+  else if (e.status === 429) why = CHAT_TRY_LATER;
+  else if (e.status === 401 || e.status === 403 || e.code === "no_zdr_providers_available") why = CHAT_OFF;
+  if (why === null) return wrote ? CHAT_FAILED : CHAT_NO_ANSWER;
+  return wrote ? `${why} ${CHAT_MAYBE_CHANGED}` : why;
 }
 
 /** A call that never reported what it used can still be billed: all of its prompt written to the cache, and the most output. */
@@ -246,7 +254,7 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
           tries++;
           continue;
         }
-        line = stoppedLine(e, wrote);
+        line = stoppedLine(e, wrote, o.operatorFamily);
         break;
       }
       show(dashes.end());

@@ -424,8 +424,11 @@ to the cache; the next ones in it about $0.0005 to $0.001. The most one message 
 one a busy server meets first.
 
 As a second line, give the key a budget of its own in Vercel's dashboard, a little above the
-server's (monthly). Past it the Gateway refuses calls (`402` in the log), and the chat says it's at
-its limit.
+server's (monthly). Past it, or once the account's credit runs out, the Gateway refuses calls
+(`402` in the log), and the chat says it's at its limit for now, until whoever runs the server
+adds to it; the parents of the server's own family are told it's the key's budget or the
+account's credit at Vercel. When the Gateway is busy (`429`), the chat says to try again in a
+few minutes.
 
 ### Turning it on
 

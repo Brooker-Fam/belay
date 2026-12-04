@@ -10,7 +10,24 @@ import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { listAudit } from "../src/audit.js";
 import { createParent, createSession } from "../src/auth/parents.js";
-import { CHAT_DAILY_MESSAGES, CHAT_MAX_STEPS, CHAT_NO_ANSWER, CHAT_OFF, CHAT_FAILED, CHAT_CUT, CHAT_REFUSED, CHAT_BUSY, LIMIT_MESSAGE, MONTH_MESSAGE, capsVerdict, heldNow } from "../src/chat/budget.js";
+import {
+  CHAT_BUSY,
+  CHAT_CUT,
+  CHAT_DAILY_MESSAGES,
+  CHAT_FAILED,
+  CHAT_MAX_STEPS,
+  CHAT_MAYBE_CHANGED,
+  CHAT_NO_ANSWER,
+  CHAT_NO_CREDIT,
+  CHAT_NO_CREDIT_OPERATOR,
+  CHAT_OFF,
+  CHAT_REFUSED,
+  CHAT_TRY_LATER,
+  LIMIT_MESSAGE,
+  MONTH_MESSAGE,
+  capsVerdict,
+  heldNow,
+} from "../src/chat/budget.js";
 import { kidNames, mentionsCrisis } from "../src/chat/crisis.js";
 import { withoutDashes } from "../src/chat/dashes.js";
 import { GATEWAY_HOST, GATEWAY_MESSAGES_URL, GatewayError, streamStep, type StepRequest } from "../src/chat/gateway.js";
@@ -650,10 +667,19 @@ describe("an answer never ends in silence", () => {
     expect((await streamed(t, me, "Block Trail Maps")).answer).toBe(CHAT_FAILED);
   });
 
-  it("says the Gateway's limit is the chat's, and a refused key turns the chat off for now", async () => {
+  it("says what the Gateway's refusal means: busy, out of credit (and where to add it, to the operator's own parents), or the chat off for now", async () => {
     const limited = await family({ steps: [{ status: 429, code: "rate_limit_error" }] });
-    expect((await streamed(limited.t, limited.me, "Hello")).answer).toBe(LIMIT_MESSAGE);
+    expect((await streamed(limited.t, limited.me, "Hello")).answer).toBe(CHAT_TRY_LATER);
     expect(limited.gateway.sent).toHaveLength(1);
+    // Out of credit, or the key's own budget at Vercel spent: the operator's own parents are told where to add to it, another family who can.
+    const spent = await family({ steps: [{ status: 402, code: "insufficient_funds" }, { status: 402, code: "insufficient_funds" }] });
+    expect((await streamed(spent.t, spent.me, "Hello")).answer).toBe(CHAT_NO_CREDIT_OPERATOR);
+    const kestrel = await secondFamily(spent.t, "Kestrel");
+    expect((await streamed(spent.t, kestrel.me, "Hello")).answer).toBe(CHAT_NO_CREDIT);
+    expect(spent.gateway.sent).toHaveLength(2);
+    // After a tool that changes things ran, each says to check the phone's page.
+    const midway = await family({ steps: [{ tools: [{ name: "block_app", input: { device: PHONE, package: "com.example.maps" } }] }, { status: 429, code: "rate_limit_error" }] });
+    expect((await streamed(midway.t, midway.me, "Block Trail Maps")).answer).toBe(`${CHAT_TRY_LATER} ${CHAT_MAYBE_CHANGED}`);
     const keyless = await family({ steps: [{ status: 401, code: "authentication_error" }] });
     expect((await streamed(keyless.t, keyless.me, "Hello")).answer).toBe(CHAT_OFF);
     // Zero data retention refused: never asked again without it.

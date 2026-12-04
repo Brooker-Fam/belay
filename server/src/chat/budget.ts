@@ -35,6 +35,15 @@ export const CHAT_NO_ANSWER = "That answer didn't finish, and nothing changed, s
 export const CHAT_CUT = "That answer got too long to finish. Try asking about one thing at a time.";
 export const CHAT_REFUSED = "The AI model wouldn't answer that. Try asking another way.";
 export const CHAT_BUSY = "Belay is still answering your last message. Wait for it to finish, then send this again.";
+/** The Gateway's 402: the key's own budget at Vercel, or the account's credit, ran out (docs/server.md). */
+export const CHAT_NO_CREDIT = "That's the chat's limit for now, until whoever runs this server adds to it. Everything else works as usual.";
+/** The same, to the parents of the operator's own family: they're the ones who can add to it. */
+export const CHAT_NO_CREDIT_OPERATOR =
+  "Vercel's AI Gateway turned the chat away: the key's budget or the account's credit there has run out. Add to it at vercel.com, and the chat works again. Everything else works as usual.";
+/** The Gateway's 429: too many calls just now. */
+export const CHAT_TRY_LATER = "The chat's AI service is busy right now. Try again in a few minutes. Everything else works as usual.";
+/** After any of those lines, when a tool that changes things had run. */
+export const CHAT_MAYBE_CHANGED = "Check the phone's page before you ask again: a change may already have been made.";
 
 export interface Usage {
   /** The parent's messages today. */
