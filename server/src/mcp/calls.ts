@@ -314,6 +314,7 @@ export function registerCallsTools(server: McpServer, deps: Deps, caller: Caller
         return refused("other", `${MAX_PENDING_PROPOSALS} proposals for ${row.name} are already waiting. Ask the parent to look at them on the Proposals page first.`);
       }
       const made = createProposal(db, now, row.id, { kind: "calls", patch }, reason, { parentId: caller.parentId, clientName: caller.clientName });
+      caller.proposed?.(made.proposal);
       const words = changeWords(made.proposal.change, null);
       if (!made.duplicate && deps.limits.noticesPerPhone.hit(row.id).ok) notifyParents(deps, db, proposalNotice(row.name, caller.clientName, words.gerund));
       return result({

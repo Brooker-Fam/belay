@@ -6,6 +6,7 @@
  * Document allowlist and checks, the cache rules, and loopback redirect matching.
  * Belay adds registered clients (RFC 7591) kept in its database.
  */
+import { CHAT_CLIENT_NAME } from "../chat/store.js";
 import { newId } from "../crypto.js";
 import type { ServerDb } from "../db.js";
 
@@ -86,12 +87,21 @@ function hostOf(uri: string): string {
   }
 }
 
-/** Strips control characters and caps the length of a name an app chose for itself. */
+/** Strips control characters and caps the length of a name an app chose for itself; never Belay's own chat's name. */
 export function cleanName(value: unknown, fallback: string): string {
   if (typeof value !== "string") return fallback;
   // eslint-disable-next-line no-control-regex
   const name = value.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "").trim();
-  return name ? name.slice(0, 60) : fallback;
+  return name ? notTheChat(name.slice(0, 60)) : fallback;
+}
+
+/**
+ * The activity log, proposals and the kid's notices name Belay's own chat "Belay chat" (chat/):
+ * an AI app or a token named so, in any case or spacing, gets "(an AI app)" after it, so it can't
+ * pass for the chat.
+ */
+export function notTheChat(name: string): string {
+  return name.replace(/\s+/g, " ").trim().toLowerCase() === CHAT_CLIENT_NAME.toLowerCase() ? `${name} (an AI app)` : name;
 }
 
 // ── Client ID Metadata Documents ────────────────────────────────────────

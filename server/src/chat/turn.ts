@@ -1,0 +1,296 @@
+/**
+ * One answer to a parent's message: the model with the MCP server's tools, step by step, its words
+ * streamed as they come (dashes rewritten), and the answer saved when it's done, even when the
+ * browser stopped listening halfway.
+ *
+ * An answer never ends in silence. A model call that fails before it showed or ran anything is
+ * asked once more, if there's time; when that can't help, the answer's last line says it stopped,
+ * and whether anything may have changed. Before each model call, the budgets must hold the most it
+ * could cost (budget.ts); a call that fails mid-way is counted as the most it could have cost,
+ * unless the Gateway turned it away (a 4xx) before the model ran. Logs hold a status and a code,
+ * never what anyone said.
+ */
+import type { ChatConfig } from "../config.js";
+import type { DB } from "../db.js";
+import type { Deps } from "../deps.js";
+import {
+  CHAT_CUT,
+  CHAT_FAILED,
+  CHAT_MAX_OUTPUT_TOKENS,
+  CHAT_MAX_STEPS,
+  CHAT_NO_ANSWER,
+  CHAT_OFF,
+  CHAT_REFUSED,
+  CHAT_RETRY_MIN_MS,
+  CHAT_TIMEOUT,
+  LIMIT_MESSAGE,
+  STEP_PROMPT_LIMIT,
+  TURN_TOKEN_LIMIT,
+  capsVerdict,
+  readUsage,
+  roughTokens,
+  worstStep,
+} from "./budget.js";
+import { dashFilter } from "./dashes.js";
+import { GatewayError, type ModelMessage, type StepResult, type ToolResultBlock, streamStep } from "./gateway.js";
+import { costMicro, priceFor, type StepTokens } from "./prices.js";
+import { chatSystem } from "./prompt.js";
+import { addServerSpend, utcMonth } from "./spend.js";
+import { type ChatCard, addMessage, addToTurn, startTurn, threadMessages } from "./store.js";
+import { type ChatTools, chatTools } from "./tools.js";
+import { HISTORY_LOAD, modelWindow } from "./window.js";
+
+/** What the browser hears as an answer is made (web/chat.tsx sends each as a line of JSON). */
+export type TurnEvent =
+  | { t: "help"; reason: "crisis" | "refusal" }
+  | { t: "text"; d: string }
+  | { t: "work"; d: string }
+  | { t: "proposal"; id: string }
+  | { t: "done"; id: string };
+
+/** What the browser shows while a tool runs. */
+const WORK: Record<string, string> = {
+  list_devices: "Looking at the phones",
+  get_device_status: "Checking the phone",
+  get_installed_apps: "Looking at the apps",
+  get_app_changes: "Looking at what changed",
+  list_unreviewed_apps: "Looking at apps to review",
+  get_rules: "Reading the rules",
+  get_policy: "Reading the rules",
+  list_requests: "Reading the requests",
+  get_screen_time: "Looking at screen time",
+  get_calls: "Looking at calls",
+  get_contacts: "Looking at contacts",
+  get_location: "Looking at where the phone is",
+  get_place_events: "Looking at places",
+  get_network_activity: "Looking at network activity",
+  get_mobile_data: "Looking at mobile data",
+  get_server_health: "Checking the server",
+  block_app: "Blocking the app",
+  pause_phone: "Pausing the phone",
+  lock_phone: "Locking the phone",
+  change_screen_time: "Changing screen time",
+  change_calls: "Changing calls",
+  change_wifi_only: "Changing Wi-Fi only apps",
+  mark_apps_reviewed: "Marking apps reviewed",
+  locate_now: "Asking the phone where it is",
+  propose_change: "Writing a proposal",
+};
+export const workWords = (tool: string): string => WORK[tool] ?? "Checking Belay";
+
+/** Worth asking again: no answer, a broken stream, a timeout, the provider's own failure. Never a refusal, a limit or a bad request. */
+function retryable(e: GatewayError): boolean {
+  if (e.code === "request_too_large") return false;
+  return e.status === null || e.status === 408 || e.status >= 500 || (e.status === 200 && e.code !== "stream_too_large");
+}
+
+/** The answer's last line when a model call failed: a limit or the chat being off says so; otherwise whether anything may have changed. */
+export function stoppedLine(e: GatewayError, wrote: boolean): string {
+  if (e.status === 402 || e.status === 429) return LIMIT_MESSAGE;
+  if (e.status === 401 || e.status === 403) return CHAT_OFF;
+  return wrote ? CHAT_FAILED : CHAT_NO_ANSWER;
+}
+
+/** A call that never reported what it used can still be billed: all of its prompt written to the cache, and the most output. */
+const unfinished = (prompt: number): StepTokens => ({ prompt, fresh: 0, cacheRead: 0, cacheWrite: prompt, output: CHAT_MAX_OUTPUT_TOKENS });
+
+export interface TurnOptions {
+  deps: Deps;
+  chat: ChatConfig;
+  db: DB;
+  parent: { id: string; name: string };
+  operatorFamily: boolean;
+  threadId: string;
+  tz: string;
+  /** The parent's message mentions someone being harmed (crisis.ts): the help card goes first. */
+  crisis: boolean;
+  /** Best effort: the browser may be gone. */
+  emit: (event: TurnEvent) => void;
+  /** Tests make these short. */
+  limits?: { timeout: { totalMs: number; stepMs: number; toolMs: number }; retryMinMs: number };
+}
+
+export interface TurnAnswer {
+  id: string | null;
+  text: string;
+  cards: ChatCard[];
+}
+
+/** Answers the newest message in the thread (the parent's, saved already), and saves the answer. Never throws. */
+export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
+  const { deps, chat, db } = o;
+  const limits = o.limits ?? { timeout: CHAT_TIMEOUT, retryMinMs: CHAT_RETRY_MIN_MS };
+  const deadline = Date.now() + limits.timeout.totalMs;
+  const emit = (event: TurnEvent) => {
+    try {
+      o.emit(event);
+    } catch {
+      // The browser left; the answer is still saved.
+    }
+  };
+  const cards: ChatCard[] = [];
+  const proposals: string[] = [];
+  let shown = "";
+  let line: string | null = null;
+  // A tool that changes things began: sending the message again may not be safe.
+  let wrote = false;
+  const say = (delta: string) => {
+    shown += delta;
+    emit({ t: "text", d: delta });
+  };
+  if (o.crisis) {
+    cards.push({ kind: "help", reason: "crisis" });
+    emit({ t: "help", reason: "crisis" });
+  }
+
+  let tools: ChatTools | null = null;
+  let turnId: string | null = null;
+  try {
+    const price = priceFor(chat.model);
+    if (!price) throw new Error("unpriced model");
+    const record = (tokens: StepTokens) => {
+      if (!turnId) return;
+      const id = turnId;
+      const cost = costMicro(price, tokens);
+      db.transaction(() => {
+        addToTurn(db, id, tokens, cost);
+        addServerSpend(deps.server, utcMonth(deps.now()), cost);
+      }).immediate();
+    };
+    const system = chatSystem(o.parent.name);
+    tools = await chatTools(deps, {
+      parentId: o.parent.id,
+      parentName: o.parent.name,
+      db,
+      operatorFamily: o.operatorFamily,
+      proposed: (id) => {
+        if (proposals.includes(id)) return;
+        proposals.push(id);
+        emit({ t: "proposal", id });
+      },
+    });
+    const toolChars = JSON.stringify(tools.definitions).length;
+    const messages: ModelMessage[] = modelWindow(threadMessages(db, o.threadId, HISTORY_LOAD), o.tz);
+    let used = 0;
+    let steps = 0;
+    let tries = 0;
+    for (;;) {
+      if (steps >= CHAT_MAX_STEPS) {
+        line = CHAT_CUT;
+        break;
+      }
+      const prompt = roughTokens(system.length + toolChars + JSON.stringify(messages).length);
+      if (prompt > STEP_PROMPT_LIMIT || used + prompt + CHAT_MAX_OUTPUT_TOKENS > TURN_TOKEN_LIMIT) {
+        line = CHAT_CUT;
+        break;
+      }
+      let verdict: string | null;
+      try {
+        verdict = capsVerdict(readUsage(deps.server, db, o.parent.id, deps.now(), o.tz), chat.budgets, { newMessage: turnId === null, reserve: worstStep(price, prompt) });
+      } catch {
+        verdict = CHAT_OFF;
+      }
+      if (verdict) {
+        line = verdict;
+        break;
+      }
+      turnId ??= startTurn(db, deps.now(), o.parent.id, chat.model);
+      const left = deadline - Date.now();
+      if (left <= 0) {
+        line = wrote ? CHAT_FAILED : CHAT_NO_ANSWER;
+        break;
+      }
+      const dashes = dashFilter();
+      // Whether this step showed any words yet (set from inside the stream's callback).
+      const step = { showed: false };
+      const show = (piece: string) => {
+        if (!piece) return;
+        // Each step's words are a paragraph of their own.
+        if (!step.showed && shown.trim() !== "" && piece.trim() !== "") say("\n\n");
+        if (piece.trim() !== "") step.showed = true;
+        if (step.showed) say(piece);
+      };
+      let result: StepResult;
+      try {
+        result = await streamStep({
+          fetch: deps.fetch,
+          apiKey: chat.apiKey,
+          request: { model: chat.model, maxTokens: CHAT_MAX_OUTPUT_TOKENS, system, tools: tools.definitions, messages, providers: price.providers },
+          signal: AbortSignal.timeout(Math.min(limits.timeout.stepMs, left)),
+          onText: (delta) => {
+            show(dashes.push(delta));
+          },
+        });
+      } catch (error) {
+        const e = error instanceof GatewayError ? error : new GatewayError(null, "error");
+        deps.log(`chat: AI Gateway ${e.status ?? "-"} ${e.code}`);
+        show(dashes.end());
+        // A 4xx was turned away before the model ran, and a request too large was never sent: nothing to count.
+        const notRun = (e.status !== null && e.status >= 400 && e.status < 500) || e.code === "request_too_large";
+        if (!notRun) record(unfinished(prompt));
+        used += prompt + CHAT_MAX_OUTPUT_TOKENS;
+        if (!step.showed && tries < 1 && retryable(e) && deadline - Date.now() >= limits.retryMinMs) {
+          tries++;
+          continue;
+        }
+        line = stoppedLine(e, wrote);
+        break;
+      }
+      show(dashes.end());
+      record(result.tokens);
+      used += result.tokens.prompt + result.tokens.output;
+      steps++;
+      tries = 0;
+      if (result.stopReason === "refusal") {
+        if (!o.crisis) {
+          cards.push({ kind: "help", reason: "refusal" });
+          emit({ t: "help", reason: "refusal" });
+        }
+        line = CHAT_REFUSED;
+        break;
+      }
+      if (result.stopReason === "max_tokens") {
+        line = CHAT_CUT;
+        break;
+      }
+      const calls = result.content.filter((b) => b.type === "tool_use");
+      if (result.stopReason !== "tool_use" || calls.length === 0) break;
+      messages.push({ role: "assistant", content: result.content });
+      const results: ToolResultBlock[] = [];
+      for (const call of calls) {
+        const toolLeft = Math.min(limits.timeout.toolMs, deadline - Date.now());
+        if (result.badInput.has(call.id)) {
+          results.push({ type: "tool_result", tool_use_id: call.id, content: "Its input wasn't a JSON object, so it didn't run.", is_error: true });
+          continue;
+        }
+        if (toolLeft < 1000) {
+          results.push({ type: "tool_result", tool_use_id: call.id, content: "There was no time left to run it.", is_error: true });
+          continue;
+        }
+        emit({ t: "work", d: workWords(call.name) });
+        if (!tools.readOnly(call.name)) wrote = true;
+        const out = await tools.call(call.name, call.input, { signal: AbortSignal.timeout(toolLeft), timeoutMs: toolLeft });
+        results.push({ type: "tool_result", tool_use_id: call.id, content: out.text, ...(out.isError ? { is_error: true } : {}) });
+      }
+      messages.push({ role: "user", content: results });
+    }
+  } catch (error) {
+    deps.log(`chat: the answer stopped (${error instanceof Error ? error.name : "error"})`);
+    line ??= wrote ? CHAT_FAILED : CHAT_NO_ANSWER;
+  } finally {
+    await tools?.close();
+  }
+
+  for (const id of proposals) cards.push({ kind: "proposal", id });
+  if (!line && shown.trim() === "" && proposals.length === 0) line = wrote ? CHAT_FAILED : CHAT_NO_ANSWER;
+  if (line) say(`${shown.trim() ? "\n\n" : ""}${line}`);
+  const text = shown.trim();
+  let id: string | null = null;
+  try {
+    id = addMessage(db, deps.now(), o.threadId, { role: "belay", text, cards });
+  } catch (error) {
+    deps.log(`chat: couldn't save an answer (${error instanceof Error ? error.name : "error"})`);
+  }
+  emit({ t: "done", id: id ?? "" });
+  return { id, text, cards };
+}
