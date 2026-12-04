@@ -333,6 +333,7 @@ a.button.call { background: var(--bad-fill); border-color: var(--bad-fill); colo
 .chat-earlier li { padding: 2px 0; border-bottom: 1px solid var(--line); }
 .chat-earlier li > a { display: inline-block; padding: 10px 0; }
 .chat-earlier time { color: var(--muted); font-size: 0.85rem; }
+.chat-consent h2 { margin-top: 4px; }
 .chat-consent ul { padding-left: 20px; }
 .chat-empty { margin: 8px 0 16px; }
 ol.chat-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
