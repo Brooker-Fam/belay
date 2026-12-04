@@ -6,12 +6,13 @@
  * written and as it changes); every statement in src that names a family's table holds it to its
  * family (a check of the source, below); and a family's handle refuses a statement without @family.
  *
- * By walking: every page and form, the caregiver pages, every MCP tool and prompt, OAuth and the
- * device API, as each of two families, given the other family's ids (its phone's, request's,
- * proposal's, command's, caregiver's, stage's, contact's, place's, AI connection's, browser's,
- * parent's): each answers exactly as it does for ids no family has, shows nothing of the other
- * family, and changes none of its rows. Twin servers, built alike, make the comparison: one is
- * given the other family's ids, its twin made-up ids of the same shape.
+ * By walking: every page and form (Belay's chat's among them), the caregiver pages, every MCP tool
+ * and prompt, OAuth and the device API, as each of two families, given the other family's ids (its
+ * phone's, request's, proposal's, command's, caregiver's, stage's, contact's, place's, AI
+ * connection's, browser's, parent's, chat conversation's): each answers exactly as it does for ids
+ * no family has, shows nothing of the other family, and changes none of its rows. Twin servers,
+ * built alike, make the comparison: one is given the other family's ids, its twin made-up ids of
+ * the same shape.
  *
  * And a family the operator turned off, and one deleted.
  */
@@ -24,6 +25,9 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import { createCareSession } from "../src/auth/caregivers.js";
+import { DEFAULT_CHAT_MODEL } from "../src/chat/prices.js";
+import { addMessage, giveConsent, newThread } from "../src/chat/store.js";
+import { CHAT_BUDGET_DEFAULTS } from "../src/config.js";
 import { createInvite, createParent, createSession } from "../src/auth/parents.js";
 import { pkceChallenge } from "../src/crypto.js";
 import { type DB, type ServerDb, familyDb, openDatabase } from "../src/db.js";
@@ -322,6 +326,8 @@ interface Ids {
   package: string;
   sha256: string;
   item: string;
+  /** A conversation in Belay's chat. */
+  thread: string;
 }
 
 interface Family {
@@ -339,7 +345,7 @@ function pushKeys(endpoint: string) {
   return { endpoint, p256dh: keys.getPublicKey().toString("base64url"), auth: randomBytes(16).toString("base64url") };
 }
 
-/** A family with something of every kind: a parent, a phone with apps and requests, rules, a stage, a contact, a place, a caregiver, a proposal, a lock, an AI app, a browser, an invite, a version of Belay. */
+/** A family with something of every kind: a parent, a phone with apps and requests, rules, a stage, a contact, a place, a caregiver, a proposal, a lock, an AI app, a browser, an invite, a version of Belay, a chat conversation. */
 async function makeFamily(t: TestServer, db: DB, mark: string): Promise<Family> {
   const now = t.now();
   const lower = mark.toLowerCase();
@@ -380,16 +386,20 @@ async function makeFamily(t: TestServer, db: DB, mark: string): Promise<Family> 
   createEnrollmentCode(db, now, { deviceName: `${mark}'s tablet`, createdBy: parent.id });
   const sha256 = createHash("sha256").update(mark).digest("hex");
   db.prepare("INSERT INTO agent_files (family_id, sha256, size, version_code, version_name, added_at, added_by) VALUES (@family, ?, ?, ?, ?, ?, ?)").run(sha256, 1000, 9, "0.9", now, parent.id);
+  giveConsent(db, now, parent.id);
+  const thread = newThread(db, now, parent.id);
+  addMessage(db, now, thread, { role: "parent", text: `${mark} asked about bedtime` });
+  addMessage(db, now, thread, { role: "belay", text: `${mark} could charge the phone outside the bedroom.` });
   return {
     mark,
     db,
     token,
     aiToken: ai.token,
-    ids: { device: deviceId, phoneName, caregiver: caregiver.id, proposal, grant: ai.grantId, session, parent: parent.id, push, stage: stage.id, contact, place, command, request, package: app, sha256, item },
+    ids: { device: deviceId, phoneName, caregiver: caregiver.id, proposal, grant: ai.grantId, session, parent: parent.id, push, stage: stage.id, contact, place, command, request, package: app, sha256, item, thread },
   };
 }
 
-/** Claude's client metadata for OAuth; anything else (a browser's push service) takes the notice. */
+/** Claude's client metadata for OAuth; anything else (a browser's push service, the chat's AI Gateway) takes the notice and answers nothing more. */
 function quietFetch() {
   return vi.fn((url: string | URL | Request) => {
     const href = url instanceof Request ? url.url : url.toString();
@@ -399,9 +409,12 @@ function quietFetch() {
   });
 }
 
+/** A made-up key, shaped like one: the chat is on, so its pages are walked too. */
+const CHAT = { apiKey: "vck_madeup_7Qx2Lm9Pz4Rt6Wy8Bv3Nc5Df", model: DEFAULT_CHAT_MODEL, budgets: { ...CHAT_BUDGET_DEFAULTS } };
+
 /** A server with two families: the operator's own (Quill) and one that signed up (Kestrel). */
 async function twoFamilies() {
-  const t = testServer({ fetch: quietFetch() as unknown as typeof fetch });
+  const t = testServer({ config: { chat: CHAT }, fetch: quietFetch() as unknown as typeof fetch });
   const quill = await makeFamily(t, t.db, "Quill");
   const kestrel = await makeFamily(t, createFamily(t.deps.server, t.now(), "signup"), "Kestrel");
   return { t, quill, kestrel };
@@ -486,6 +499,7 @@ function fill(path: string, top: Ids, ids: Ids): string {
     .replace(/^\/settings\/parents\/:id/, `/settings/parents/${ids.parent}`)
     .replace(/^\/settings\/push\/:id/, `/settings/push/${ids.push}`)
     .replace(/^\/(devices|care\/phones)\/:id/, (_m, base: string) => `/${base}/${top.device}`)
+    .replace(/^\/chat$/, `/chat?thread=${top.thread}`)
     .replace(/:sid\b/, top.stage)
     .replace(/:requestId\b/, ids.request)
     .replace(/:package\b/, encodeURIComponent(ids.package))
@@ -525,7 +539,7 @@ async function walkPages(s: Server, viewer: Family, other: Family): Promise<Map<
       if (method === "GET") res = await s.t.app.request(concrete, { headers });
       else {
         const form = new URLSearchParams({ _csrf: signedIn.csrf, minutes: "30", lock: "1", name: `${viewer.mark} Coach`, can: "status", until: "2026-11-19T18:00" });
-        for (const [k, v] of Object.entries({ answer: "approved", give: "15", id: ids.place, stage: ids.stage, package: ids.package, phone: ids.device })) form.append(k, v);
+        for (const [k, v] of Object.entries({ answer: "approved", give: "15", id: ids.place, stage: ids.stage, package: ids.package, phone: ids.device, thread: ids.thread, text: "Is bedtime going well?" })) form.append(k, v);
         res = await s.t.app.request(concrete, { method, headers: { ...headers, "content-type": "application/x-www-form-urlencoded" }, body: form });
       }
       const location = res.headers.get("location");
