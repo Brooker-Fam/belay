@@ -178,9 +178,16 @@ const OpenTalk: FC<{ view: View; request: TalkView; showDevice: boolean }> = ({ 
 
 /**
  * A "more time" request: 15, 30 or 60 minutes for today, "Let's talk", or "No", with a note. The
- * minutes the kid asked for are the filled button, as Approve is on the other requests.
+ * minutes the kid asked for are the filled button, as Approve is on the other requests. A phone's
+ * Screen time tab shows the same card, and an answer there comes back to it.
  */
-const OpenMoreTime: FC<{ view: View; request: MoreTimeView; showDevice: boolean; limitName: LimitNames }> = ({ view, request, showDevice, limitName }) => (
+export const OpenMoreTime: FC<{ view: View; request: MoreTimeView; showDevice: boolean; limitName: LimitNames; back?: "requests" | "screen-time" }> = ({
+  view,
+  request,
+  showDevice,
+  limitName,
+  back = "requests",
+}) => (
   <div class="card" id={`request-${request.id}`}>
     <AskHead icon="time" title={<strong>{moreTimeTitle(request, limitName)}</strong>}>
       {showDevice && <>{request.deviceName} · </>}
@@ -190,7 +197,7 @@ const OpenMoreTime: FC<{ view: View; request: MoreTimeView; showDevice: boolean;
     <Reason request={request} />
     <form class="stack" method="post" action={`/devices/${request.deviceId}/requests/${request.id}/answer`}>
       <Csrf view={view} />
-      <input type="hidden" name="back" value="requests" />
+      <input type="hidden" name="back" value={back} />
       <label for={`note-${request.id}`}>Your answer, shown on the phone (optional)</label>
       <textarea id={`note-${request.id}`} name="note" maxlength={LIMITS.answerNote}>
         {request.note ?? ""}
