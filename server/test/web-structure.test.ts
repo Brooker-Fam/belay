@@ -475,6 +475,31 @@ describe("every parent page's structure", () => {
     expect(await open()).toContain("manage");
   });
 
+  it("before signing in, a page is a way in: Belay's mark above its title, hidden from a screen reader, and its form in a card", async () => {
+    const inCard = (el: El | undefined) => {
+      for (let p = el?.parent; p; p = p.parent) if ((p.attrs.get("class") ?? "").split(" ").includes("card")) return true;
+      return false;
+    };
+    const ways = [page("/login", false), page(`/invite/${invite}`, false), page("/care/login", false), page(`/care/join/${careLink}`, false)];
+    for (const html of await Promise.all(ways)) {
+      const all = elements(parseHtml(html));
+      expect(all.find((e) => e.tag === "body")?.attrs.get("class")).toBe("door");
+      const main = all.find((e) => e.tag === "main");
+      const [mark, title] = (main?.children ?? []).filter((c): c is El => typeof c !== "string");
+      expect(mark?.attrs.get("class")).toBe("door-mark");
+      expect(textOf(mark!).trim()).toBe("");
+      expect(elements(mark!).find((e) => e.tag === "svg")?.attrs.get("aria-hidden")).toBe("true");
+      expect(title?.tag).toBe("h1");
+      expect(inCard(all.find((e) => e.tag === "input" && e.attrs.get("type") === "password"))).toBe(true);
+    }
+    // Signed in, the menu is the way around, with no mark of its own above the title.
+    const signedIn = elements(parseHtml(await page("/requests")));
+    expect(signedIn.find((e) => e.tag === "body")?.attrs.get("class")).toBe("shell");
+    expect(signedIn.some((e) => e.attrs.get("class") === "door-mark")).toBe(false);
+    const caring = elements(parseHtml(await (await get(t, "/care", careCookie)).text()));
+    expect(caring.some((e) => e.attrs.get("class") === "door-mark")).toBe(false);
+  });
+
   it("a form's error is an alert, and the warnings that stand don't take the focus from it", async () => {
     const all = elements(parseHtml(await after(`${base}/hardening`, { factory_reset: "1", confirm: "" })));
     const error = all.find((e) => e.attrs.get("class") === "notice error");
@@ -501,6 +526,26 @@ function themes(css: string, brand: string): { light: Record<string, string>; da
       }),
     );
   return { light: resolve("light"), dark: resolve("dark") };
+}
+
+/** A stylesheet's style rules: each one's selector and declarations, and the @media rules it's inside. */
+function styleRules(sheet: string): { selector: string; body: string; media: string }[] {
+  const out: { selector: string; body: string; media: string }[] = [];
+  const open: string[] = [];
+  let text = "";
+  for (const ch of sheet.replace(/\/\*[\s\S]*?\*\//g, "")) {
+    if (ch === "{") {
+      open.push(text.trim());
+      text = "";
+    } else if (ch === "}") {
+      const prelude = open.pop() ?? "";
+      if (!prelude.startsWith("@")) out.push({ selector: prelude, body: text, media: open.filter((p) => p.startsWith("@media")).join(" ") });
+      text = "";
+    } else {
+      text += ch;
+    }
+  }
+  return out;
 }
 
 function contrast(a: string, b: string): number {
@@ -530,6 +575,17 @@ describe("the stylesheet", () => {
 
   it("lets the hidden attribute hide a button", () => {
     expect(css).toMatch(/\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
+  });
+
+  it("stops everything it animates for a reader who asks for less motion", () => {
+    const all = styleRules(css);
+    const reduced = (r: { media: string }) => r.media.includes("prefers-reduced-motion: reduce");
+    const selectors = (r: { selector: string }) => r.selector.split(",").map((s) => s.trim());
+    const stopped = new Set(all.filter((r) => reduced(r) && /(^|;)\s*animation:\s*none\b/.test(r.body)).flatMap(selectors));
+    const moving = all.filter((r) => !reduced(r) && /(^|;)\s*animation:\s*(?!none\b)/.test(r.body)).flatMap(selectors);
+    // The More sheet sliding up, the chat's dots, a sign-in page rising in.
+    expect(moving).toEqual(expect.arrayContaining([".more-sheet", ".working .dots i", "body.door main.narrow"]));
+    for (const selector of moving) expect(stopped.has(selector), selector).toBe(true);
   });
 
   it.each(["light", "dark"] as const)("has the contrast WCAG asks for, %s", (theme) => {

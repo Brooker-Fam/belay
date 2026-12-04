@@ -151,6 +151,7 @@ header.top form { margin: 0; }
 main { max-width: 52rem; margin: 0 auto; padding: 20px 16px 32px; }
 main.narrow { max-width: 30rem; padding-top: 40px; }
 footer { max-width: 52rem; margin: 0 auto; padding: 8px 16px 24px; color: var(--muted); font-size: 0.875rem; }
+footer.narrow { max-width: 30rem; }
 /* Headings in brand.css's rounded face where the device has one; the words in the system's. */
 h1, h2 { font-family: var(--bl-font-display); letter-spacing: -0.015em; text-wrap: balance; }
 h1 { font-size: 1.75rem; font-weight: 800; line-height: 1.15; margin: 4px 0 16px; }
@@ -164,7 +165,7 @@ p { margin: 0 0 12px; text-wrap: pretty; }
 .small { font-size: 0.875rem; }
 /* A card: white on the warm page (a little lighter in the dark), soft corners, a hairline and a soft shadow. */
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 16px 18px; margin-bottom: 14px; box-shadow: var(--shadow); }
-.cards { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(17.5rem, 1fr)); }
+.cards { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(17.5rem, 1fr)); margin-bottom: 16px; }
 .cards .card { margin: 0; }
 a.card { display: block; color: inherit; text-decoration: none; transition: transform 0.45s var(--bl-spring-pop), border-color 0.2s ease; }
 a.card:hover { border-color: var(--accent); transform: translateY(-2px); }
@@ -194,7 +195,8 @@ th { font-size: 0.8125rem; color: var(--muted); font-weight: 650; }
 dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
 dl.facts dt { color: var(--muted); }
 dl.facts dd { margin: 0; }
-.stack { display: grid; gap: 10px; }
+/* Fields one under another. A stack as tall as the card beside it keeps its rows at the top. */
+.stack { display: grid; gap: 10px; align-content: start; }
 label { font-weight: 600; font-size: 0.9375rem; }
 /* A checkbox or radio with its words: the whole row is the target, 44px at least, and the words wrap beside the box. */
 label.check { font-weight: 400; display: block; position: relative; min-height: var(--tap); padding: 10px 0 10px calc(1.25em + 10px); }
@@ -246,6 +248,27 @@ form.google-way { display: grid; margin: 0 0 4px; }
 .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 details.other-way { margin-top: 16px; }
 details.other-way[open] > summary { margin-bottom: 6px; }
+/* The ways in, before anyone's signed in (body.door: sign-in, setup, an invite, sign-up, connecting
+   an AI app, a caregiver's sign-in): Belay's mark on its own above the title. On a narrow page the
+   mark, the title and the words around the card are centred over it, the whole of it in the middle
+   of a window taller than it is, with the footer at the bottom, and it rises in gently. */
+body.door { display: flex; flex-direction: column; min-height: 100vh; min-height: 100svh; }
+body.door > main, body.door > footer { width: 100%; }
+body.door > main.narrow { margin-block: auto; }
+.door-mark { display: flex; margin: 0 0 16px; }
+.door-mark .bl-mark { width: 56px; height: 56px; border-radius: 14px; box-shadow: var(--bl-shadow-sm); }
+body.door main.narrow { padding-top: 32px; animation: door-in var(--bl-dur-slow) var(--bl-ease-out) both; }
+body.door main.narrow > .door-mark { justify-content: center; }
+body.door main.narrow > :is(h1, p), body.door footer.narrow { text-align: center; }
+body.door main.narrow > h1 { margin-bottom: 10px; }
+body.door main.narrow > :is(.card, .notice) { margin-top: 20px; }
+body.door main.narrow > .card + p { margin-top: 20px; }
+body.door main.narrow > details.other-way { margin-top: 20px; text-align: center; }
+body.door main.narrow > details.other-way > .card { margin-top: 10px; text-align: start; }
+/* Two choices side by side, as wide as each other: Connect and Cancel. */
+form.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+@keyframes door-in { from { opacity: 0; transform: translateY(10px); } }
+@media (prefers-reduced-motion: reduce) { body.door main.narrow { animation: none; } }
 /* A link on its own line (back to the phone, an app's name, "Older"): a taller target, the same layout. */
 main > p.small:first-child > a:only-child, a.name, a.go, .barrow > .label > a { display: inline-block; padding: 12px 0; margin: -12px 0; }
 main > p.small:first-child { margin-bottom: 4px; }

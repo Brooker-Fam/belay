@@ -74,14 +74,15 @@ const Hidden: FC<{ params: AuthorizeParams }> = ({ params }) => (
   </>
 );
 
-const ClientLine: FC<{ client: ClientInfo }> = ({ client }) =>
+/** Which app wants to connect. `start`: it starts a sentence, so an unverified app's words start with a capital. */
+const ClientLine: FC<{ client: ClientInfo; start?: boolean }> = ({ client, start = false }) =>
   client.verified ? (
     <>
       <strong>{client.name}</strong> <span class="muted">({client.returnHost})</span>
     </>
   ) : (
     <>
-      an app that calls itself <strong>“{client.name}”</strong> <span class="muted">(it returns to {client.returnHost})</span>
+      {start ? "An" : "an"} app that calls itself <strong>“{client.name}”</strong> <span class="muted">(it returns to {client.returnHost})</span>
     </>
   );
 
@@ -212,25 +213,27 @@ export function oauthRoutes(deps: Deps, assets: Assets): Hono<{ Bindings: Bindin
           Sign in to connect <ClientLine client={client} />.
         </p>
         {error && <Notice kind="error">{error}</Notice>}
-        {config.google && (
-          <>
-            <form class="google-way" method="post" action="/oauth/authorize/google">
-              <Hidden params={p} />
-              <GoogleButton label="Sign in with Google" />
-            </form>
-            <p class="or">
-              <span>or with your username and password</span>
-            </p>
-          </>
-        )}
-        <form class="stack" method="post" action="/oauth/authorize">
-          <Hidden params={p} />
-          <label for="username">Username</label>
-          <input id="username" type="text" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck={false} required />
-          <label for="password">Password</label>
-          <input id="password" type="password" name="password" autocomplete="current-password" required />
-          <button type="submit">Sign in</button>
-        </form>
+        <div class="card">
+          {config.google && (
+            <>
+              <form class="google-way" method="post" action="/oauth/authorize/google">
+                <Hidden params={p} />
+                <GoogleButton label="Sign in with Google" />
+              </form>
+              <p class="or">
+                <span>or with your username and password</span>
+              </p>
+            </>
+          )}
+          <form class="stack" method="post" action="/oauth/authorize">
+            <Hidden params={p} />
+            <label for="username">Username</label>
+            <input id="username" type="text" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck={false} required />
+            <label for="password">Password</label>
+            <input id="password" type="password" name="password" autocomplete="current-password" required />
+            <button type="submit">Sign in</button>
+          </form>
+        </div>
       </Layout>,
       status,
     );
@@ -244,7 +247,7 @@ export function oauthRoutes(deps: Deps, assets: Assets): Hono<{ Bindings: Bindin
       <Layout view={view(c, csrf)} title="Connect an AI app" narrow>
         <h1>Connect to Belay?</h1>
         <p>
-          <ClientLine client={client} /> wants to connect to your family's Belay as {parentName}.
+          <ClientLine client={client} start /> wants to connect to your family's Belay as {parentName}.
         </p>
         <div class="card">
           <p>It will be able to:</p>
@@ -263,7 +266,7 @@ export function oauthRoutes(deps: Deps, assets: Assets): Hono<{ Bindings: Bindin
             You can disconnect it any time in Settings, and the Activity page shows what it did.
           </p>
         </div>
-        <form method="post" action="/oauth/authorize" class="row">
+        <form method="post" action="/oauth/authorize" class="pair">
           <Hidden params={p} />
           <Csrf view={view(c, csrf)} />
           <button type="submit" name="decision" value="approve">
