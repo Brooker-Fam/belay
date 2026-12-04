@@ -82,6 +82,7 @@
         if (tape) name = tape.textContent.replace(/^Pitch \d+: /, "").trim();
       }
     }
+    altimeter.classList.toggle("is-top", y >= max - 4);
     if (y >= max - 4) {
       name = "Summit! You topped out the page";
       if (!topped) {
@@ -367,11 +368,18 @@
 
   const medal =
     '<svg class="ld-toast-medal" viewBox="0 0 34 34" aria-hidden="true"><path d="M9 2h7l-3 11H6zM18 2h7l3 11h-7z"/><circle cx="17" cy="21" r="11"/><circle cx="17" cy="21" r="5"/></svg>';
+  function leave(el) {
+    if (el.classList.contains("is-leaving")) return;
+    el.classList.add("is-leaving");
+    setTimeout(() => el.remove(), still ? 0 : 260);
+  }
   function toast(title, text) {
     if (!toasts) return;
     const el = doc.createElement("div");
     el.className = "bl-toast";
     el.innerHTML = medal;
+    // Where it was earned: half a screen's scroll from there, it goes.
+    el.dataset.y = String(Math.round(window.scrollY));
     const words = doc.createElement("span");
     const strong = doc.createElement("strong");
     strong.textContent = title;
@@ -379,10 +387,20 @@
     el.append(words);
     toasts.append(el);
     while (toasts.children.length > 3) toasts.firstElementChild.remove();
-    setTimeout(() => {
-      el.classList.add("is-leaving");
-      setTimeout(() => el.remove(), still ? 0 : 260);
-    }, 3400);
+    setTimeout(() => leave(el), 3400);
+  }
+  // A toast stays with the part of the page it's about: the summit's went back up with a quick
+  // scroll to the top and sat over the hero's words.
+  if (toasts) {
+    window.addEventListener(
+      "scroll",
+      () => {
+        for (const el of Array.from(toasts.children)) {
+          if (Math.abs(window.scrollY - Number(el.dataset.y)) > window.innerHeight / 2) leave(el);
+        }
+      },
+      { passive: true },
+    );
   }
 
   // ── Score, ticks ──
