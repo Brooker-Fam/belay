@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -19,6 +20,11 @@ export interface Config {
   trustProxy: TrustProxy;
   /** Extra OAuth redirect URIs to allow, exactly as written. They get no refresh tokens. */
   extraRedirectUris: string[];
+  /**
+   * Other names that reach this server (BELAY_REDIRECT_FROM), like a www name or the host's own
+   * address: a visit to one goes on to the same page at the public URL. Lowercase host names.
+   */
+  redirectFrom: string[];
   /** Cookies get the Secure flag (and the __Host- prefix) when the public URL is https. */
   secureCookies: boolean;
   /**
@@ -27,6 +33,18 @@ export interface Config {
    * `npm run demo` sets it (docs/demo.md), and it changes nothing else.
    */
   demoBanner: boolean;
+  /**
+   * Sign in with Google for parents (auth/google.ts): the family's own OAuth client, a "Web
+   * application" in Google Cloud Console (docs/server.md). Null without one: no page shows it.
+   */
+  google: GoogleConfig | null;
+}
+
+/** BELAY_GOOGLE_CLIENT_ID and BELAY_GOOGLE_CLIENT_SECRET (or _SECRET_FILE). */
+export interface GoogleConfig {
+  clientId: string;
+  /** Sent only to Google's token endpoint; never logged, never on a page. */
+  clientSecret: string;
 }
 
 export class ConfigError extends Error {
@@ -97,6 +115,65 @@ function parseRedirects(value: string | undefined): string[] {
   });
 }
 
+const HOST_NAME = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/**
+ * BELAY_REDIRECT_FROM: other host names that reach this server, comma-separated, like
+ * www.belay.example.org or the host's own address (docs/server.md). Never the public URL's own
+ * name, which would send every visit round in a loop.
+ */
+export function parseRedirectFrom(value: string | undefined, publicUrl: string): string[] {
+  if (!value?.trim()) return [];
+  const own = new URL(publicUrl).hostname;
+  return value
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((host) => host !== "")
+    .map((host) => {
+      if (!HOST_NAME.test(host)) throw new ConfigError(`BELAY_REDIRECT_FROM must list host names, like www.belay.example.org, not: ${host}`);
+      if (host === own) throw new ConfigError(`BELAY_REDIRECT_FROM can't include the public URL's own name (${host}): every visit would go round in a loop`);
+      return host;
+    });
+}
+
+/** A Google client ID or secret: printable ASCII, no spaces, as Google makes them. */
+const GOOGLE_VALUE = /^[\x21-\x7e]{1,512}$/;
+
+/**
+ * Sign in with Google's client: BELAY_GOOGLE_CLIENT_ID with BELAY_GOOGLE_CLIENT_SECRET, or with
+ * the file BELAY_GOOGLE_CLIENT_SECRET_FILE names (a Docker secret; one final new line is
+ * ignored). Neither set: null, and nothing changes. Set wrong (one without the other, both forms
+ * of the secret, a file that can't be read), Sign in with Google stays off and `warn` says why, in
+ * words: the server still runs, for the phones and for every password, where stopping it would
+ * take the whole family's Belay down over one optional setting. The secret's value is never in a
+ * message.
+ */
+export function parseGoogle(env: NodeJS.ProcessEnv, warn: (message: string) => void = () => undefined): GoogleConfig | null {
+  const off = (why: string): null => {
+    warn(`Sign in with Google is off: ${why}`);
+    return null;
+  };
+  const clientId = env.BELAY_GOOGLE_CLIENT_ID?.trim() ?? "";
+  const direct = env.BELAY_GOOGLE_CLIENT_SECRET?.trim() ?? "";
+  const path = env.BELAY_GOOGLE_CLIENT_SECRET_FILE?.trim() ?? "";
+  if (direct && path) return off("both BELAY_GOOGLE_CLIENT_SECRET and BELAY_GOOGLE_CLIENT_SECRET_FILE are set. Keep one.");
+  let clientSecret = direct;
+  if (path) {
+    try {
+      clientSecret = readFileSync(path, "utf8").replace(/\r?\n$/, "").trim();
+    } catch (error) {
+      return off(`couldn't read BELAY_GOOGLE_CLIENT_SECRET_FILE (${path}): ${error instanceof Error && "code" in error ? String(error.code) : "error"}.`);
+    }
+    if (!clientSecret) return off(`the file BELAY_GOOGLE_CLIENT_SECRET_FILE names (${path}) is empty.`);
+  }
+  if (!clientId && !clientSecret) return null;
+  if (!clientId) return off("Google's client secret is set, but BELAY_GOOGLE_CLIENT_ID isn't. Set both, or neither.");
+  if (!clientSecret) return off("BELAY_GOOGLE_CLIENT_ID is set, but BELAY_GOOGLE_CLIENT_SECRET isn't. Set both, or neither.");
+  if (!GOOGLE_VALUE.test(clientId)) return off("BELAY_GOOGLE_CLIENT_ID has spaces or characters a Google client ID doesn't. Copy it again from Google Cloud Console.");
+  if (!GOOGLE_VALUE.test(clientSecret)) return off("Google's client secret has spaces or characters one doesn't. Copy it again.");
+  return { clientId, clientSecret };
+}
+
 function parsePort(value: string | undefined): number {
   if (!value) return 8080;
   const port = Number(value);
@@ -104,7 +181,8 @@ function parsePort(value: string | undefined): number {
   return port;
 }
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+/** The settings from the environment. `warn` hears of a setting that's off because it's set wrong (Sign in with Google's). */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env, warn: (message: string) => void = () => undefined): Config {
   const publicUrl = parsePublicUrl(env.BELAY_PUBLIC_URL);
   const dataDir = env.BELAY_DATA_DIR?.trim() || "./data";
   return {
@@ -115,8 +193,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: parsePort(env.BELAY_PORT),
     trustProxy: parseTrustProxy(env.BELAY_TRUST_PROXY),
     extraRedirectUris: parseRedirects(env.BELAY_EXTRA_REDIRECT_URIS),
+    redirectFrom: parseRedirectFrom(env.BELAY_REDIRECT_FROM, publicUrl),
     secureCookies: publicUrl.startsWith("https:"),
     demoBanner: env.BELAY_DEMO_BANNER === "1",
+    google: parseGoogle(env, warn),
   };
 }
 
@@ -130,8 +210,10 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     port: 8080,
     trustProxy: "x-forwarded-for",
     extraRedirectUris: [],
+    redirectFrom: [],
     secureCookies: true,
     demoBanner: false,
+    google: null,
     ...overrides,
   };
 }

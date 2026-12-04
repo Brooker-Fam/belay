@@ -103,3 +103,13 @@ aren't part of what it runs. Its image adds a JDK (Eclipse Temurin, GPLv2
 with the Classpath Exception) and the Android SDK's command-line tools,
 platform and build tools, under their own licenses, which building the image
 accepts; none of them is redistributed by this repository.
+
+
+Trademarks
+----------
+
+Google and the Google "G" logo are trademarks of Google LLC. The parent pages'
+"Sign in with Google" button (server/src/web/pages/auth.tsx) draws the "G" as
+Google's sign-in branding guidelines ask
+(https://developers.google.com/identity/branding-guidelines), only where a
+family turned Sign in with Google on. Belay isn't made or endorsed by Google.

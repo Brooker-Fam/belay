@@ -207,7 +207,8 @@ describe("the simulated phone", () => {
     const added = await form("/caregivers", { name: "Grandma", phone: [deviceId()], can: ["status", "pause"], until: "2026-11-19T18:00" });
     expect(added.status).toBe(200);
     await until(() => lines.at(-1)?.endsWith("Robin sees who else can look after the phone: Grandma.") ?? false);
-    expect(reported()?.policy_version).toBe(policyVersion(t.db, deviceId()));
+    // The phone says so as it applies the rules, and reports them applied a moment after.
+    await until(() => reported()?.policy_version === policyVersion(t.db, deviceId()));
   });
 
   it("sends only what the device API's schemas accept", () => {

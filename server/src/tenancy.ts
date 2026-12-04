@@ -148,6 +148,10 @@ export const familyOf = {
   oauthCode: (server: ServerDb, code: string | null | undefined) => (usable(code) ? lookup(server, "oauth_codes", "code_hash", sha256(code)) : null),
   /** An invite for another parent. */
   invite: (server: ServerDb, token: string | null | undefined) => (usable(token) ? lookup(server, "invites", "token_hash", sha256(token)) : null),
+  /** An invite, by its token's hash: what joining with Google keeps while the browser is at Google (auth/google.ts). */
+  inviteHash: (server: ServerDb, tokenHash: string) => (/^[0-9a-f]{64}$/.test(tokenHash) ? lookup(server, "invites", "token_hash", tokenHash) : null),
+  /** A Google account, by `sub`: one account is one parent's on the whole server (auth/google.ts). */
+  googleAccount: (server: ServerDb, sub: string) => (usable(sub) ? lookup(server, "google_accounts", "sub", sub) : null),
   /** An enrollment code, normalized (crypto.ts). */
   enrollmentCode: (server: ServerDb, code: string | null | undefined) => (usable(code) ? lookup(server, "enrollment_codes", "code_hash", sha256(code)) : null),
   /** A parent's username, for the sign-in page (usernames are unique on the whole server). */
@@ -178,6 +182,11 @@ export function caregiverUsernameTaken(server: ServerDb, username: string, excep
 /** How many parents the server has, in every family: the setup link works while there are none. */
 export function serverParentCount(server: ServerDb): number {
   return (server.prepare("SELECT COUNT(*) AS n FROM parents").get() as { n: number }).n;
+}
+
+/** How many parents, in every family, sign in only with Google (no password of their own): for the operator's warning when Google is off. */
+export function googleOnlyParentCount(server: ServerDb): number {
+  return (server.prepare("SELECT COUNT(*) AS n FROM parents p JOIN google_accounts g ON g.family_id = p.family_id AND g.parent_id = p.id WHERE p.has_password = 0").get() as { n: number }).n;
 }
 
 /** A family's handle, for the server's own work on every family (the hourly clean-up, the daily summary). */

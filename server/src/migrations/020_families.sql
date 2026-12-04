@@ -3,9 +3,10 @@
 -- each walled off from the others. A `families` table, and a `family_id` on every row of every family's
 -- table, `NOT NULL REFERENCES families(id) ON DELETE CASCADE`: deleting a family's row deletes everything it
 -- owns. The operator's tables keep none: the server's own settings, the AI clients that registered,
--- backups, backup checks and the database's sizes. Today's family, if the database has one, becomes the
--- first family, and the operator's own. Number 19 is "Sign in with Google", built alongside. Times are
--- integers: milliseconds since the epoch, UTC.
+-- sign-ins with Google under way (019's google_flows: each is made before anyone knows which family it's
+-- for, and lasts 10 minutes), backups, backup checks and the database's sizes. Today's family, if the
+-- database has one, becomes the first family, and the operator's own. Times are integers: milliseconds
+-- since the epoch, UTC.
 --
 -- Some tables are made again, for uniqueness that becomes per family (a stage's number, a caregiver's
 -- name, a browser's push address, a version of Belay), so this runs with foreign keys off, as SQLite's own
@@ -49,6 +50,7 @@ INSERT INTO families (id, created_at, how, operator)
      OR EXISTS (SELECT 1 FROM enrollment_codes)
      OR EXISTS (SELECT 1 FROM extra_time)
      OR EXISTS (SELECT 1 FROM fixes)
+     OR EXISTS (SELECT 1 FROM google_accounts)
      OR EXISTS (SELECT 1 FROM handovers)
      OR EXISTS (SELECT 1 FROM invites)
      OR EXISTS (SELECT 1 FROM location_settings)
@@ -111,6 +113,7 @@ ALTER TABLE devices ADD COLUMN family_id TEXT NOT NULL DEFAULT '' REFERENCES fam
 ALTER TABLE enrollment_codes ADD COLUMN family_id TEXT NOT NULL DEFAULT '' REFERENCES families(id) ON DELETE CASCADE;
 ALTER TABLE extra_time ADD COLUMN family_id TEXT NOT NULL DEFAULT '' REFERENCES families(id) ON DELETE CASCADE;
 ALTER TABLE fixes ADD COLUMN family_id TEXT NOT NULL DEFAULT '' REFERENCES families(id) ON DELETE CASCADE;
+ALTER TABLE google_accounts ADD COLUMN family_id TEXT NOT NULL DEFAULT '' REFERENCES families(id) ON DELETE CASCADE;
 ALTER TABLE handovers ADD COLUMN family_id TEXT NOT NULL DEFAULT '' REFERENCES families(id) ON DELETE CASCADE;
 ALTER TABLE invites ADD COLUMN family_id TEXT NOT NULL DEFAULT '' REFERENCES families(id) ON DELETE CASCADE;
 ALTER TABLE location_settings ADD COLUMN family_id TEXT NOT NULL DEFAULT '' REFERENCES families(id) ON DELETE CASCADE;
@@ -158,6 +161,7 @@ UPDATE devices SET family_id = (SELECT id FROM families);
 UPDATE enrollment_codes SET family_id = (SELECT id FROM families);
 UPDATE extra_time SET family_id = (SELECT id FROM families);
 UPDATE fixes SET family_id = (SELECT id FROM families);
+UPDATE google_accounts SET family_id = (SELECT id FROM families);
 UPDATE handovers SET family_id = (SELECT id FROM families);
 UPDATE invites SET family_id = (SELECT id FROM families);
 UPDATE location_settings SET family_id = (SELECT id FROM families);
@@ -405,6 +409,9 @@ CREATE TRIGGER extra_time_family BEFORE INSERT ON extra_time
 CREATE TRIGGER fixes_family BEFORE INSERT ON fixes
   WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
   BEGIN SELECT RAISE(ABORT, 'fixes: a row is in its phone''s family'); END;
+CREATE TRIGGER google_accounts_family BEFORE INSERT ON google_accounts
+  WHEN NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.parent_id)
+  BEGIN SELECT RAISE(ABORT, 'google_accounts: a row is in its parent''s family'); END;
 CREATE TRIGGER handovers_family BEFORE INSERT ON handovers
   WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
   BEGIN SELECT RAISE(ABORT, 'handovers: a row is in its phone''s family'); END;

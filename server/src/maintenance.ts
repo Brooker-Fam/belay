@@ -30,7 +30,10 @@ const DAY = 24 * 3_600_000;
  */
 export function cleanUp(server: ServerDb, now: number, changed?: (deviceId: string) => void): void {
   for (const { db } of eachFamily(server)) cleanUpFamily(db, now, changed);
+  // Registered clients that never completed a connection, and sign-ins with Google that never came
+  // back from Google (auth/google.ts: 10 minutes each). Both the server's, from before a family is known.
   server.prepare("DELETE FROM oauth_clients WHERE created_at <= ? AND client_id NOT IN (SELECT client_id FROM oauth_grants WHERE client_id IS NOT NULL)").run(now - DAY);
+  server.prepare("DELETE FROM google_flows WHERE expires_at <= ?").run(now);
   server.pragma("optimize");
 }
 

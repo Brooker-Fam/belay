@@ -27,8 +27,10 @@ export interface Deps {
   locateWaitMs: number;
   /**
    * The server's outbound requests: reading the Client ID Metadata Document of an allowlisted
-   * AI client (claude.ai's), which carries no family data, and sending Web Push notices to the
-   * parents' own browsers, end-to-end encrypted, at the push services those browsers use.
+   * AI client (claude.ai's), which carries no family data; sending Web Push notices to the
+   * parents' own browsers, end-to-end encrypted, at the push services those browsers use; and,
+   * when a parent signs in with Google, Google's token endpoint (auth/google.ts), with the code
+   * and the family's own OAuth client, and no family data.
    */
   fetch: typeof fetch;
   log: (message: string) => void;

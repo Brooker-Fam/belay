@@ -6,8 +6,17 @@ name: Fly.io
 # ($0.15), a shared IPv4 address (a dedicated one is $2 a month), and the image built here, on
 # GitHub's runner, not on Fly's builders. A step after the deploy fails if anything costs more.
 #
+# With a DOMAIN (the family's own name for the server), it asks Fly for certificates for it and
+# its www name (Fly's first 10 are free), and moves the server there (BELAY_PUBLIC_URL) only once
+# https://<DOMAIN> answers as this server; until then the fly.dev address stays the one in use.
+# Once moved, the fly.dev and www names send visitors on to it (BELAY_REDIRECT_FROM).
+#
 # This repository's Actions logs are public: the server's own log (with its one-time setup link)
 # is never printed here, and any setup link in flyctl's output is hidden.
+#
+# With the BELAY_GOOGLE_CLIENT_ID and BELAY_GOOGLE_CLIENT_SECRET repository secrets (docs/server.md,
+# "Sign in with Google"), it sets them as the app's Fly secrets before it deploys, from the
+# environment, never printed. Without them, Fly's secrets are left as they are.
 on:
   push:
     branches: [main]
@@ -31,6 +40,9 @@ jobs:
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
       # The app's name, and so its address: https://belay-<this repository's id>.fly.dev.
       APP: belay-${{ github.repository_id }}
+      # The family's domain, with its DNS pointing at the app (docs/server.md, Option 4). Empty:
+      # the fly.dev address only.
+      DOMAIN: belaykids.com
       REGION: iad
       FLYCTL_VERSION: 0.5.26
     steps:
@@ -74,16 +86,82 @@ jobs:
           ips=$(flyctl ips list --app "$APP" --json)
           jq -e 'any(.[]; .Type == "shared_v4")' <<<"$ips" >/dev/null || flyctl ips allocate-v4 --shared --app "$APP" || echo "(a shared IPv4 address may be there already)"
           jq -e 'any(.[]; .Type == "v6")' <<<"$ips" >/dev/null || flyctl ips allocate-v6 --app "$APP" || echo "(an IPv6 address may be there already)"
-          flyctl secrets set --app "$APP" --stage BELAY_PUBLIC_URL="https://$APP.fly.dev"
+
+      - name: The family's domain, and the address the server uses
+        id: address
+        if: steps.token.outputs.go == 'true'
+        run: |
+          set -euo pipefail
+          url="https://$APP.fly.dev"
+          redirect=""
+          # The domain never stops a deploy: without it, the server stays at its fly.dev address.
+          if [ -n "$DOMAIN" ]; then
+            certs=$(flyctl certs list --app "$APP" --json || echo '[]')
+            for host in "$DOMAIN" "www.$DOMAIN"; do
+              if ! jq -e --arg host "$host" 'any(.[]; .hostname == $host)' <<<"$certs" >/dev/null; then
+                if flyctl certs add "$host" --app "$APP" --json >/dev/null; then
+                  echo "Asked Fly for a certificate for $host."
+                else
+                  echo "::warning::Fly didn't take the certificate request for $host."
+                fi
+              fi
+            done
+            # This server's own answer, over HTTPS with a valid certificate: not a parked page.
+            if curl -fsS --max-time 10 "https://$DOMAIN/healthz" | jq -e 'has("ok")' >/dev/null 2>&1; then
+              url="https://$DOMAIN"
+              redirect="$APP.fly.dev,www.$DOMAIN"
+            else
+              echo "::notice::https://$DOMAIN doesn't answer as this server yet, so the server stays at $url."
+              ips=$(flyctl ips list --app "$APP" --json | jq -r '.[].Address' || true)
+              for host in "$DOMAIN" "www.$DOMAIN"; do
+                # Once the name points here, ask Fly to check it now; until then, the records to make.
+                # (Not before: Let's Encrypt allows only 5 failed checks of a name an hour.)
+                if [ -n "$ips" ] && getent ahosts "$host" | awk '{print $1}' | grep -qxF -f <(printf '%s\n' "$ips"); then
+                  flyctl certs check "$host" --app "$APP" || true
+                else
+                  echo "$host doesn't point at the app yet."
+                  flyctl certs setup "$host" --app "$APP" || true
+                fi
+              done
+            fi
+          fi
+          flyctl secrets set --app "$APP" --stage BELAY_PUBLIC_URL="$url"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "redirect=$redirect" >> "$GITHUB_OUTPUT"
+
+      - name: Sign in with Google's client, from the repository's secrets
+        if: steps.token.outputs.go == 'true'
+        env:
+          BELAY_GOOGLE_CLIENT_ID: ${{ secrets.BELAY_GOOGLE_CLIENT_ID }}
+          BELAY_GOOGLE_CLIENT_SECRET: ${{ secrets.BELAY_GOOGLE_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          # Both or neither (the server turns it on only with both). The values reach flyctl from
+          # the environment and are never echoed; the next step's deploy picks them up.
+          if [ -n "$BELAY_GOOGLE_CLIENT_ID" ] && [ -n "$BELAY_GOOGLE_CLIENT_SECRET" ]; then
+            flyctl secrets set --app "$APP" --stage \
+              BELAY_GOOGLE_CLIENT_ID="$BELAY_GOOGLE_CLIENT_ID" \
+              BELAY_GOOGLE_CLIENT_SECRET="$BELAY_GOOGLE_CLIENT_SECRET"
+            echo "Sign in with Google's client is set for this deploy."
+          elif [ -n "$BELAY_GOOGLE_CLIENT_ID" ] || [ -n "$BELAY_GOOGLE_CLIENT_SECRET" ]; then
+            echo "::warning::Only one of the BELAY_GOOGLE_CLIENT_ID and BELAY_GOOGLE_CLIENT_SECRET secrets is set, so Fly's are left as they are. Add both (docs/server.md, Sign in with Google)."
+          else
+            echo "No BELAY_GOOGLE_CLIENT_ID and BELAY_GOOGLE_CLIENT_SECRET secrets: Fly's are left as they are."
+          fi
 
       - name: Deploy, with the image built on this runner
         if: steps.token.outputs.go == 'true'
         working-directory: server
+        env:
+          REDIRECT: ${{ steps.address.outputs.redirect }}
         run: |
           set -euo pipefail
           # One Machine only (--ha=false: Fly would start two, past the free $5). Any setup link
           # in flyctl's output (it can show the server's log when a deploy fails) is hidden.
-          flyctl deploy --app "$APP" --ha=false --local-only --yes 2>&1 |
+          # BELAY_REDIRECT_FROM is set for this release only, so it goes when the domain does.
+          redirect=()
+          if [ -n "$REDIRECT" ]; then redirect=(--env "BELAY_REDIRECT_FROM=$REDIRECT"); fi
+          flyctl deploy --app "$APP" --ha=false --local-only --yes "${redirect[@]}" 2>&1 |
             sed -E 's#(/setup\?token=)[A-Za-z0-9_-]+#\1[hidden: see the log in Fly'"'"'s dashboard]#g'
 
       - name: Stay inside Fly's free $5 a month
@@ -99,6 +177,8 @@ jobs:
           test "$(jq 'length' <<<"$machines")" = 1
           jq -e '.[0].config.guest | .cpu_kind == "shared" and .cpus == 1 and .memory_mb == 512' <<<"$machines"
           flyctl volumes list --app "$APP" --json | jq -e 'length == 1 and ((.[0].size_gb // 1) <= 1)' >/dev/null
+          # Fly's first 10 single-name certificates are free; this app needs 2.
+          flyctl certs list --app "$APP" --json | jq -e 'length <= 10' >/dev/null
           for ip in $(flyctl ips list --app "$APP" --json | jq -r '.[] | select(.Type == "v4") | .Address'); do
             echo "A dedicated IPv4 address ($ip) costs \$2 a month: releasing it."
             flyctl ips release "$ip" --app "$APP"
@@ -107,11 +187,20 @@ jobs:
 
       - name: It answers at its address
         if: steps.token.outputs.go == 'true'
+        env:
+          URL: ${{ steps.address.outputs.url }}
+          REDIRECT: ${{ steps.address.outputs.redirect }}
         run: |
+          set -uo pipefail
           for _ in $(seq 30); do
-            if curl -fsS -o /dev/null "https://$APP.fly.dev/healthz"; then
-              echo "Belay's server is at https://$APP.fly.dev"; exit 0
+            if curl -fsS -o /dev/null "$URL/healthz" && curl -fsS -o /dev/null "https://$APP.fly.dev/healthz"; then
+              # Once on the family's domain, the fly.dev address sends visitors on to it.
+              if [ -n "$REDIRECT" ]; then
+                went=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "https://$APP.fly.dev/login")
+                if [ "$went" != "307 $URL/login" ]; then echo "https://$APP.fly.dev/login answered: $went"; exit 1; fi
+              fi
+              echo "Belay's server is at $URL"; exit 0
             fi
             sleep 10
           done
-          echo "https://$APP.fly.dev/healthz never answered"; exit 1
+          echo "$URL/healthz never answered"; exit 1

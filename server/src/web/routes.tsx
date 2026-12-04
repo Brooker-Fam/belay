@@ -8,6 +8,7 @@ import type { HtmlEscapedString } from "hono/utils/html";
 import QRCode from "qrcode";
 import { audit } from "../audit.js";
 import { listAudit } from "../audit.js";
+import { GOOGLE_FORM_ACTION, googleAccountOf } from "../auth/google.js";
 import {
   SESSION_TTL_MS,
   type Session,
@@ -19,6 +20,7 @@ import {
   endSession,
   endSessionById,
   getParent,
+  hasPassword,
   hashPassword,
   inviteValid,
   listParents,
@@ -111,6 +113,7 @@ import { isValidTimeZone } from "../time.js";
 import type { Assets } from "./assets.js";
 import { callsWebRoutes } from "./calls.js";
 import { caregiverWebRoutes } from "./caregivers.js";
+import { googleAccountRoutes, googleWebRoutes } from "./google.js";
 import { locationWebRoutes, whereFor } from "./location.js";
 import { networkCardData, networkWebRoutes } from "./network.js";
 import { mobileDataWebRoutes } from "./mobiledata.js";
@@ -225,6 +228,10 @@ const SAVED: Record<string, string> = {
   private_website:
     "Saved: Belay never notes that website, or any name under it, and the server deleted what it kept of it. The phone gets it within seconds if it's online.",
   private_website_removed: "Taken off the private websites: while network logging is on, the phone notes it again.",
+  password_set: "Password saved. You can sign in with it, or with Google.",
+  google_connected: "Connected. You can sign in with that Google account now.",
+  google_already: "That Google account was connected already.",
+  google_disconnected: "Disconnected. You sign in with your password now.",
 };
 
 /** Google account ids for reset protection: long numbers, one per line ("people/" before one is fine). */
@@ -336,6 +343,13 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   };
   const message = (c: WebContext, title: string, text: string, status: ContentfulStatusCode = 200, link?: { href: string; label: string }) =>
     render(c, <MessagePage view={view(c)} title={title} message={text} link={link} />, status);
+  /** Sign in with Google's buttons, on the pages that have them, when the server has a Google client (web/google.tsx). */
+  const google = config.google !== null;
+  /** A page with a Google button: its form goes on to Google's sign-in page, which form-action has to allow. */
+  const googlePage = (c: WebContext): WebContext => {
+    if (google) pageHeaders(c, GOOGLE_FORM_ACTION);
+    return c;
+  };
 
   const formLimit = bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.text("That form is too large.", 413) });
   app.use("*", createMiddleware<WebEnv>((c, next) => (isAddVersion(c) ? next() : formLimit(c, next))));
@@ -371,7 +385,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     if (!setupTokenValid(deps.server, token, deps.now())) {
       return message(c, "This setup link doesn't work", "It may have expired. Restart the server, or run the setup-link command (docs/server.md), for a new one.", 400);
     }
-    return render(c, <SetupPage view={view(c)} token={token} />);
+    return render(googlePage(c), <SetupPage view={view(c)} token={token} google={google} />);
   });
 
   app.post("/setup", async (c) => {
@@ -384,7 +398,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
       usernameProblem(values.username) ??
       passwordProblem(password, typeof form.repeat === "string" ? form.repeat : "") ??
       (isValidTimeZone(values.timezone) ? null : "Pick a timezone from the list, like America/New_York.");
-    if (problem) return render(c, <SetupPage view={view(c)} token={token} error={problem} values={values} />, 400);
+    if (problem) return render(googlePage(c), <SetupPage view={view(c)} token={token} error={problem} values={values} google={google} passwordForm />, 400);
     const passwordHash = await hashPassword(password);
     const now = deps.now();
     const made = deps.server.transaction(() => {
@@ -413,7 +427,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   app.get("/login", (c) => {
     if (c.var.session) return c.redirect(safeNext(c.req.query("next")));
     if (serverParentCount(deps.server) === 0) return message(c, "Belay isn't set up yet", "Open the setup link from the server's log to create the first parent account.");
-    return render(c, <LoginPage view={view(c)} next={safeNext(c.req.query("next"))} />);
+    return render(googlePage(c), <LoginPage view={view(c)} next={safeNext(c.req.query("next"))} google={google} />);
   });
 
   app.post("/login", async (c) => {
@@ -427,7 +441,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     );
     if (limited) {
       c.header("Retry-After", String(limited.retryAfterSeconds));
-      return render(c, <LoginPage view={view(c)} username={username} next={next} error="Too many tries. Wait 15 minutes, then try again." />, 429);
+      return render(googlePage(c), <LoginPage view={view(c)} username={username} next={next} google={google} error="Too many tries. Wait 15 minutes, then try again." />, 429);
     }
     // The username's family (usernames are the whole server's, tenancy.ts), and the password
     // checked within it. An unknown username takes as long as a wrong password.
@@ -437,7 +451,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     if (!parent || !db) {
       deps.limits.loginPerClient.hit(client);
       deps.limits.loginPerUser.hit(username.toLowerCase());
-      return render(c, <LoginPage view={view(c)} username={username} next={next} error="That username and password don't match." />, 401);
+      return render(googlePage(c), <LoginPage view={view(c)} username={username} next={next} google={google} error="That username and password don't match." />, 401);
     }
     // Only someone who knows the password learns that the operator turned the family off.
     if (family?.disabled) return message(c, "Belay is turned off", FAMILY_OFF, 403);
@@ -453,7 +467,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     const db = inviteFamily(c);
     if (db === "off") return message(c, "Belay is turned off", FAMILY_OFF, 403);
     if (!db || !inviteValid(db, c.req.param("token"), deps.now())) return message(c, "This invite doesn't work", "It was used already or expired. Ask for a new one.", 400);
-    return render(c, <InvitePage view={view(c)} token={c.req.param("token")} />);
+    return render(googlePage(c), <InvitePage view={view(c)} token={c.req.param("token")} google={google} />);
   });
 
   app.post("/invite/:token", async (c) => {
@@ -469,7 +483,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
       usernameProblem(values.username) ??
       (usernameTaken(deps.server, values.username) ? "That username is taken." : null) ??
       passwordProblem(password, typeof form.repeat === "string" ? form.repeat : "");
-    if (problem) return render(c, <InvitePage view={view(c)} token={token} error={problem} values={values} />, 400);
+    if (problem) return render(googlePage(c), <InvitePage view={view(c)} token={token} error={problem} values={values} google={google} passwordForm />, 400);
     const passwordHash = await hashPassword(password);
     const now = deps.now();
     const parentId = db.transaction(() => {
@@ -485,6 +499,10 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     signedIn(deps, db, { kind: "parent", parent: { id: parentId, name: values.name }, how: "invite", sessionId: session.id }, browser);
     return c.redirect("/");
   });
+
+  // Sign in with Google: the buttons on the pages above, and Google's way back (web/google.tsx).
+  // Without a Google client the paths don't exist, as before.
+  if (google) app.route("/", googleWebRoutes(deps, { view, message }));
 
   // ── Everything below needs a signed-in parent ─────────────────────────
 
@@ -1186,13 +1204,15 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   const settingsPage = (c: WebContext, extra: { message?: string; error?: string } = {}, status: ContentfulStatusCode = 200) => {
     const db = fam(c);
     const start = gettingStarted(deps, db, me(c).parent.id);
+    const parent = me(c).parent;
     return render(
-      c,
+      googlePage(c),
       <SettingsPage
         view={view(c)}
         settings={getSettings(db)}
         parents={listParents(db)}
-        meId={me(c).parent.id}
+        meId={parent.id}
+        account={{ username: parent.username, hasPassword: hasPassword(db, parent.id), googleOn: google, google: googleAccountOf(db, parent.id) }}
         grants={listGrants(db)}
         mcpUrl={`${config.publicUrl}/mcp`}
         push={{ publicKey: vapidKeys(deps.server).publicKey, browsers: listSubscriptions(db, me(c).parent.id) }}
@@ -1300,15 +1320,23 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     const current = typeof body.current === "string" ? body.current : "";
     const password = typeof body.password === "string" ? body.password : "";
     const repeat = typeof body.repeat === "string" ? body.repeat : "";
-    const client = clientAddress(c, config.trustProxy);
-    if (!deps.limits.loginPerClient.check(client).ok) return settingsPage(c, { error: "Too many tries. Wait 15 minutes, then try again." }, 429);
-    if (!(await checkPassword(db, session.parent.username, current))) {
-      deps.limits.loginPerClient.hit(client);
-      return settingsPage(c, { error: "Your current password isn't right." }, 400);
+    // A parent made with Google has no password to give (auth/google.ts): they choose their first.
+    const changing = hasPassword(db, session.parent.id);
+    if (changing) {
+      const client = clientAddress(c, config.trustProxy);
+      if (!deps.limits.loginPerClient.check(client).ok) return settingsPage(c, { error: "Too many tries. Wait 15 minutes, then try again." }, 429);
+      if (!(await checkPassword(db, session.parent.username, current))) {
+        deps.limits.loginPerClient.hit(client);
+        return settingsPage(c, { error: "Your current password isn't right." }, 400);
+      }
     }
     const problem = passwordProblem(password, repeat);
     if (problem) return settingsPage(c, { error: problem }, 400);
     await setPassword(db, session.parent.id, password);
+    if (!changing) {
+      audit(db, deps.now(), { kind: "parent", parentId: session.parent.id }, "parent.password_set");
+      return c.redirect("/settings?saved=password_set#your-password");
+    }
     endAllSessions(db, session.parent.id, session.idHash);
     audit(db, deps.now(), { kind: "parent", parentId: session.parent.id }, "parent.password_changed");
     return c.redirect("/settings?saved=password");
@@ -1440,6 +1468,8 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     return c.redirect("/settings?saved=revoked");
   });
 
+  // Settings → Your account: Connect Google and Disconnect Google (web/google.tsx).
+  app.route("/", googleAccountRoutes(deps, (c, error) => settingsPage(c, { error }, 400)));
   // Recording a restore drill, and the daily summary's settings (ops/web.ts).
   app.route("/", opsWebRoutes(deps, (c, error) => settingsPage(c, { error }, 400)));
   // Phase 3: screen time, its rules, stages and the family agreement (web/screentime.tsx).

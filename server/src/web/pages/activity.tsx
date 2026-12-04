@@ -58,23 +58,31 @@ function what(e: AuditEntry, tz: string): string {
   const until = typeof d.until === "number" ? formatDateTime(d.until, tz) : "the end they chose";
   // A sign-in's kind of browser, Belay's own words (auth/browsers.ts); none on entries from before the second bypass audit's B1.
   const on = str(d.browser) ? ` on ${str(d.browser)}` : "";
+  // A sign-in with a Google account linked to the parent, not a password (auth/google.ts).
+  const google = d.with === "google" ? " with Google" : "";
   switch (e.action) {
     case "parent.setup":
-      return `set up Belay${on ? `, signed in${on}` : ""}`;
+      return `set up Belay${google}${on ? `, signed in${on}` : ""}`;
     case "parent.signed_in":
-      return `signed in${on}${d.to === "connect_ai" ? ", to connect an AI app" : ""}`;
+      return `signed in${google}${on}${d.to === "connect_ai" ? ", to connect an AI app" : ""}`;
     case "parent.signed_out_browser":
       return `signed out one of their browsers: ${str(d.browser) || "one from before Belay noted which"}`;
     case "parent.signed_out_everywhere":
       return "signed out on every browser";
     case "parent.password_changed":
       return "changed their password";
+    case "parent.password_set":
+      return "chose a password (until then they signed in only with Google)";
+    case "parent.google_linked":
+      return `connected the Google account ${str(d.email) || "(no address)"}, to sign in with`;
+    case "parent.google_unlinked":
+      return `disconnected the Google account ${str(d.email) || "(no address)"}: it no longer signs in`;
     case "parent.password_reset":
       return `reset the password of ${str(d.username) || "a parent"} (from the command line)`;
     case "parent.invited":
       return "invited another parent";
     case "parent.joined":
-      return `joined as a parent${on ? `, signed in${on}` : ""}`;
+      return `joined as a parent${google}${on ? `, signed in${on}` : ""}`;
     case "parent.removed":
       return `removed ${str(d.name) || "a parent"}`;
     case "code.created":

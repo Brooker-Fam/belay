@@ -355,6 +355,42 @@ describe("migration 18 (each session's browser: the second bypass audit's B1)", 
   });
 });
 
+describe("migration 19 (Sign in with Google)", () => {
+  it("keeps every parent, with their password and sessions; a Google account is one parent's, by its sub, and goes with them", () => {
+    const db = phase2();
+    migrate(
+      db,
+      loadMigrations().filter((m) => m.version <= 18),
+    );
+    db.prepare("INSERT INTO sessions (id_hash, id, parent_id, csrf, browser, created_at, expires_at) VALUES ('hash-1', 'session-1', 'parent-1', 'csrf', 'Chrome on Android', ?, ?)").run(T, T + 86_400_000);
+    // Migration 19 alone: 020 puts every row in a family (its own tests, below).
+    migrate(
+      db,
+      loadMigrations().filter((m) => m.version <= 19),
+    );
+    expect(db.pragma("user_version", { simple: true })).toBe(19);
+    // Every parent from before has a password of their own.
+    expect(db.prepare("SELECT id, password_hash, has_password FROM parents").all()).toEqual([{ id: "parent-1", password_hash: "x", has_password: 1 }]);
+    expect(db.prepare("SELECT id, browser FROM sessions").all()).toEqual([{ id: "session-1", browser: "Chrome on Android" }]);
+    // A parent made with Google has none, until they choose one.
+    db.prepare("INSERT INTO parents (id, name, username, password_hash, has_password, created_at) VALUES ('parent-2', 'Robin', 'robin', 'y', 0, ?)").run(T);
+    expect(() => db.prepare("UPDATE parents SET has_password = 2 WHERE id = 'parent-2'").run()).toThrow(/CHECK/);
+    const link = db.prepare("INSERT INTO google_accounts (parent_id, sub, email, linked_at) VALUES (?, ?, ?, ?)");
+    link.run("parent-1", "100000000000000000001", "sam@example.com", T);
+    // A Google account is one parent's, and a parent has one.
+    expect(() => link.run("parent-2", "100000000000000000001", "robin@example.com", T)).toThrow(/UNIQUE/);
+    expect(() => link.run("parent-1", "100000000000000000002", "sam.two@example.com", T)).toThrow(/UNIQUE|PRIMARY KEY/);
+    const flow = db.prepare("INSERT INTO google_flows (state_hash, nonce_hash, purpose, parent_id, detail, created_at, expires_at) VALUES (?, 'n', ?, ?, '{}', ?, ?)");
+    flow.run("state-1", "connect", "parent-1", T, T + 600_000);
+    flow.run("state-2", "sign_in", null, T, T + 600_000);
+    expect(() => flow.run("state-3", "make_an_account", null, T, T + 600_000)).toThrow(/CHECK/);
+    // A parent removed takes their Google account and the Connect Google they started.
+    db.prepare("DELETE FROM parents WHERE id = 'parent-1'").run();
+    expect(db.prepare("SELECT COUNT(*) AS n FROM google_accounts").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT state_hash FROM google_flows").all()).toEqual([{ state_hash: "state-2" }]);
+  });
+});
+
 describe("the migrations", () => {
   it("are numbered once each: two with one number are refused, as parallel work merged would make them", () => {
     const versions = loadMigrations().map((m) => m.version);

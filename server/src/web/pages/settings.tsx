@@ -1,10 +1,11 @@
 import type { Child, FC } from "hono/jsx";
+import type { GoogleAccount } from "../../auth/google.js";
 import type { Parent, SignedInBrowser } from "../../auth/parents.js";
 import type { Grant } from "../../oauth/store.js";
 import type { PushSubscription } from "../../push.js";
 import { ACTIVITY_DAYS, AI_SCOPES, CALL_DAYS, LOCATION_DAYS, MAP_SITES, MAX_PARENT_NUMBERS, MOBILE_DATA_DAYS, NETWORK_DAYS, OFF_BY_DEFAULT, type Settings, USAGE_MONTHS } from "../../settings.js";
 import { formatAgo, timeZones } from "../../time.js";
-import { ChangePasswordForm } from "./auth.js";
+import { ChangePasswordForm, ChoosePasswordForm } from "./auth.js";
 import { Csrf, Layout, Notice, OnThisPage, PostButton, Time, type View } from "../ui.js";
 
 /** Web Push on this browser: the buttons only show once app.js finds the browser can do it. */
@@ -103,11 +104,64 @@ const SignedInBrowsers: FC<{ view: View; browsers: SignedInBrowser[]; current: s
   </div>
 );
 
+/** What Settings → Your account shows of Sign in with Google, and of this parent's password. */
+export interface AccountView {
+  username: string;
+  /** False for a parent made with Google who hasn't chosen a password (auth/google.ts). */
+  hasPassword: boolean;
+  /** Whether the server has a Google client: Connect Google needs one. */
+  googleOn: boolean;
+  /** The Google account this parent signs in with, or null. */
+  google: GoogleAccount | null;
+}
+
+/**
+ * Settings → Your account: the Google account this parent signs in with, and Connect Google or
+ * Disconnect Google. A parent with no password of their own can't disconnect it: they'd have no
+ * way in. The reset-password command is the way back for one who loses their Google account.
+ */
+const GoogleSignIn: FC<{ view: View; account: AccountView }> = ({ view, account }) => (
+  <div class="card" id="google">
+    <h3>Sign in with Google</h3>
+    {account.google ? (
+      <>
+        <p>
+          You can sign in with the Google account <strong>{account.google.email}</strong>, connected <Time ms={account.google.linkedAt} tz={view.tz} />.
+          {!account.googleOn && " Sign in with Google is off on this server now: whoever runs it can turn it back on (docs/server.md)."}
+        </p>
+        {account.hasPassword ? (
+          <PostButton view={view} action="/settings/google/disconnect" kind="danger" confirm={`Disconnect ${account.google.email}? You'll sign in with your password.`}>
+            Disconnect Google
+          </PostButton>
+        ) : (
+          <p class="small">To disconnect it, choose a password below first, so you can still sign in.</p>
+        )}
+        <p class="muted small">
+          Disconnecting doesn't sign out the browsers signed in already: sign those out above. Lost that Google account? Whoever runs the server
+          can give you a password with the reset-password command (docs/server.md).
+        </p>
+      </>
+    ) : (
+      <>
+        <p>
+          Sign in with your own Google account instead of your password: never one that's on your kid's phone. Google asks which account; Belay
+          keeps its email address and Google's id for it.
+        </p>
+        <PostButton view={view} action="/settings/google/connect" kind="quiet">
+          Connect Google
+        </PostButton>
+      </>
+    )}
+  </div>
+);
+
 export const SettingsPage: FC<{
   view: View;
   settings: Settings;
   parents: Parent[];
   meId: string;
+  /** Your account's Google sign-in and password. */
+  account: AccountView;
   grants: Grant[];
   mcpUrl: string;
   push: { publicKey: string; browsers: PushSubscription[] };
@@ -119,7 +173,7 @@ export const SettingsPage: FC<{
   start?: Child;
   message?: string;
   error?: string;
-}> = ({ view, settings, parents, meId, grants, mcpUrl, push, signedIn, digest, start, message, error }) => {
+}> = ({ view, settings, parents, meId, account, grants, mcpUrl, push, signedIn, digest, start, message, error }) => {
   const apps = grants.filter((g) => g.kind === "oauth");
   const tokens = grants.filter((g) => g.kind === "pat");
   return (
@@ -325,8 +379,9 @@ export const SettingsPage: FC<{
       <h2 id="account">Your account</h2>
       {start}
       <SignedInBrowsers view={view} browsers={signedIn.browsers} current={signedIn.current} />
-      <div class="card">
-        <ChangePasswordForm view={view} />
+      {(account.googleOn || account.google) && <GoogleSignIn view={view} account={account} />}
+      <div class="card" id="your-password">
+        {account.hasPassword ? <ChangePasswordForm view={view} /> : <ChoosePasswordForm view={view} username={account.username} />}
       </div>
       <div class="card">
         <p>Signed in somewhere you shouldn't be? This signs you out on every browser, including this one.</p>

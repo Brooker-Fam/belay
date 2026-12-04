@@ -1,7 +1,7 @@
 import type { HttpBindings } from "@hono/node-server";
-import type { Context } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import type { z } from "zod";
-import type { TrustProxy } from "./config.js";
+import type { Config, TrustProxy } from "./config.js";
 
 /** Under @hono/node-server the request's socket is in c.env; tests have none. */
 export type Bindings = Partial<HttpBindings>;
@@ -19,6 +19,22 @@ export function clientAddress<E extends { Bindings: Bindings }>(c: Context<E>, t
   }
   // c.env is missing when a test calls app.request() directly.
   return (c.env as Bindings | undefined)?.incoming?.socket.remoteAddress ?? "unknown";
+}
+
+/**
+ * BELAY_REDIRECT_FROM: a visit to one of the server's other names (a www name, the host's own
+ * address) goes on to the same path at BELAY_PUBLIC_URL, the one origin that sign-in and every
+ * form accept. A temporary redirect (307), so no browser holds on to it if the address changes
+ * again. The device API answers on any name: a phone keeps the address it enrolled with.
+ */
+export function redirectFrom(config: Pick<Config, "publicUrl" | "redirectFrom">): MiddlewareHandler {
+  const hosts = new Set(config.redirectFrom);
+  return async (c, next) => {
+    if (hosts.size === 0 || c.req.path.startsWith("/api/v1/")) return next();
+    const url = new URL(c.req.url);
+    if (!hosts.has(url.hostname.toLowerCase().replace(/\.$/, ""))) return next();
+    return c.redirect(`${config.publicUrl}${url.pathname}${url.search}`, 307);
+  };
 }
 
 export type JsonResult<T> = { ok: true; value: T } | { ok: false; description: string };
