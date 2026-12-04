@@ -9,9 +9,8 @@ import { type DeviceView, type Problem, patchAgeDays } from "../../family/device
 import { type AskAgain, type Decision, LIMITS, type Rules } from "../../family/policy.js";
 import type { AppRequestView as RequestView } from "../../family/requests.js";
 import { formatAgo, formatDate, formatDuration } from "../../time.js";
-import { Hold } from "../art/holds.js";
 import { Icon, type IconName } from "../icons.js";
-import { Csrf, Fold, Layout, Notice, OnThisPage, PermissionChips, PostButton, Problems, StatusBadge, Time, type View } from "../ui.js";
+import { Csrf, Empty, Fold, Layout, Notice, OnThisPage, PermissionChips, PostButton, Problems, StatusBadge, Time, type View } from "../ui.js";
 import {
   HardeningCard,
   MaintenanceCard,
@@ -228,7 +227,7 @@ const WaitingForYou: FC<{ view: View; devices: DeviceSummary[] }> = ({ view, dev
     rows.push({ href: "/proposals", icon: "proposal", what: proposals === 1 ? "1 proposal" : `${proposals} proposals`, from: proposals === 1 ? "from an AI app" : "from AI apps" });
   }
   for (const { device, unreviewed } of devices) {
-    if (unreviewed > 0) rows.push({ href: `/devices/${device.id}#apps`, icon: "phone", what: `${unreviewed} ${unreviewed === 1 ? "app" : "apps"} to review`, from: `on ${device.name}` });
+    if (unreviewed > 0) rows.push({ href: `/devices/${device.id}#apps`, icon: "app", what: `${unreviewed} ${unreviewed === 1 ? "app" : "apps"} to review`, from: `on ${device.name}` });
   }
   if (rows.length === 0) return null;
   return (
@@ -283,18 +282,12 @@ const PhoneCard: FC<{ view: View; phone: DeviceSummary }> = ({ view, phone: { de
 
 /** No phone, no code waiting, and Getting started hidden: a bare wall, and the way to the first phone. */
 const NoPhones: FC = () => (
-  <div class="card empty">
-    <svg class="bl-art empty-art" viewBox="0 0 176 80" width="176" height="80" aria-hidden="true" focusable="false">
-      <Hold x={30} y={50} shape="jug" tape="teal" turn={-8} scale={1.3} />
-      <Hold x={88} y={24} shape="crimp" tape="yellow" turn={10} scale={1.3} />
-      <Hold x={146} y={48} shape="pinch" tape="pink" turn={24} scale={1.3} />
-    </svg>
-    <p class="empty-title">No phones yet.</p>
+  <Empty title="No phones yet.">
     <p>Add the kid's phone to start. Setting it up takes a computer, a USB cable and a freshly reset phone, once.</p>
     <a class="button" href="/add">
       Add a phone
     </a>
-  </div>
+  </Empty>
 );
 
 /**

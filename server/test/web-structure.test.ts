@@ -416,6 +416,21 @@ describe("every parent page's structure", () => {
     }
   });
 
+  it("each waiting request has one filled answer, what the kid asked for, under Waiting for you, and help comes first", async () => {
+    const all = elements(parseHtml(await page("/requests")));
+    const words = (e: El) => textOf(e).replace(/\s+/g, " ").trim();
+    const sections = all.filter((e) => e.tag === "section").map((s) => [s.attrs.get("id"), words(s.children.find((c): c is El => typeof c !== "string")!)]);
+    expect(sections).toEqual([
+      ["help", "Help"],
+      ["waiting", "Waiting for you"],
+    ]);
+    const waiting = all.find((e) => e.tag === "section" && e.attrs.get("id") === "waiting");
+    const cards = elements(waiting!).filter((e) => e.attrs.get("class") === "card");
+    const filled = cards.map((card) => elements(card).filter((e) => e.tag === "button" && e.attrs.get("class") !== "quiet").map(words));
+    // The app, the contact: Approve. A talk, the agreement: Let's talk. More time: the 15 minutes asked for.
+    expect(filled.map((f) => f.join(" | ")).sort()).toEqual(["15 minutes", "Approve Coach Lee", "Approve Space Racers", "Let's talk", "Let's talk"]);
+  });
+
   it("a phone's page folds its less-used sections under their headings, and keeps one with a problem in it open", async () => {
     // Each is its heading, then the rest: app.js makes the heading's words the button that folds the rest.
     const isFold = (e: El) => e.tag === "section" && e.attrs.get("class") === "fold";

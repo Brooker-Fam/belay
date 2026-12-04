@@ -3,6 +3,7 @@ import type { Child, FC, PropsWithChildren } from "hono/jsx";
 import type { DeviceStatus, Problem } from "../family/devices.js";
 import { PERMISSION_NAMES } from "../family/apps.js";
 import { formatDateTime, isoInZone, offsetLabel } from "../time.js";
+import { Hold } from "./art/holds.js";
 import { Mark } from "./art/phone.js";
 import { Icon, type IconName } from "./icons.js";
 
@@ -250,6 +251,19 @@ export const Fold: FC<PropsWithChildren<{ heading: Child; open?: boolean }>> = (
     {heading}
     <div class="fold-body">{children}</div>
   </section>
+);
+
+/** Nothing here (yet): a few holds on the wall, the words, and what to do, if anything. */
+export const Empty: FC<PropsWithChildren<{ title: string }>> = ({ title, children }) => (
+  <div class="card empty">
+    <svg class="bl-art empty-art" viewBox="0 0 176 80" width="176" height="80" aria-hidden="true" focusable="false">
+      <Hold x={30} y={50} shape="jug" tape="teal" turn={-8} scale={1.3} />
+      <Hold x={88} y={24} shape="crimp" tape="yellow" turn={10} scale={1.3} />
+      <Hold x={146} y={48} shape="pinch" tape="pink" turn={24} scale={1.3} />
+    </svg>
+    <p class="empty-title">{title}</p>
+    {children}
+  </div>
 );
 
 /** For a long page: its sections, folded away until wanted, so a phone needn't scroll past the rest. */

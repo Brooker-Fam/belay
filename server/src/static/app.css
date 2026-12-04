@@ -307,6 +307,29 @@ blockquote.ai { border-left-color: var(--warn); background: var(--tint-ai); }
 .decide { margin-top: 6px; }
 /* A request first in its card needs no line above it. */
 .card > .request:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+/* Requests and proposals (web/pages/requests.tsx): a card starts with its kind's icon, what it's
+   about and which phone asked when, and ends with the answers, the filled one first. On a phone
+   that one has a row to itself when the rest pair up under it; on a wider screen they're one row. */
+.ask-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.ask-head > div { flex: 1; min-width: 0; padding-top: 1px; }
+.ask-head > div > strong, .ask-head .name { font-size: 1.0625rem; font-weight: 700; line-height: 1.3; }
+.ask-head > div > .pkg { display: block; }
+.ask-head p { margin: 2px 0 0; }
+.ask-head > .chip { flex: none; margin: 8px 0 0; }
+.answers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.answers > :first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+/* More time: the minutes, each a tile with its number large. */
+.give { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.give button { flex-direction: column; gap: 0; min-height: 64px; padding: 8px 4px; border-radius: 18px; font-size: 0.8125rem; font-weight: 600; line-height: 1.2; }
+.give-n { font-family: var(--bl-font-display); font-size: 1.5rem; font-weight: 800; line-height: 1.1; }
+@media (min-width: 37.5em) {
+  .answers { display: flex; flex-wrap: wrap; }
+  .give { grid-template-columns: repeat(3, 7.5rem); }
+}
+/* What was answered or decided: its answer in a chip, before what it was. */
+.answered .change { grid-template-columns: 6.5rem minmax(0, 1fr); }
+.answered .change > span:first-child .chip { margin: 0; }
+@media (max-width: 560px) { .answered .change { grid-template-columns: minmax(0, 1fr); } }
 /* A group of fields: a soft box with its name inside it (a floated legend is the box's first line,
    not a gap in its border, so a long one wraps cleanly). */
 fieldset { border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; margin: 0; display: grid; gap: 6px; min-width: 0; }
@@ -433,7 +456,7 @@ a.button.call { background: var(--bad-fill); border-color: var(--bad-fill); colo
 /* npm run demo (docs/demo.md): on every page, so a screenshot can't pass for a real family's. The same colors in the dark. */
 .demo-banner { background: #ffe08a; color: #1d2521; border-bottom: 2px solid #a35d00; padding: 8px 16px; text-align: center; font-weight: 700; }
 /* A section's label over what it names, as a heading: brand.css's eyebrow (small capitals). */
-h2.bl-eyebrow { margin: 4px 4px 8px; font-family: var(--bl-font); }
+h2.bl-eyebrow { margin: 24px 4px 8px; font-family: var(--bl-font); }
 /* A card of rows, each a link to where something's done: an icon in a soft tile, the words, a
    chevron, and hairlines between. Each row is 64px tall, all of it the target. */
 .list-card { list-style: none; margin: 0 0 24px; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--shadow); overflow: hidden; }

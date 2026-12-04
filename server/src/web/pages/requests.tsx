@@ -1,10 +1,11 @@
 /** The kid's requests on every phone, and what AI apps proposed: the two things that wait for a parent. */
-import type { FC } from "hono/jsx";
+import type { Child, FC, PropsWithChildren } from "hono/jsx";
 import { TEXTS_NOT_ENFORCED } from "../../family/calls/words.js";
 import { LIMITS, MORE_TIME_CHOICES } from "../../family/policy.js";
 import { changeWords, type Proposal } from "../../family/proposals.js";
 import { STATUS_WORDS, type AgreementAnswerView, type AppRequestView, type ContactRequestView, type MoreTimeView, type RequestView, type TalkView, needsHelp } from "../../family/requests.js";
-import { Csrf, Layout, Notice, Time, type View } from "../ui.js";
+import { Icon, type IconName } from "../icons.js";
+import { Csrf, Empty, Layout, Notice, Time, type View } from "../ui.js";
 import { FixLine, HelpCard, type Where } from "./help.js";
 
 const appLink = (r: { deviceId: string; package: string }) => `/devices/${r.deviceId}/apps/${encodeURIComponent(r.package)}`;
@@ -31,6 +32,22 @@ const AppName: FC<{ request: AppRequestView; known: ReadonlySet<string> }> = ({ 
   ) : (
     <span class="name">{request.label}</span>
   );
+
+/**
+ * The top of a waiting request's card: its kind's icon, what it's about, and which phone asked when.
+ * They're all waiting for you (their section says so), so no chip says it again.
+ */
+const AskHead: FC<PropsWithChildren<{ icon: IconName; title: Child }>> = ({ icon, title, children }) => (
+  <div class="ask-head">
+    <span class="list-icon">
+      <Icon name={icon} />
+    </span>
+    <div>
+      {title}
+      <p class="small muted">{children}</p>
+    </div>
+  </div>
+);
 
 /** "More time for Games", "More screen time" for every limit. */
 const moreTimeTitle = (r: MoreTimeView, limitName: LimitNames) => (r.limitId === "*" ? "More screen time" : `More time for ${limitName(r.deviceId, r.limitId)}`);
@@ -66,17 +83,15 @@ const OpenContact: FC<{ view: View; request: ContactRequestView; showDevice: boo
   const existing = facts.existing(request.deviceId, request.contactNumber);
   return (
     <div class="card" id={`request-${request.id}`}>
-      <div class="row spread">
-        <strong>Add a contact</strong>
-        <span class="chip waiting">{STATUS_WORDS[request.status]}</span>
-      </div>
-      <p class="small">
+      <AskHead icon="contact" title={<strong>Add a contact</strong>}>
         {showDevice && <>{request.deviceName} · </>}
         Asked <Time ms={Math.min(request.askedAt, request.receivedAt)} tz={view.tz} />
         {request.status === "talk" && " · you said let's talk"}
-      </p>
+      </AskHead>
       <p>
-        <span class="small muted">The name they gave:</span> <span class="kid">{request.contactName}</span> · <span class="pkg">{request.contactNumber}</span>
+        <span class="small muted">The name they gave:</span> <span class="kid">{request.contactName}</span>
+        <br />
+        <span class="small muted">Number:</span> {request.contactNumber}
       </p>
       <Reason request={request} />
       {existing !== null && <Notice kind="warn">That number is already a contact: {existing}. Approving adds no one else.</Notice>}
@@ -108,7 +123,7 @@ const OpenContact: FC<{ view: View; request: ContactRequestView; showDevice: boo
         <textarea id={`note-${request.id}`} name="note" maxlength={LIMITS.answerNote}>
           {request.note ?? ""}
         </textarea>
-        <div class="row">
+        <div class="answers">
           <button type="submit" name="answer" value="approved">
             Approve<span class="sr-only"> {request.contactName}</span>
           </button>
@@ -128,15 +143,11 @@ const OpenContact: FC<{ view: View; request: ContactRequestView; showDevice: boo
 /** "Talk to my parent": the kid's words, and "Let's talk" or "Got it", with a note. */
 const OpenTalk: FC<{ view: View; request: TalkView; showDevice: boolean }> = ({ view, request, showDevice }) => (
   <div class="card" id={`request-${request.id}`}>
-    <div class="row spread">
-      <strong>Would like to talk</strong>
-      <span class="chip waiting">{STATUS_WORDS[request.status]}</span>
-    </div>
-    <p class="small">
+    <AskHead icon="chat" title={<strong>Would like to talk</strong>}>
       {showDevice && <>{request.deviceName} · </>}
       Asked <Time ms={Math.min(request.askedAt, request.receivedAt)} tz={view.tz} />
       {request.status === "talk" && " · you said let's talk"}
-    </p>
+    </AskHead>
     {request.reason ? (
       <>
         <p class="small muted">What they'd like to talk about, in their words:</p>
@@ -152,7 +163,7 @@ const OpenTalk: FC<{ view: View; request: TalkView; showDevice: boolean }> = ({ 
       <textarea id={`note-${request.id}`} name="note" maxlength={LIMITS.answerNote}>
         {request.note ?? ""}
       </textarea>
-      <div class="row">
+      <div class="answers">
         <button type="submit" name="answer" value="talk">
           Let's talk
         </button>
@@ -165,18 +176,17 @@ const OpenTalk: FC<{ view: View; request: TalkView; showDevice: boolean }> = ({ 
   </div>
 );
 
-/** A "more time" request: 15, 30 or 60 minutes for today, "Let's talk", or "No", with a note. */
+/**
+ * A "more time" request: 15, 30 or 60 minutes for today, "Let's talk", or "No", with a note. The
+ * minutes the kid asked for are the filled button, as Approve is on the other requests.
+ */
 const OpenMoreTime: FC<{ view: View; request: MoreTimeView; showDevice: boolean; limitName: LimitNames }> = ({ view, request, showDevice, limitName }) => (
   <div class="card" id={`request-${request.id}`}>
-    <div class="row spread">
-      <strong>{moreTimeTitle(request, limitName)}</strong>
-      <span class="chip waiting">{STATUS_WORDS[request.status]}</span>
-    </div>
-    <p class="small">
+    <AskHead icon="time" title={<strong>{moreTimeTitle(request, limitName)}</strong>}>
       {showDevice && <>{request.deviceName} · </>}
       Asked for {request.minutes} minutes{request.label && <> while in {request.label}</>}, <Time ms={Math.min(request.askedAt, request.receivedAt)} tz={view.tz} />
       {request.status === "talk" && " · you said let's talk"}
-    </p>
+    </AskHead>
     <Reason request={request} />
     <form class="stack" method="post" action={`/devices/${request.deviceId}/requests/${request.id}/answer`}>
       <Csrf view={view} />
@@ -185,12 +195,14 @@ const OpenMoreTime: FC<{ view: View; request: MoreTimeView; showDevice: boolean;
       <textarea id={`note-${request.id}`} name="note" maxlength={LIMITS.answerNote}>
         {request.note ?? ""}
       </textarea>
-      <div class="row">
+      <div class="give">
         {MORE_TIME_CHOICES.map((m) => (
-          <button type="submit" name="give" value={String(m)}>
-            {m} minutes
+          <button type="submit" name="give" value={String(m)} class={m === request.minutes ? undefined : "quiet"}>
+            <span class="give-n">{m}</span> minutes
           </button>
         ))}
+      </div>
+      <div class="answers">
         <button type="submit" name="answer" value="talk" class="quiet">
           Let's talk
         </button>
@@ -206,14 +218,11 @@ const OpenMoreTime: FC<{ view: View; request: MoreTimeView; showDevice: boolean;
 /** The kid wants to talk about the agreement: "Let's talk", or that you saw it, with a note. */
 const OpenAgreement: FC<{ view: View; request: AgreementAnswerView; showDevice: boolean }> = ({ view, request, showDevice }) => (
   <div class="card" id={`request-${request.id}`}>
-    <div class="row spread">
-      <strong>Wants to talk about the family agreement</strong>
-      <span class="chip waiting">{STATUS_WORDS[request.status]}</span>
-    </div>
-    <p class="small">
+    <AskHead icon="agreement" title={<strong>Wants to talk about the family agreement</strong>}>
       {showDevice && <>{request.deviceName} · </>}
       <a href={`/devices/${request.deviceId}/agreement`}>Version {request.version}</a>, <Time ms={Math.min(request.askedAt, request.receivedAt)} tz={view.tz} />
-    </p>
+      {request.status === "talk" && " · you said let's talk"}
+    </AskHead>
     <Reason request={request} />
     <form class="stack" method="post" action={`/devices/${request.deviceId}/requests/${request.id}/answer`}>
       <Csrf view={view} />
@@ -222,7 +231,7 @@ const OpenAgreement: FC<{ view: View; request: AgreementAnswerView; showDevice: 
       <textarea id={`note-${request.id}`} name="note" maxlength={LIMITS.answerNote}>
         {request.note ?? ""}
       </textarea>
-      <div class="row">
+      <div class="answers">
         <button type="submit" name="answer" value="talk">
           Let's talk
         </button>
@@ -237,15 +246,19 @@ const OpenAgreement: FC<{ view: View; request: AgreementAnswerView; showDevice: 
 
 const OpenRequest: FC<{ view: View; request: AppRequestView; showDevice: boolean; known: ReadonlySet<string> }> = ({ view, request, showDevice, known }) => (
   <div class="card" id={`request-${request.id}`}>
-    <div class="row spread">
-      <AppName request={request} known={known} />
-      <span class="chip waiting">{STATUS_WORDS[request.status]}</span>
-    </div>
-    <p class="pkg">{request.package}</p>
-    <p class="small">
+    <AskHead
+      icon="app"
+      title={
+        <>
+          <AppName request={request} known={known} />
+          <span class="pkg">{request.package}</span>
+        </>
+      }
+    >
       {showDevice && <>{request.deviceName} · </>}
       Asked <Time ms={Math.min(request.askedAt, request.receivedAt)} tz={view.tz} />
-    </p>
+      {request.status === "talk" && " · you said let's talk"}
+    </AskHead>
     <Reason request={request} />
     <form class="stack" method="post" action={`/devices/${request.deviceId}/requests/${request.id}/answer`}>
       <Csrf view={view} />
@@ -254,7 +267,7 @@ const OpenRequest: FC<{ view: View; request: AppRequestView; showDevice: boolean
       <textarea id={`note-${request.id}`} name="note" maxlength={LIMITS.answerNote}>
         {request.note ?? ""}
       </textarea>
-      <div class="row">
+      <div class="answers">
         <button type="submit" name="answer" value="approved">
           Approve<span class="sr-only"> {request.label}</span>
         </button>
@@ -304,35 +317,40 @@ export const RequestsPage: FC<{
       {error && <Notice kind="error">{error}</Notice>}
       {help.length > 0 && (
         <section id="help">
-          <h2>Help</h2>
+          <h2 class="bl-eyebrow">Help</h2>
           {help.map((r) => (
             <HelpCard view={view} request={r} showDevice={true} kidNumber={kidNumber(r.deviceId)} where={where} back="requests" />
           ))}
         </section>
       )}
-      {open.length === 0 && help.length === 0 && <p class="muted">Nothing is waiting for you.</p>}
-      {open.map((r) =>
-        r.kind === "app" ? (
-          <OpenRequest view={view} request={r} showDevice={phones > 1} known={known} />
-        ) : r.kind === "more_time" ? (
-          <OpenMoreTime view={view} request={r} showDevice={phones > 1} limitName={limitName} />
-        ) : r.kind === "talk" ? (
-          <OpenTalk view={view} request={r} showDevice={phones > 1} />
-        ) : r.kind === "agreement" ? (
-          <OpenAgreement view={view} request={r} showDevice={phones > 1} />
-        ) : r.kind === "contact" ? (
-          <OpenContact view={view} request={r} showDevice={phones > 1} facts={contacts} />
-        ) : null,
+      {open.length === 0 && help.length === 0 && <Empty title="Nothing is waiting for you." />}
+      {open.length > 0 && (
+        <section id="waiting">
+          <h2 class="bl-eyebrow">Waiting for you</h2>
+          {open.map((r) =>
+            r.kind === "app" ? (
+              <OpenRequest view={view} request={r} showDevice={phones > 1} known={known} />
+            ) : r.kind === "more_time" ? (
+              <OpenMoreTime view={view} request={r} showDevice={phones > 1} limitName={limitName} />
+            ) : r.kind === "talk" ? (
+              <OpenTalk view={view} request={r} showDevice={phones > 1} />
+            ) : r.kind === "agreement" ? (
+              <OpenAgreement view={view} request={r} showDevice={phones > 1} />
+            ) : r.kind === "contact" ? (
+              <OpenContact view={view} request={r} showDevice={phones > 1} facts={contacts} />
+            ) : null,
+          )}
+        </section>
       )}
       {answered.length > 0 && (
-        <>
-          <h2>Answered in the last 30 days</h2>
-          <div class="card">
+        <section id="answered">
+          <h2 class="bl-eyebrow">Answered in the last 30 days</h2>
+          <div class="card answered">
             {answered.map((r) => (
               <div class="change">
-                <Time ms={answeredAt(r)} tz={view.tz}>
-                  {answerWord(r)}
-                </Time>
+                <span>
+                  <span class={r.status === "approved" ? "chip allowed" : "chip"}>{answerWord(r)}</span>
+                </span>
                 <div>
                   {r.kind === "app" ? <AppName request={r} known={known} /> : <span class="name">{subject(r, limitName)}</span>}{" "}
                   <span class="small muted">{r.deviceName}</span>
@@ -361,7 +379,7 @@ export const RequestsPage: FC<{
               </div>
             ))}
           </div>
-        </>
+        </section>
       )}
     </Layout>
   );
@@ -375,19 +393,25 @@ export type ProposalDetails = { effect: "tightens" | "loosens" | "neither"; word
 
 /**
  * A proposal waiting for a parent: what it changes, who proposed it and why, and Approve or
- * Reject. On the Proposals page, and under the chat's answer that made it, whose forms carry
- * `back` (`/chat?thread=…`) so the parent returns to the conversation.
+ * Reject. On the Proposals page, under its Waiting for you, and under the chat's answer that made
+ * it, with a chip saying it waits, and forms that carry `back` (`/chat?thread=…`) so the parent
+ * returns to the conversation.
  */
 export const ProposalCard: FC<{ view: View; p: Proposal; stale?: string; details?: ProposalDetails; back?: string }> = ({ view, p, stale, details, back }) => (
   <div class="card" id={back ? `proposal-${p.id}` : undefined}>
-    <div class="row spread">
-      <strong>{changeWords(p.change, p.label).title}</strong>
-      <span class="chip waiting">{PROPOSAL_STATUS[p.status]}</span>
+    <div class="ask-head">
+      <span class="list-icon">
+        <Icon name="proposal" />
+      </span>
+      <div>
+        <strong>{changeWords(p.change, p.label).title}</strong>
+        <p class="small muted">
+          {p.deviceName}
+          {p.change.kind === "allow_app" && <span class="pkg"> · {p.change.package}</span>}
+        </p>
+      </div>
+      {back && <span class="chip waiting">{PROPOSAL_STATUS[p.status]}</span>}
     </div>
-    <p class="small">
-      {p.deviceName}
-      {p.change.kind === "allow_app" && <span class="pkg"> · {p.change.package}</span>}
-    </p>
     <p class="small muted">
       Proposed by {p.clientName}
       {p.parentName && <>, through {p.parentName}'s connection</>}, <Time ms={p.createdAt} tz={view.tz} />. Its reason, in its words:
@@ -416,7 +440,7 @@ export const ProposalCard: FC<{ view: View; p: Proposal; stale?: string; details
           <textarea id={`note-${p.id}`} name="note" maxlength={LIMITS.answerNote}></textarea>
         </>
       )}
-      <div class="row">
+      <div class="answers">
         <button type="submit">Approve</button>
         <button type="submit" class="quiet" formaction={`/proposals/${p.id}/reject`}>
           Reject
@@ -447,19 +471,25 @@ export const ProposalsPage: FC<{
       </p>
       {message && <Notice>{message}</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
-      {pending.length === 0 && <p class="muted">Nothing is waiting for you.</p>}
-      {pending.map((p) => (
-        <ProposalCard view={view} p={p} stale={stale.get(p.id)} details={details?.get(p.id)} />
-      ))}
+      {pending.length === 0 ? (
+        <Empty title="Nothing is waiting for you." />
+      ) : (
+        <section id="waiting">
+          <h2 class="bl-eyebrow">Waiting for you</h2>
+          {pending.map((p) => (
+            <ProposalCard view={view} p={p} stale={stale.get(p.id)} details={details?.get(p.id)} />
+          ))}
+        </section>
+      )}
       {decided.length > 0 && (
-        <>
-          <h2>Decided</h2>
-          <div class="card">
+        <section id="decided">
+          <h2 class="bl-eyebrow">Decided</h2>
+          <div class="card answered">
             {decided.map((p) => (
               <div class="change">
-                <Time ms={p.decidedAt ?? p.createdAt} tz={view.tz}>
-                  {PROPOSAL_STATUS[p.status]}
-                </Time>
+                <span>
+                  <span class={p.status === "approved" ? "chip allowed" : "chip"}>{PROPOSAL_STATUS[p.status]}</span>
+                </span>
                 <div>
                   {changeWords(p.change, p.label).title} <span class="small muted">{p.deviceName}</span>
                   <div class="small muted">
@@ -471,7 +501,7 @@ export const ProposalsPage: FC<{
               </div>
             ))}
           </div>
-        </>
+        </section>
       )}
     </Layout>
   );

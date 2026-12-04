@@ -76,6 +76,34 @@ const PATHS = {
   ),
   close: () => <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
   chevron: () => <path d="m9.5 6 6 6-6 6" />,
+  /* The kinds of request: an app, more time, the family agreement, a contact (a talk is chat's bubble). */
+  app: () => (
+    <>
+      <rect x="4" y="4" width="7" height="7" rx="2" />
+      <rect x="13" y="4" width="7" height="7" rx="2" />
+      <rect x="4" y="13" width="7" height="7" rx="2" />
+      <rect x="13" y="13" width="7" height="7" rx="3.5" />
+    </>
+  ),
+  time: () => (
+    <>
+      <circle cx="12" cy="12.5" r="8.25" />
+      <path d="M12 8v4.75l3 2" />
+    </>
+  ),
+  agreement: () => (
+    <>
+      <path d="M7.5 3.5h6.5l4.5 4.5v10A2.5 2.5 0 0 1 16 20.5H7.5A2.5 2.5 0 0 1 5 18V6a2.5 2.5 0 0 1 2.5-2.5z" />
+      <path d="M13.5 3.5V8h5M8.5 12.5h7M8.5 16h5" />
+    </>
+  ),
+  contact: () => (
+    <>
+      <circle cx="10" cy="8" r="3.25" />
+      <path d="M4 20a6 6 0 0 1 10.5-4" />
+      <path d="M18 13.5v6M15 16.5h6" />
+    </>
+  ),
 } as const;
 
 export type IconName = keyof typeof PATHS;
