@@ -22,6 +22,8 @@
  *   parent's Connect Google links one, and only a linked one signs in. Every link and unlink is in
  *   the activity log (here, so none can be made without it); every sign-in goes through
  *   auth/signins.ts, like a password's.
+ * - An account a phone's Play Store uses (`onAPhone`) neither signs in nor gets linked: it's on the
+ *   kid's phone, where whoever holds the phone can sign in to Google with it.
  * - Nothing here logs or shows a code, a token, the client secret, or an account's email or id.
  *
  * The token request carries the code, the verifier, the redirect URI and the client's own id and
@@ -296,6 +298,39 @@ export function googleAccountOf(db: DB, parentId: string): GoogleAccount | null 
 export function parentWithGoogle(db: DB, sub: string): Parent | null {
   const row = db.prepare<[string], { parent_id: string }>("SELECT parent_id FROM google_accounts WHERE sub = ?").get(sub);
   return row ? getParent(db, row.parent_id) : null;
+}
+
+/** An email address as Google tells its accounts apart: lowercase, and a Gmail address without its dots. */
+function sameAddress(email: string): string {
+  const lower = email.toLowerCase();
+  const at = lower.lastIndexOf("@");
+  const domain = lower.slice(at + 1);
+  return domain === "gmail.com" || domain === "googlemail.com" ? `${lower.slice(0, at).replaceAll(".", "")}@gmail.com` : lower;
+}
+
+const ADDRESSES = z.array(z.string());
+
+/**
+ * Whether a phone's Play Store uses this Google account: one of the accounts a parent listed for
+ * Play under Hardening (policy.ts's `playAccounts`). Such an account is signed in on the kid's
+ * phone, where whoever holds the phone can sign in to Google with it, so it signs no one in to
+ * Belay and is never connected. A parent's own account is never on the kid's phone (the guide).
+ */
+export function onAPhone(db: DB, email: string): boolean {
+  const mine = sameAddress(email);
+  return db
+    .prepare<[], { play_accounts: string }>("SELECT play_accounts FROM policies")
+    .all()
+    .some((row) => {
+      let listed: unknown;
+      try {
+        listed = JSON.parse(row.play_accounts);
+      } catch {
+        return false;
+      }
+      const addresses = ADDRESSES.safeParse(listed);
+      return addresses.success && addresses.data.some((address) => sameAddress(address) === mine);
+    });
 }
 
 /** How many parents can sign in only with Google: they have no password of their own. */

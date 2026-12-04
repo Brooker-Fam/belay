@@ -22,6 +22,7 @@ import {
   exchangeCode,
   joinWithGoogle,
   noteEmail,
+  onAPhone,
   parentWithGoogle,
   readFlowCookie,
   setUpWithGoogle,
@@ -292,6 +293,16 @@ export function googleWebRoutes(deps: Deps, h: GoogleWebHelpers): Hono<WebEnv> {
         TOKEN_PROBLEMS[checked.why],
         unverified ? "That Google account's email isn't verified" : "Google's answer didn't check out",
         unverified ? "Google hasn't verified that account's email address. Verify it with Google, then try again." : "Belay couldn't confirm the sign-in with Google, so it didn't sign you in. Try again.",
+        403,
+        back,
+      );
+    }
+    // The account on the kid's phone signs no one in: whoever holds the phone can sign in to Google with it.
+    if (onAPhone(db, checked.account.email)) {
+      return fail(
+        "that Google account is on a phone",
+        "That Google account is on your kid's phone",
+        "A phone's Play Store uses it (it's listed under Hardening), so whoever has the phone can sign in to Google with it. Belay never signs anyone in with it. Use your own Google account, or your username and password.",
         403,
         back,
       );

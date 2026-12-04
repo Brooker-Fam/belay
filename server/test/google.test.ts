@@ -16,9 +16,10 @@ import { checkIdToken, googleAccountOf, usernameFor } from "../src/auth/google.j
 import { createInvite, createParent, hasPassword, inviteValid, listSessions, newSetupToken } from "../src/auth/parents.js";
 import { parseGoogle } from "../src/config.js";
 import { pkceChallenge, sha256 } from "../src/crypto.js";
+import { setHardening } from "../src/family/policy.js";
 import { cleanUp } from "../src/maintenance.js";
 import { getSettings } from "../src/settings.js";
-import { browserFor, get, ORIGIN, PASSWORD, postForm, signIn, testServer, type TestServer } from "./helpers.js";
+import { browserFor, enrollPhone, get, ORIGIN, PASSWORD, postForm, signIn, testServer, type TestServer } from "./helpers.js";
 
 const CLIENT_ID = "100000000001-madeupbelaytest.apps.googleusercontent.com";
 const CLIENT_SECRET = "GOCSPX-made-up-secret-for-tests";
@@ -411,6 +412,35 @@ describe("signing in with Google", () => {
     expect(samBrowser.notices()).toEqual([]);
     expect(t.logs.at(-1)).toBe("A sign-in with Google was refused: that Google account isn't a parent's here.");
     cleanLogs(t);
+  });
+
+  it("refuses the account a phone's Play Store uses, a parent's too, and won't connect it: whoever holds the phone could sign in", async () => {
+    const { t, google } = family();
+    const sam = await setUpAsSam(t, google);
+    const alex = await signIn(t, "alex", "Alex");
+    const phone = await enrollPhone(t, "Kid's phone");
+    // Against the guide, Sam's own account is on the kid's phone, with the phone's own (Gmail ignores dots, and so does Belay).
+    const onPhone = { sub: "105432109876543210987", email: "kid.phone.madeup@gmail.com" };
+    setHardening({ db: t.deps.db, now: t.now() }, phone.deviceId, { factoryReset: false, debugging: false, frpAccounts: [], playAccounts: ["Sam.Parent@example.com", "kidphonemadeup@gmail.com"] }, { kind: "parent", parentId: sam.id });
+    const b = browser(t, CHROME_ANDROID, "203.0.113.48");
+    const refused = await throughGoogle(google, b, await b.post("/login/google", { next: "/" }), SAM);
+    expect(refused.status).toBe(403);
+    const html = await words(refused);
+    expect(html).toContain("That Google account is on your kid's phone");
+    expect(html).toContain("Use your own Google account, or your username and password.");
+    expect(sessionCookie(b)).toBeUndefined();
+    expect(t.logs.at(-1)).toBe("A sign-in with Google was refused: that Google account is on a phone.");
+    // Still Sam's: a parent disconnects it in Settings.
+    expect(linkOf(t, SAM.sub)).toMatchObject({ parent_id: sam.id });
+
+    const ab = browser(t, SAFARI_IPHONE, "203.0.113.49");
+    ab.cookies.set("__Host-belay", alex.cookie.split("=")[1] ?? "");
+    const connect = await throughGoogle(google, ab, await ab.post("/settings/google/connect", { _csrf: alex.csrf }), onPhone);
+    expect(connect.status).toBe(403);
+    expect(await words(connect)).toContain("That Google account is on your kid's phone");
+    expect(linkOf(t, onPhone.sub)).toBeUndefined();
+    expect(entries(t).some((e) => e.action === "parent.google_linked" && e.parentId === alex.parent.id)).toBe(false);
+    cleanLogs(t, onPhone.email, onPhone.sub);
   });
 });
 
