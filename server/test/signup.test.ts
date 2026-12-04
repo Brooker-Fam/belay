@@ -518,15 +518,20 @@ describe("sign-up beside the page about Belay (BELAY_LANDING)", () => {
     expect(getFamily(t.deps.server, robinFamily)?.how).toBe("signup");
   });
 
-  it("the page about Belay says so when the server is full or not set up yet, and its button leads to the sign-up page that explains", async () => {
+  it("the page about Belay says so when the server is full or not set up yet, with no sign-up button: there's no sign-up behind one", async () => {
     const full = testServer({ config: { ...HOSTING, signup: "open", landing: true, maxFamilies: 1 } });
     await signIn(full, "wren", "Wren");
     const about = await words(await visitor(full).get("/"));
     expect(about).toContain("belay.example.org has as many families as the Quill family can take right now, so sign-up is closed.");
-    expect(about).toContain('href="/signup">Sign up</a>');
+    expect(about.split('<a class="bl-btn bl-btn-primary" href="/login">Sign in</a>')).toHaveLength(3);
+    expect(about).not.toContain('href="/signup"');
+    expect(about).not.toContain("Signed up already?");
+    // The sign-up page, for anyone who finds it, says the same.
     expect(await words(await visitor(full).get("/signup"))).toContain("This server has as many families as the Quill family can take right now");
     const early = testServer({ config: { ...HOSTING, signup: "invite", landing: true } });
-    expect(await words(await visitor(early).get("/"))).toContain("Sign-up at belay.example.org opens once the Quill family has set it up.");
+    const waiting = await words(await visitor(early).get("/"));
+    expect(waiting).toContain("Sign-up at belay.example.org opens once the Quill family has set it up.");
+    expect(waiting).not.toContain('href="/signup"');
     expect(await words(await visitor(early).get("/signup"))).toContain("Sign-up opens once the Quill family has set this server up.");
   });
 });

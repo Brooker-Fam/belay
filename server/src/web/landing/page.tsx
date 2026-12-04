@@ -24,17 +24,20 @@ export interface LandingView {
   legal: { privacy: string | null; terms: string | null };
 }
 
-/** Where the server hosts families (BELAY_SIGNUP open or invite): its sign-up page is /signup. */
-const hosting = (view: LandingView) => view.signup.state !== "closed";
+/**
+ * Whether a family can sign up here now: sign-up is open, or by invitation (the sign-up page says
+ * whom to ask). Closed, full or not set up yet, there's nothing behind a sign-up button.
+ */
+const canJoin = (view: LandingView) => view.signup.state === "open" || view.signup.state === "invite";
 
 const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
 /**
- * The page's main button: sign-up where the server hosts families (web/routes.tsx serves it at
+ * The page's main button: sign-up where a family can sign up now (web/routes.tsx serves it at
  * /signup when this page has `/`), else sign in. Never a sign-up button with no sign-up behind it.
  */
 const MainButton: FC<{ view: LandingView }> = ({ view }) =>
-  hosting(view) ? (
+  canJoin(view) ? (
     <a class="bl-btn bl-btn-primary" href="/signup">
       Sign up
     </a>
@@ -586,7 +589,7 @@ const Footer: FC<{ view: LandingView }> = ({ view }) => (
         Run it yourself
       </a>
     </div>
-    {hosting(view) && (
+    {canJoin(view) && (
       <p class="ld-summit-signin">
         Signed up already? <a href="/login">Sign in</a>.
       </p>

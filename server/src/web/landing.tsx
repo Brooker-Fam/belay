@@ -7,8 +7,9 @@
  * device API never come here.
  *
  * Where the server hosts families (BELAY_SIGNUP open or invite), the sign-up page moves to
- * /signup (web/routes.tsx) and this page's buttons lead there; otherwise they lead to sign in.
- * Like every page, it links the operator's privacy policy and terms when they're set.
+ * /signup (web/routes.tsx), and this page's buttons lead there while a family can sign up; when
+ * sign-up is closed, the server is full or not set up yet, they lead to sign in. Like every page,
+ * it links the operator's privacy policy and terms when they're set.
  *
  * Its own CSS and JavaScript come from /static (brand.css, art.css, landing.css, landing.js),
  * under the same headers as every page. Unlike the parent pages it has no noindex: it's meant
