@@ -117,5 +117,12 @@ export function structureProblems(html: string): string[] {
     const ok = heading && /^h[2-6]$/.test(heading.tag) && heading.attrs.has("id") && body?.tag === "div" && body.attrs.get("class") === "fold-body" && more.length === 0;
     if (!ok) out.push(`a fold that isn't its heading (with an id) then its body: ${describe(fold)} ${heading ? describe(heading) : ""}`);
   }
+  // A field's longer words under its label (class "hint") are read with the field: some field's
+  // aria-describedby names the hint's id.
+  const described = new Set(all.flatMap((e) => (e.attrs.get("aria-describedby") ?? "").split(/\s+/).filter(Boolean)));
+  for (const hint of all.filter((x) => (x.attrs.get("class") ?? "").split(/\s+/).includes("hint"))) {
+    const id = hint.attrs.get("id");
+    if (id === undefined || !described.has(id)) out.push(`a hint no field is described by: ${describe(hint)}`);
+  }
   return out;
 }

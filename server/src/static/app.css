@@ -574,6 +574,37 @@ a.card.add-tile:hover { border-color: var(--accent); background: var(--accent-so
 .start .later li { margin: 4px 0; }
 .start .later a { padding: 6px 0; white-space: nowrap; }
 .start form.row { margin-top: 8px; }
+/* A field's longer words, under its label, read with the field (aria-describedby). */
+.stack > .hint { margin: -6px 0 0; }
+input.short { max-width: 8rem; }
+/* A page's longer explanation, folded under its first sentence. */
+details.about { margin: -4px 0 12px; }
+details.about ul { margin: 0 0 8px; padding-left: 20px; }
+details.about li { margin: 4px 0; }
+/* Stages (web/pages/stages.tsx): the family's stages as a route, as Getting started climbs its
+   steps. A hold for each, in colour where a phone is on it, Off belay's flag at the end, and the
+   rope from the first to the last, through the rows and behind the holds. */
+.route > li { position: relative; }
+.route > li::before {
+  content: ""; position: absolute; left: 30px; top: 0; bottom: 0; width: 4px; pointer-events: none;
+  background: repeating-linear-gradient(-55deg, var(--bl-rope) 0 3px, color-mix(in srgb, var(--bl-rope) 55%, var(--card)) 3px 5.5px);
+}
+.route > li:first-child::before { top: 50%; }
+.route > li:last-child::before { bottom: 50%; }
+.route > li:only-child::before { display: none; }
+.route-hold { position: relative; flex: none; width: 40px; height: 40px; overflow: visible; }
+.route > li:not(.on) .hold-shape { fill: var(--chip); stroke: var(--field); stroke-width: 2; }
+.route > li:not(.on) :is(.hold-lip, .hold-shine, .hold-hole) { display: none; }
+.route > li:not(.on) .hold-bolt { fill: var(--field); }
+/* A flag on these pages stands still. */
+main .anchor-pennant { animation: none; }
+/* Its TOP runs past the pennant at this size; the words around it say it. */
+.off-belay-art .anchor-flag-text { display: none; }
+/* Off belay's page: the anchor at the top of the route, over its words. */
+.off-belay-art { display: block; width: 150px; height: auto; margin: 4px auto 14px; overflow: visible; }
+.off-belay > p:last-child { margin-bottom: 0; }
+ul.unlocks { margin: 0; padding-left: 20px; }
+ul.unlocks li { margin: 4px 0; }
 /* Belay's chat (web/pages/chat.tsx). The parent's words on the right, Belay's on the left, each
    keeping its line breaks; a card that goes with an answer as wide as the column. The composer stays
    in view at the bottom, and above a phone's keyboard: chat.js sets --keyboard from the visual viewport. */
