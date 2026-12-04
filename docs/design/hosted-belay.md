@@ -174,6 +174,10 @@ says plainly who runs the server and holds the data, and that signing up means a
 privacy policy and terms. The footer of every page links the privacy policy and terms when they're
 set.
 
+As built, this landing page is the sign-up page. A server can also show a page about Belay at `/`
+(`BELAY_LANDING=1`, as belaykids.com does), whatever sign-up is; the sign-up page is then at
+`/signup`, and the page's buttons lead there ([server.md](../server.md#signing-up)).
+
 **Limits:**
 
 - **Sign-ups per address:** 3 an hour (in memory, like every other limit), and 20 an hour from

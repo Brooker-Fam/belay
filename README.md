@@ -129,6 +129,8 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   who runs the server and holds the data said first; a parent can delete their family's Belay
   in Settings, and the operator's commands list the families and turn one off or delete it,
   never showing what a family wrote ([Hosting families](docs/server.md#hosting-families)).
+  **The page about Belay** (`BELAY_LANDING=1`, as on belaykids.com): for visitors who aren't
+  signed in, `/` says what Belay is, with a small belay game, all from the server's own files.
   **Phase 2:** each phone's rules (protection in one step, new apps ask or allow, allow or
   block per app, pause, web filter and Chrome, locked settings, maintenance, hardening), the
   kid's requests, AI proposals, and end-to-end encrypted Web Push to parents' browsers, which
