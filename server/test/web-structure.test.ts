@@ -506,6 +506,19 @@ describe("every parent page's structure", () => {
     expect(error?.attrs.get("role")).toBe("alert");
     expect(error?.attrs.has("data-standing")).toBe(false);
   });
+
+  it("draws the stages as a route: a list with one link for each stage, Off belay last, the drawings hidden", async () => {
+    const route = elements(parseHtml(await page("/stages"))).find((e) => e.tag === "ol" && (e.attrs.get("class") ?? "").split(" ").includes("route"));
+    // A list for VoiceOver too, which drops the role of one without list-style.
+    expect(route?.attrs.get("role")).toBe("list");
+    const inRoute = route ? elements(route) : [];
+    const stops = inRoute.filter((e) => e.tag === "li");
+    expect(stops.length).toBeGreaterThan(1);
+    for (const li of stops) expect(elements(li).filter((e) => e.tag === "a").length).toBe(1);
+    const last = stops.at(-1);
+    expect((last ? elements(last).find((e) => e.tag === "a") : undefined)?.attrs.get("href")).toBe("/stages/off-belay");
+    for (const svg of inRoute.filter((e) => e.tag === "svg")) expect(svg.attrs.get("aria-hidden")).toBe("true");
+  });
 });
 
 /**
@@ -588,7 +601,7 @@ describe("the stylesheet", () => {
     const reduced = (r: { media: string }) => r.media.includes("prefers-reduced-motion: reduce");
     const selectors = (r: { selector: string }) => r.selector.split(",").map((s) => s.trim());
     const stopped = new Set(all.filter((r) => reduced(r) && /(^|;)\s*animation:\s*none\b/.test(r.body)).flatMap(selectors));
-    const moving = all.filter((r) => !reduced(r) && /(^|;)\s*animation:\s*(?!none\b)/.test(r.body)).flatMap(selectors);
+    const moving = all.filter((r) => !reduced(r) && /(^|;)\s*animation:(?!\s*none\b)/.test(r.body)).flatMap(selectors);
     // The More sheet sliding up, the chat's dots, a sign-in page rising in.
     expect(moving).toEqual(expect.arrayContaining([".more-sheet", ".working .dots i", "body.door main.narrow"]));
     for (const selector of moving) expect(stopped.has(selector), selector).toBe(true);
