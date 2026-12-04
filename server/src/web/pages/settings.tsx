@@ -171,9 +171,11 @@ export const SettingsPage: FC<{
   digest?: Child;
   /** Bringing back Getting started, once this parent hid it (web/pages/start.tsx). */
   start?: Child;
+  /** This parent's chat history, and deleting it (web/chat.tsx), when the server has the chat or they have one. */
+  chat?: Child;
   message?: string;
   error?: string;
-}> = ({ view, settings, parents, meId, account, grants, mcpUrl, push, signedIn, digest, start, message, error }) => {
+}> = ({ view, settings, parents, meId, account, grants, mcpUrl, push, signedIn, digest, start, chat, message, error }) => {
   const apps = grants.filter((g) => g.kind === "oauth");
   const tokens = grants.filter((g) => g.kind === "pat");
   return (
@@ -353,6 +355,7 @@ export const SettingsPage: FC<{
           </button>
         </form>
       </div>
+      {chat}
 
       <h2 id="parents">Parents</h2>
       <div class="card">

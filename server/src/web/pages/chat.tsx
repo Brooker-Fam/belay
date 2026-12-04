@@ -1,0 +1,210 @@
+/**
+ * The Chat page (web/chat.tsx): the consent card first, then one conversation, the parent's words
+ * on the right and Belay's on the left, with the cards that go with an answer: the help card
+ * above it, and an Approve card under it for each proposal it made. Without JavaScript the form
+ * posts and the page comes back with the answer; static/chat.js shows the answer as it's written.
+ */
+import type { FC } from "hono/jsx";
+import type { Proposal } from "../../family/proposals.js";
+import { changeWords } from "../../family/proposals.js";
+import { CHAT_CONSENT_VERSION, CHAT_KEEP_DAYS, CHAT_TEXT_MAX, type ChatMessage, type ChatThread } from "../../chat/store.js";
+import { formatDateTime } from "../../time.js";
+import { Csrf, Layout, Notice, PostButton, Time, type View } from "../ui.js";
+import { PROPOSAL_STATUS, ProposalCard, type ProposalDetails } from "./requests.js";
+
+export interface ChatProposal {
+  p: Proposal;
+  stale?: string;
+  details?: ProposalDetails;
+}
+
+/** Above an answer whose question spoke of someone being harmed, or that the model wouldn't give. */
+export const ChatHelpCard: FC = () => (
+  <div class="card chat-help" role="note">
+    <p>
+      <strong>If someone is in danger now, call 911.</strong>
+    </p>
+    <p>For you or your kid: call or text 988, the Suicide and Crisis Lifeline, any time.</p>
+    <p class="row">
+      <a class="button" href="tel:911">
+        Call 911
+      </a>
+      <a class="button quiet" href="tel:988">
+        Call 988
+      </a>
+      <a class="button quiet" href="sms:988">
+        Text 988
+      </a>
+    </p>
+  </div>
+);
+
+/** A proposal under the answer that made it: Approve or Reject while it waits, then how it was decided. */
+export const ChatProposalCard: FC<{ view: View; proposal: ChatProposal; back: string }> = ({ view, proposal, back }) => {
+  const { p } = proposal;
+  if (p.status === "pending") return <ProposalCard view={view} p={p} stale={proposal.stale} details={proposal.details} back={back} />;
+  return (
+    <div class="card" id={`proposal-${p.id}`}>
+      <div class="row spread">
+        <strong>{changeWords(p.change, p.label).title}</strong>
+        <span class="chip">{PROPOSAL_STATUS[p.status]}</span>
+      </div>
+      <p class="small muted">
+        {p.deviceName}
+        {p.decidedBy && (p.status === "outdated" ? `; not applied when ${p.decidedBy} approved it` : `; ${p.status} by ${p.decidedBy}`)}
+      </p>
+    </div>
+  );
+};
+
+/** What the chat may read: always the phones themselves, and each category the family's Settings let AI apps read. */
+const ALWAYS = "The phones' names, status, problems and rules";
+
+export const ChatConsentCard: FC<{ view: View; model: string; scopes: string[]; again: boolean }> = ({ view, model, scopes, again }) => (
+  <div class="card chat-consent">
+    <h2>Before you start</h2>
+    {again && <Notice kind="warn">What the chat does has changed since you last agreed. Read this again before you go on.</Notice>}
+    <p>
+      Belay's chat sends what you type here, and the family's Belay data it looks up to answer you, to an AI model (<code>{model}</code>) through
+      Vercel's AI Gateway. Belay asks the gateway to use only providers that keep none of it (zero data retention) and don't train on it.
+    </p>
+    <p>What it may look up, as your family's AI access in Settings allows:</p>
+    <ul>
+      <li>{ALWAYS}</li>
+      {scopes.map((s) => (
+        <li>{s}</li>
+      ))}
+    </ul>
+    <p class="small">
+      Change what AI apps and the chat may read under <a href="/settings#ai">AI access in Settings</a>.
+    </p>
+    <p>
+      It isn't a doctor, a counselor or a lawyer. It doesn't diagnose anyone, and it can be wrong. It can block an app, pause or lock a phone, or tighten
+      screen time when you ask; anything that loosens a rule waits for a parent to tap Approve.
+    </p>
+    <p>
+      <strong>In an emergency, call 911.</strong> In a crisis, call or text 988, any time.
+    </p>
+    <p>
+      Your conversations stay on this server for {CHAT_KEEP_DAYS} days, and only you can see them. You can delete them here or in Settings whenever you
+      like.
+    </p>
+    <form method="post" action="/chat/consent">
+      <Csrf view={view} />
+      <input type="hidden" name="version" value={String(CHAT_CONSENT_VERSION)} />
+      <button type="submit">I understand, start the chat</button>
+    </form>
+  </div>
+);
+
+const ChatEntry: FC<{ view: View; m: ChatMessage; latest: boolean; proposals: ReadonlyMap<string, ChatProposal>; back: string }> = ({ view, m, latest, proposals, back }) => (
+  <li class={`msg ${m.role}`} id={latest ? "latest" : undefined}>
+    <span class="sr-only">{m.role === "parent" ? "You:" : "Belay:"}</span>
+    {m.cards.some((c) => c.kind === "help") && <ChatHelpCard />}
+    {m.text && <div class="bubble">{m.text}</div>}
+    {m.cards.map((c) => {
+      const proposal = c.kind === "proposal" ? proposals.get(c.id) : undefined;
+      return proposal ? <ChatProposalCard view={view} proposal={proposal} back={back} /> : null;
+    })}
+    <Time ms={m.at} tz={view.tz}>
+      <span class="small muted">{formatDateTime(m.at, view.tz)}</span>
+    </Time>
+  </li>
+);
+
+export const ChatPage: FC<{
+  view: View;
+  model: string;
+  /** null: the parent hasn't accepted this version of the consent card; `again`: they accepted an earlier one. */
+  consent: { ok: true } | { ok: false; again: boolean; scopes: string[] };
+  thread: ChatThread | null;
+  messages: ChatMessage[];
+  threads: ChatThread[];
+  proposals: ReadonlyMap<string, ChatProposal>;
+  draft?: string;
+  message?: string;
+  error?: string;
+}> = ({ view, model, consent, thread, messages, threads, proposals, draft, message, error }) => {
+  const back = thread ? `/chat?thread=${thread.id}` : "/chat";
+  const earlier = threads.filter((t) => t.id !== thread?.id);
+  return (
+    <Layout view={view} title="Chat" script={consent.ok ? view.assets.chat : undefined}>
+      <div class="chat-page">
+        <h1>Chat</h1>
+        <p class="muted small">
+          Ask about your kid's phone, or for help with a first-phone moment. Belay's chat answers from what your family's Belay shows, and can be wrong.
+        </p>
+        {message && <Notice>{message}</Notice>}
+        {error && <Notice kind="error">{error}</Notice>}
+        {!consent.ok && <ChatConsentCard view={view} model={model} scopes={consent.scopes} again={consent.again} />}
+        {consent.ok && (
+          <>
+            <div class="row chat-actions">
+              {thread && <a href="/chat?new=1">New conversation</a>}
+              {earlier.length > 0 && (
+                <details class="chat-earlier">
+                  <summary>Earlier conversations</summary>
+                  <ul>
+                    {earlier.map((t) => (
+                      <li>
+                        <a href={`/chat?thread=${t.id}`}>{t.title || "A conversation"}</a> <Time ms={t.updatedAt} tz={view.tz} />
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+              {threads.length > 0 && (
+                <PostButton view={view} action="/chat/delete" kind="quiet" confirm="Delete all your chat conversations? This can't be undone.">
+                  Delete my chat history
+                </PostButton>
+              )}
+            </div>
+            <ol class="chat-log" id="chat-log" aria-label="Conversation">
+              {messages.map((m, i) => (
+                <ChatEntry view={view} m={m} latest={i === messages.length - 1} proposals={proposals} back={back} />
+              ))}
+            </ol>
+            {messages.length === 0 && (
+              <p class="muted chat-empty" id="chat-empty">
+                Try: "What new apps are waiting for me?", "How did screen time go this week?", or "How do I set up bedtime with my kid?"
+              </p>
+            )}
+            <p class="sr-only" role="status" id="chat-status"></p>
+            <form class="composer" id="composer" method="post" action="/chat/send">
+              <Csrf view={view} />
+              {thread && <input type="hidden" name="thread" value={thread.id} />}
+              <label for="chat-text" class="sr-only">
+                Your message
+              </label>
+              <textarea id="chat-text" name="text" rows={2} maxlength={CHAT_TEXT_MAX} required placeholder="Ask Belay's chat">
+                {draft ?? ""}
+              </textarea>
+              <button type="submit">Send</button>
+            </form>
+          </>
+        )}
+      </div>
+    </Layout>
+  );
+};
+
+/** On Settings, under AI access: this parent's chat history, and deleting it. */
+export const ChatSettingsCard: FC<{ view: View; on: boolean; messages: number; spent?: { month: string; budget: string } }> = ({ view, on, messages, spent }) => (
+  <div class="card" id="chat">
+    <h3>Belay's chat</h3>
+    <p>
+      {on ? <a href="/chat">The chat</a> : "The chat, off on this server now,"} keeps your conversations {CHAT_KEEP_DAYS} days, and only you can see them. You
+      have {messages === 1 ? "1 message" : `${messages} messages`} in it.
+    </p>
+    {spent && (
+      <p class="small muted">
+        This month the family's chat has cost {spent.month} of its {spent.budget} budget.
+      </p>
+    )}
+    {messages > 0 && (
+      <PostButton view={view} action="/chat/delete" kind="danger" fields={{ from: "settings" }} confirm="Delete all your chat conversations? This can't be undone.">
+        Delete my chat history
+      </PostButton>
+    )}
+  </div>
+);

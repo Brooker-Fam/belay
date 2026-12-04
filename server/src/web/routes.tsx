@@ -85,6 +85,7 @@ import { changeFamilySettings } from "../family/kidside-changes.js";
 import { gettingStarted } from "../family/start.js";
 import { phoneLabels, phoneRules as screenRules } from "../family/screentime/rules.js";
 import { clientAddress, type Bindings } from "../http.js";
+import { notTheChat } from "../oauth/clients.js";
 import { createPersonalToken, getGrant, listGrants, revokeAllGrants, revokeGrant } from "../oauth/store.js";
 import { serverHealth } from "../ops/health.js";
 import { getDigest } from "../ops/notify.js";
@@ -113,6 +114,7 @@ import { isValidTimeZone } from "../time.js";
 import type { Assets } from "./assets.js";
 import { callsWebRoutes } from "./calls.js";
 import { caregiverWebRoutes } from "./caregivers.js";
+import { chatBack, chatSettingsCard, chatWebRoutes } from "./chat.js";
 import { googleAccountRoutes, googleWebRoutes } from "./google.js";
 import { locationWebRoutes, whereFor } from "./location.js";
 import { networkCardData, networkWebRoutes } from "./network.js";
@@ -217,6 +219,7 @@ const SAVED: Record<string, string> = {
   answer_contact_existing: "Approved. That number was a contact already, so no one else was added. They'll see your answer on the phone.",
   proposal_approved: "Approved. The change is on its way to the phone.",
   proposal_rejected: "Rejected. Nothing changed.",
+  chat_deleted: "Your chat history is deleted.",
   digest: "Daily summary saved.",
   seen: "Marked seen. The kid's phone shows that you saw it.",
   parent_numbers: "Saved. Each phone that uses the family's numbers gets them within seconds if it's online.",
@@ -339,6 +342,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
       assets: assets.urls,
       waiting: session && db ? { requests: pendingRequestCount(db), proposals: pendingProposalCount(db) } : undefined,
       demo: config.demoBanner && isDemoDatabase(deps.server),
+      chat: config.chat !== null,
     };
   };
   const message = (c: WebContext, title: string, text: string, status: ContentfulStatusCode = 200, link?: { href: string; label: string }) =>
@@ -1076,8 +1080,15 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
 
   app.get("/proposals", (c) => proposalsPage(c));
 
+  /** Where a decided proposal's form returns: the chat's conversation it came from (`back`), or Proposals. */
+  const decided = (c: WebContext, body: Awaited<ReturnType<typeof form>>, saved: string) => {
+    const back = chatBack(first(body, "back"));
+    return c.redirect(back ? `${back}&saved=${saved}#proposal-${c.req.param("id") ?? ""}` : `/proposals?saved=${saved}`);
+  };
+
   app.post("/proposals/:id/approve", async (c) => {
-    const note = first(await form(c), "note");
+    const body = await form(c);
+    const note = first(body, "note");
     if (note.length > LIMITS.answerNote) return proposalsPage(c, { error: `Keep the note under ${LIMITS.answerNote} characters.` }, 400);
     let done: ReturnType<typeof approveProposal>;
     try {
@@ -1088,14 +1099,15 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     }
     if (!done.ok && done.outdated) return proposalsPage(c, { error: `Nothing changed: that proposal was out of date. ${done.reason}` }, 409);
     if (!done.ok) return proposalsPage(c, { error: done.reason }, 400);
-    return c.redirect("/proposals?saved=proposal_approved");
+    return decided(c, body, "proposal_approved");
   });
 
-  app.post("/proposals/:id/reject", (c) => {
+  app.post("/proposals/:id/reject", async (c) => {
     const db = fam(c);
+    const body = await form(c);
     const done = rejectProposal(db, deps.now(), c.req.param("id"), me(c).parent.id);
     if (!done.ok) return proposalsPage(c, { error: done.reason }, 400);
-    return c.redirect("/proposals?saved=proposal_rejected");
+    return decided(c, body, "proposal_rejected");
   });
 
   app.post("/devices/:id/review", async (c) => {
@@ -1218,6 +1230,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
         push={{ publicKey: vapidKeys(deps.server).publicKey, browsers: listSubscriptions(db, me(c).parent.id) }}
         signedIn={{ browsers: listSessions(db, me(c).parent.id, deps.now()), current: me(c).id }}
         digest={<DigestCard view={view(c)} digest={getDigest(db)} meId={me(c).parent.id} browsers={listSubscriptions(db, me(c).parent.id).length} />}
+        chat={chatSettingsCard(deps, db, view(c), parent.id)}
         start={start.hiddenAt !== null && start.essential.done < start.essential.of ? <StartHiddenCard view={view(c)} /> : undefined}
         message={extra.message ?? SAVED[c.req.query("saved") ?? ""]}
         error={extra.error}
@@ -1391,8 +1404,9 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
 
   app.post("/settings/tokens", async (c) => {
     const db = fam(c);
-    const name = first(await form(c), "name");
-    if (!name || name.length > NAME_MAX) return settingsPage(c, { error: `Name the token, in 1 to ${NAME_MAX} characters.` }, 400);
+    const typed = first(await form(c), "name");
+    if (!typed || typed.length > NAME_MAX) return settingsPage(c, { error: `Name the token, in 1 to ${NAME_MAX} characters.` }, 400);
+    const name = notTheChat(typed);
     const now = deps.now();
     const parentId = me(c).parent.id;
     const { token } = createPersonalToken(db, now, parentId, name, `${config.publicUrl}/mcp`);
@@ -1488,6 +1502,8 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   app.route("/", mobileDataWebRoutes(deps, { view, message }));
   // The Phones page's Getting started card: hiding it, and bringing it back (web/start.ts).
   app.route("/", startWebRoutes(deps));
+  // The chat, with an AI Gateway key; deleting a parent's chat history, always (web/chat.tsx).
+  app.route("/", chatWebRoutes(deps, { view, message }));
 
   app.get("/activity", (c) => {
     const db = fam(c);
