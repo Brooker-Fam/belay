@@ -205,7 +205,36 @@ const Topo: FC = () => (
   </nav>
 );
 
-const How: FC = () => (
+const SERVER_WHERE = "one Docker image, on Fly.io, Railway, a small server you rent, or a computer at home";
+
+/** How it works' first move: an account here where a family can sign up now (open, or with an operator's link), else a server of their own. */
+const FirstMove: FC<{ view: LandingView }> = ({ view }) => {
+  if (!canJoin(view)) {
+    return (
+      <>
+        <h3>Run your Belay server</h3>
+        <p>It keeps your family's data and serves your parent page: {SERVER_WHERE}.</p>
+      </>
+    );
+  }
+  const host = new URL(view.publicUrl).host;
+  const operator = view.signup.operator ?? "whoever runs it";
+  const here =
+    view.signup.state === "invite"
+      ? `With a sign-up link from ${operator}, make your family's account here, at ${host}. They run it, and keep each family's data walled off from the others'.`
+      : `Make your family's account here, at ${host}. ${capital(operator)} runs it, and keeps each family's data walled off from the others'.`;
+  return (
+    <>
+      <h3>Sign up, or run your own</h3>
+      <p>
+        {here} Or run your own Belay server: {SERVER_WHERE}.
+      </p>
+    </>
+  );
+};
+
+/** How it works: where a family can sign up here, the first move is that, or running their own server. */
+const How: FC<{ view: LandingView }> = ({ view }) => (
   <section class="ld-pitch" id="how" aria-labelledby="how-title">
     <PitchLabel id="how" tape="sun" />
     <h2 id="how-title">How it works</h2>
@@ -215,8 +244,7 @@ const How: FC = () => (
         <span class="ld-step-hold" aria-hidden="true">
           1
         </span>
-        <h3>Run your Belay server</h3>
-        <p>It keeps your family's data and serves your parent page: one Docker image, on Fly.io, Railway, a small server you rent, or a computer at home.</p>
+        <FirstMove view={view} />
       </li>
       <li class="bl-card ld-step">
         <span class="ld-step-hold ld-step-hold-2" aria-hidden="true">
@@ -233,7 +261,10 @@ const How: FC = () => (
           3
         </span>
         <h3>Belay on</h3>
-        <p>The phone keeps the rules, offline too. You answer requests and change the rules on your parent page, or by asking your AI app.</p>
+        <p>
+          The phone keeps the rules, offline too. You answer requests and change the rules on your parent page, or by asking{" "}
+          {view.chat ? "Belay's chat or your own AI app" : "your AI app"}.
+        </p>
       </li>
     </ol>
     <div class="bl-card bl-tint-butter ld-rack">
@@ -242,7 +273,7 @@ const How: FC = () => (
         <li>A used Pixel 8, updated to Android 17</li>
         <li>A computer with Docker and Chrome or Edge, or with the Android SDK</li>
         <li>A USB-C cable that carries data (some only charge)</li>
-        <li>Somewhere to run the server: Fly.io, Railway, a small VPS or a computer at home</li>
+        <li>{canJoin(view) ? "An account here, or somewhere to run your own server: Fly.io, Railway, a small VPS or a computer at home" : "Somewhere to run the server: Fly.io, Railway, a small VPS or a computer at home"}</li>
         <li>A first day together, to show your kid what they see</li>
       </ul>
       <p>
@@ -659,7 +690,7 @@ export const LandingPage: FC<{ view: LandingView }> = ({ view }) => {
           <Hero view={view} />
           <Topo />
           <div class="ld-route">
-            <How />
+            <How view={view} />
             <Apps kid={kid} />
             <Time kid={kid} />
             <Stages />

@@ -55,6 +55,31 @@ describe("the page about Belay", () => {
     expect(withChat).toContain("except to the chat's AI model once a parent turns the chat on.");
     expect(withChat).not.toContain("never calls an AI");
     expect(withChat).not.toContain("made-up-key");
+    // How it works' last move names the chat only where there is one.
+    expect(without).toContain("change the rules on your parent page, or by asking your AI app.");
+    expect(withChat).toContain("change the rules on your parent page, or by asking Belay's chat or your own AI app.");
+  });
+
+  it("starts How it works with an account here where a family can sign up, and with a server of their own where it can't", async () => {
+    const closed = await words(await get(on(), "/"));
+    expect(closed).toContain("<h3>Run your Belay server</h3>");
+    expect(closed).toContain("<li>Somewhere to run the server: Fly.io, Railway, a small VPS or a computer at home</li>");
+    expect(closed).not.toContain("Sign up, or run your own");
+    const open = on({ signup: "open", operator: "the Quill family" });
+    await signIn(open, "wren", "Wren");
+    const opened = await words(await get(open, "/"));
+    expect(opened).toContain("<h3>Sign up, or run your own</h3>");
+    expect(opened).toContain(
+      "Make your family's account here, at belay.example.org. The Quill family runs it, and keeps each family's data walled off from the others'. Or run your own Belay server: one Docker image, on Fly.io, Railway, a small server you rent, or a computer at home.",
+    );
+    expect(opened).toContain("<li>An account here, or somewhere to run your own server: Fly.io, Railway, a small VPS or a computer at home</li>");
+    const invite = on({ signup: "invite", operator: "the Quill family" });
+    await signIn(invite, "wren", "Wren");
+    expect(await words(await get(invite, "/"))).toContain("With a sign-up link from the Quill family, make your family's account here, at belay.example.org. They run it,");
+    // Full, the first move is a server of their own again: there's no sign-up behind an account here.
+    const full = on({ signup: "open", operator: "the Quill family", maxFamilies: 1 });
+    await signIn(full, "wren", "Wren");
+    expect(await words(await get(full, "/"))).toContain("<h3>Run your Belay server</h3>");
   });
 
   it("is / for GET and HEAD without a session cookie", async () => {
