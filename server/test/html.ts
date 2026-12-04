@@ -117,6 +117,16 @@ export function structureProblems(html: string): string[] {
     const ok = heading && /^h[2-6]$/.test(heading.tag) && heading.attrs.has("id") && body?.tag === "div" && body.attrs.get("class") === "fold-body" && more.length === 0;
     if (!ok) out.push(`a fold that isn't its heading (with an id) then its body: ${describe(fold)} ${heading ? describe(heading) : ""}`);
   }
+  // A row with its form folded under "Change or remove" (web/ui.tsx's EditRow): in a list of them,
+  // a screen reader hears which row each "Change or remove" and each Remove is for.
+  const sayWhich = (e: El | undefined) => e !== undefined && elements(e).some((c) => c.attrs.get("class") === "sr-only" && textOf(c).trim() !== "");
+  for (const edit of all.filter((x) => x.tag === "details" && (x.attrs.get("class") ?? "").split(/\s+/).includes("rule-edit"))) {
+    const summary = edit.children.find((c): c is El => typeof c !== "string" && c.tag === "summary");
+    const remove = elements(edit)
+      .filter((c) => c.tag === "button")
+      .at(-1);
+    if (!sayWhich(summary) || !sayWhich(remove)) out.push(`a row's Change or Remove that doesn't say which row: ${describe(edit)}`);
+  }
   // A field's longer words under its label (class "hint") are read with the field: some field's
   // aria-describedby names the hint's id.
   const described = new Set(all.flatMap((e) => (e.attrs.get("aria-describedby") ?? "").split(/\s+/).filter(Boolean)));

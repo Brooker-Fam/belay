@@ -15,7 +15,8 @@ import type { DeviceView } from "../../family/devices.js";
 import type { ContactRequestView } from "../../family/requests.js";
 import type { ParentNumber } from "../../settings.js";
 import { formatDuration } from "../../time.js";
-import { Csrf, Layout, Notice, OnThisPage, PostButton, Time, type View } from "../ui.js";
+import { Icon } from "../icons.js";
+import { Csrf, EditRow, Layout, Notice, OnThisPage, PostButton, Time, type View } from "../ui.js";
 import { PhoneTabs } from "./screentime.js";
 
 export interface CallsPageData {
@@ -92,27 +93,34 @@ const RulesForm: FC<{ view: View; device: DeviceView; settings: CallSettings | n
           <input type="radio" name="mode" value="contacts" checked={s?.mode === "contacts"} /> Only contacts (below) who can call
         </label>
       </fieldset>
-      <div class="row">
-        <label for="unknown">With only contacts, callers who aren't contacts</label>
-        <select id="unknown" name="unknown">
-          {ACTION_CHOICES.map(([value, words]) => (
-            <option value={value} selected={pick("unknown") === value}>
-              {words}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div class="row">
-        <label for="withheld">With only contacts, callers with no caller ID</label>
-        <select id="withheld" name="withheld">
-          {ACTION_CHOICES.map(([value, words]) => (
-            <option value={value} selected={pick("withheld") === value}>
-              {words}
-            </option>
-          ))}
-        </select>
-      </div>
-      <p class="muted small">A caller whose number fails the carrier's check counts as someone who isn't a contact. A refused call never rings.</p>
+      <fieldset aria-describedby="only-contacts-hint">
+        <legend>
+          <strong>With only contacts</strong>
+        </legend>
+        <p class="hint small muted" id="only-contacts-hint">
+          A caller whose number fails the carrier's check counts as someone who isn't a contact. A refused call never rings.
+        </p>
+        <div class="row choice">
+          <label for="unknown">Callers who aren't contacts</label>
+          <select id="unknown" name="unknown">
+            {ACTION_CHOICES.map(([value, words]) => (
+              <option value={value} selected={pick("unknown") === value}>
+                {words}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div class="row choice">
+          <label for="withheld">Callers with no caller ID</label>
+          <select id="withheld" name="withheld">
+            {ACTION_CHOICES.map(([value, words]) => (
+              <option value={value} selected={pick("withheld") === value}>
+                {words}
+              </option>
+            ))}
+          </select>
+        </div>
+      </fieldset>
       <fieldset>
         <legend>
           <strong>Whom the kid can call</strong>
@@ -125,13 +133,17 @@ const RulesForm: FC<{ view: View; device: DeviceView; settings: CallSettings | n
         </label>
       </fieldset>
       <label class="check">
-        <input type="checkbox" name="quiet" value="1" checked={s?.quiet === true} /> Quiet times: during bedtime and school schedules (Screen-time rules), only
-        parents ring
+        <input type="checkbox" name="quiet" value="1" checked={s?.quiet === true} aria-describedby="quiet-hint" /> Quiet times
       </label>
+      <p class="hint small muted" id="quiet-hint">
+        During bedtime and school schedules (Screen-time rules), only parents ring.
+      </p>
       <label class="check">
-        <input type="checkbox" name="log" value="1" checked={s?.log === true} /> Keep a record of calls: when, which way, how long, and the contact or the
-        number. Never what's said, and never 911, 988 or private numbers
+        <input type="checkbox" name="log" value="1" checked={s?.log === true} aria-describedby="log-hint" /> Keep a record of calls
       </label>
+      <p class="hint small muted" id="log-hint">
+        When, which way, how long, and the contact or the number. Never what's said, and never 911, 988 or private numbers.
+      </p>
       <p class="muted small">
         The kid sees on the phone who can call them and whether calls are recorded. Only a parent turns calls on or off, or chooses to record them: AI apps
         can't, and can't propose it. They may tighten the rest, and propose the rest.
@@ -145,30 +157,39 @@ const RulesForm: FC<{ view: View; device: DeviceView; settings: CallSettings | n
 
 const ContactForm: FC<{ view: View; device: DeviceView; contact?: Contact; prefill?: { name: string; number: string; parent: boolean } }> = ({ view, device, contact, prefill }) => {
   const key = contact?.id ?? "new";
-  const numbers = Array.from({ length: CALL_LIMITS.numbersPerContact }, (_, i) => contact?.numbers[i] ?? (i === 0 ? (prefill?.number ?? "") : ""));
+  const [first = "", ...more] = Array.from({ length: CALL_LIMITS.numbersPerContact }, (_, i) => contact?.numbers[i] ?? (i === 0 ? (prefill?.number ?? "") : ""));
   return (
     <form class="stack" method="post" action={`/devices/${device.id}/calls/contacts`}>
       <Csrf view={view} />
       {contact && <input type="hidden" name="id" value={contact.id} />}
       <label for={`name-${key}`}>Name, as the kid sees it</label>
       <input id={`name-${key}`} type="text" name="name" maxlength={CALL_LIMITS.contactName} required value={contact?.name ?? prefill?.name ?? ""} placeholder="Grandma" />
-      <div class="row">
-        {numbers.map((n, i) => (
-          <input type="text" name="number" value={n} placeholder={i === 0 ? "+15555550100" : "Another number"} inputmode="tel" aria-label={`Number ${i + 1}`} />
-        ))}
-      </div>
-      <div class="row">
-        <label class="check">
-          <input type="checkbox" name="calls" value="1" checked={contact?.calls ?? true} /> Can call and be called
-        </label>
-        <label class="check">
-          <input type="checkbox" name="texts" value="1" checked={contact?.texts ?? true} /> Can text ({TEXTS_NOT_ENFORCED})
-        </label>
-        <label class="check">
-          <input type="checkbox" name="parent" value="1" checked={contact?.parent ?? prefill?.parent ?? false} /> A parent: always rings, even at quiet times,
-          and is on the kid's emergency card
-        </label>
-      </div>
+      <label for={`number-${key}`}>Number</label>
+      <p class="hint small muted" id={`number-${key}-hint`}>
+        In international form: + and the country code.
+      </p>
+      <input id={`number-${key}`} type="text" name="number" value={first} placeholder="+15555550100" inputmode="tel" aria-describedby={`number-${key}-hint`} />
+      {/* The other numbers folded away until a contact has one: four empty boxes made the form a screenful on a phone. */}
+      <details class="more-numbers" open={more.some((n) => n !== "")}>
+        <summary>More numbers</summary>
+        <div class="numbers-grid">
+          {more.map((n, i) => (
+            <input type="text" name="number" value={n} placeholder="Another number" inputmode="tel" aria-label={`Number ${i + 2}`} />
+          ))}
+        </div>
+      </details>
+      <label class="check">
+        <input type="checkbox" name="calls" value="1" checked={contact?.calls ?? true} /> Can call and be called
+      </label>
+      <label class="check">
+        <input type="checkbox" name="texts" value="1" checked={contact?.texts ?? true} /> Can text ({TEXTS_NOT_ENFORCED})
+      </label>
+      <label class="check">
+        <input type="checkbox" name="parent" value="1" checked={contact?.parent ?? prefill?.parent ?? false} aria-describedby={`parent-${key}-hint`} /> A parent
+      </label>
+      <p class="hint small muted" id={`parent-${key}-hint`}>
+        Always rings, even at quiet times, and is on the kid's emergency card.
+      </p>
       <div>
         <button type="submit" class={contact ? "quiet" : undefined}>
           {contact ? "Save" : "Add the contact"}
@@ -209,12 +230,15 @@ const NumbersCard: FC<{ view: View; device: DeviceView; kind: "blocked" | "priva
       </div>
     ))}
     {numbers.length < (kind === "blocked" ? CALL_LIMITS.maxBlocked : CALL_LIMITS.maxPrivate) && (
-      <form class="row" method="post" action={`/devices/${device.id}/calls/${kind}`}>
+      <form class="stack" method="post" action={`/devices/${device.id}/calls/${kind}`}>
         <Csrf view={view} />
-        <input type="text" name="number" required placeholder="+15555550100" inputmode="tel" aria-label={kind === "blocked" ? "A number to block" : "A private number"} />
-        <button type="submit" class="quiet">
-          {kind === "blocked" ? "Block" : "Add"}
-        </button>
+        <label for={`${kind}-number`}>{kind === "blocked" ? "A number to block" : "A private number"}</label>
+        <div class="row">
+          <input id={`${kind}-number`} type="text" name="number" required placeholder="+15555550100" inputmode="tel" />
+          <button type="submit" class="quiet">
+            {kind === "blocked" ? "Block" : "Add"}
+          </button>
+        </div>
       </form>
     )}
   </div>
@@ -297,30 +321,40 @@ export const CallsPage: FC<{ view: View; data: CallsPageData; message?: string; 
 
       <h2 id="calls">Calls</h2>
       <div class="card">
-        {on ? (
-          <>
-            <p>
-              Calls are on, since {s.enabledAt !== null ? <Time ms={s.enabledAt} tz={view.tz} /> : "a while"}: Belay is this phone's phone app, and decides who
-              rings.
-            </p>
-            <ul class="small">
-              {rulesInWords(s).map((line) => (
-                <li>{line}</li>
-              ))}
-            </ul>
-          </>
-        ) : (
-          <p>
-            Calls are off: Belay leaves calls alone on this phone. Turn them on to decide who can call the kid and whom they can call. Belay then becomes the
-            phone's phone app: the kid makes and takes calls in Belay, with the contacts you approve here.
-          </p>
+        <div class="ask-head">
+          <span class="list-icon">
+            <Icon name="call" />
+          </span>
+          <div>
+            {on ? (
+              <p>
+                Calls are on, since {s.enabledAt !== null ? <Time ms={s.enabledAt} tz={view.tz} /> : "a while"}: Belay is this phone's phone app, and decides
+                who rings.
+              </p>
+            ) : (
+              <p>
+                Calls are off: Belay leaves calls alone on this phone. Turn them on to decide who can call the kid and whom they can call. Belay then becomes
+                the phone's phone app: the kid makes and takes calls in Belay, with the contacts you approve here.
+              </p>
+            )}
+          </div>
+        </div>
+        <PhoneReport settings={s} report={data.report} />
+        {on && (
+          <ul class="small">
+            {rulesInWords(s).map((line) => (
+              <li>{line}</li>
+            ))}
+          </ul>
         )}
         <Always />
-        <p class="small muted">
-          If Belay ever stops working as the phone app, calls go through the phone's own app with no rules, and this page says so: a phone that can't take
-          calls would be worse.
-        </p>
-        <PhoneReport settings={s} report={data.report} />
+        <details class="about">
+          <summary>If Belay stops working as the phone app</summary>
+          <p class="small">
+            If Belay ever stops working as the phone app, calls go through the phone's own app with no rules, and this page says so: a phone that can't take
+            calls would be worse.
+          </p>
+        </details>
         {on && (
           <PostButton view={view} action={`/devices/${device.id}/calls/off`} kind="quiet" confirm="Turn calls off? Belay stops being the phone app, and the phone's own app takes calls with no rules.">
             Turn calls off
@@ -350,30 +384,25 @@ export const CallsPage: FC<{ view: View; data: CallsPageData; message?: string; 
           </Notice>
         )}
         {data.contacts.length === 0 && <p class="muted">No contacts yet.</p>}
+        {/* Each contact's form folded away: five fields a contact, open, made the list hard to read on a phone. */}
         {data.contacts.map((c) => (
-          <div class="rule">
-            <div class="row spread">
-              <span>
-                <strong>{c.name}</strong>{" "}
-                <span class="small muted">
-                  {c.parent ? "parent · " : ""}
+          <EditRow
+            view={view}
+            icon="person"
+            name={c.name}
+            chips={c.parent && <span class="chip">parent</span>}
+            about={
+              <>
+                <p class="small pkg">{c.numbers.join(", ")}</p>
+                <p class="small muted">
                   {c.calls ? "calls" : "no calls"} · {c.texts ? "texts" : "no texts"}, not enforced yet
-                </span>
-                <br />
-                <span class="pkg">{c.numbers.join(", ")}</span>
-              </span>
-              <PostButton view={view} action={`/devices/${device.id}/calls/contacts/${c.id}/remove`} kind="danger" confirm={`Remove ${c.name}?`}>
-                Remove<span class="sr-only"> {c.name}</span>
-              </PostButton>
-            </div>
-            {/* Folded away: five fields a contact, open, made the list hard to read on a phone. */}
-            <details>
-              <summary>
-                Change<span class="sr-only"> {c.name}</span>
-              </summary>
-              <ContactForm view={view} device={device} contact={c} />
-            </details>
-          </div>
+                </p>
+              </>
+            }
+            remove={{ action: `/devices/${device.id}/calls/contacts/${c.id}/remove`, confirm: `Remove ${c.name}?` }}
+          >
+            <ContactForm view={view} device={device} contact={c} />
+          </EditRow>
         ))}
         {data.contacts.length < CALL_LIMITS.maxContacts && (
           <>

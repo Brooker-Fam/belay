@@ -596,6 +596,15 @@ describe("the stylesheet", () => {
     expect(msg?.body).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/);
   });
 
+  it("keeps a list's rows inside their card on a 320px phone: a row's column doesn't grow to fit its form", () => {
+    // A caller's "Their name" and "Add as contact", in a `1fr` column, pushed past the card's edge.
+    const rules = styleRules(css);
+    const change = rules.filter((r) => r.selector === ".change" && /grid-template-columns/.test(r.body));
+    expect(change.map((r) => r.media)).toEqual(["", expect.stringContaining("max-width")]);
+    for (const rule of change) expect(rule.body, rule.media).toMatch(/grid-template-columns:[^;]*minmax\(0,\s*1fr\)\s*(;|$)/);
+    expect(rules.find((r) => r.selector === "form.row.inline")?.body).toMatch(/min-width:\s*0/);
+  });
+
   it("stops everything it animates for a reader who asks for less motion", () => {
     const all = styleRules(css);
     const reduced = (r: { media: string }) => r.media.includes("prefers-reduced-motion: reduce");

@@ -310,7 +310,7 @@ pre { background: var(--chip); padding: 10px 12px; border-radius: 12px; overflow
 .digest { overflow-wrap: anywhere; }
 .day { margin-top: 18px; }
 .day h2 { font-size: 1rem; color: var(--muted); margin: 0 0 6px; }
-.change { display: grid; grid-template-columns: 5.5rem 1fr; gap: 4px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.change { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 4px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .change time { color: var(--muted); font-size: 0.9rem; }
 .kind { font-weight: 600; }
 .kind.installed, .kind.reinstalled { color: var(--ok); }
@@ -320,8 +320,9 @@ pre { background: var(--chip); padding: 10px 12px; border-radius: 12px; overflow
 .danger-zone { border-color: var(--bad); }
 .steps li { margin-bottom: 8px; }
 form.inline { display: inline; margin: 0; }
-/* A short form in a row (a note and "I've seen it", a name and "Add as contact"): a row of its own, the field beside its button. */
-form.row.inline { display: flex; flex: 1 1 18rem; }
+/* A short form in a row (a note and "I've seen it", a name and "Add as contact"): a row of its own, the field beside its
+   button, and no wider than the card on a narrow phone. */
+form.row.inline { display: flex; flex: 1 1 18rem; min-width: 0; }
 form.row.inline input[type=text] { flex: 1 1 14rem; width: auto; min-width: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .card > .change:last-child { border-bottom: none; }
@@ -413,7 +414,7 @@ section.folds > .fold-body { padding-top: 14px; }
 /* The request a tapped notice is about (/requests#request-…): marked, so it's the one you see. */
 .card:target { outline: 3px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 560px) {
-  .change { grid-template-columns: 1fr; }
+  .change { grid-template-columns: minmax(0, 1fr); }
   dl.facts { grid-template-columns: 1fr; }
   dl.facts dt { margin-top: 6px; }
   dl.facts.pairs { grid-template-columns: max-content minmax(0, 1fr); }
@@ -491,6 +492,10 @@ input[type=time], input[type=date], input[type=datetime-local] { font: inherit; 
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .pair > label { display: grid; gap: 6px; align-content: start; }
 .pair input { width: 100%; min-width: 0; }
+/* A choice beside its name where there's room for both, under it where there isn't. */
+.row.choice > label, .row.choice > select { flex: 1 1 12rem; min-width: 0; }
+/* A contact's other numbers, folded under the first: side by side where there's room. */
+.numbers-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 8px; padding-bottom: 4px; }
 fieldset > .hint { margin: 0; }
 /* A box's longer words, under its own and in line with them, 8px below. */
 label.check + .hint { padding-left: calc(1.25em + 10px); }
