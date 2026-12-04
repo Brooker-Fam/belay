@@ -3,14 +3,15 @@
  *
  * A parent adds an APK of Belay on a phone's page ("Add a version of Belay", which streams the
  * upload here: web/upload.ts), or a person with the CLI (agent-add): the server keeps the file as
- * agents/<sha256>.apk in its data directory, with the version code and name the person gives
- * it. It doesn't parse the APK; the phone checks the package, the version and the signing
+ * agents/<family id>/<sha256>.apk in its data directory, with the version code and name the person
+ * gives it: each family's in a folder of its own, so one family's clean-up never removes a file
+ * another family keeps (hosted-belay.md). It doesn't parse the APK; the phone checks the package, the version and the signing
  * certificate before installing (docs/protocol.md, "Updates"). A parent then offers one version
  * to a phone, on the parent page or with the CLI: that's a parent's action, never an AI
  * client's. The policy carries the offer (agent_update) while the phone runs an older version.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { createReadStream, createWriteStream, readdirSync, rmSync, statSync } from "node:fs";
+import { createReadStream, createWriteStream, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Transform } from "node:stream";
@@ -52,14 +53,49 @@ export function agentPath(dir: string, sha256: string): string {
   return join(dir, `${sha256}.apk`);
 }
 
+/** A family's id is a UUID (crypto.ts's newId, or migration 020's): it can't name another path. */
+const FAMILY_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** A family's own folder in the server's agents folder (config.ts's agentsDir). */
+export function familyAgentsDir(agentsDir: string, familyId: string): string {
+  if (!FAMILY_ID.test(familyId)) throw new AgentFileError("Not a family.");
+  return join(agentsDir, familyId);
+}
+
 /**
- * Adds a version of Belay: the file (a path, or a stream such as stdin or a parent's upload) is
- * written to a temporary file in the store while it's hashed, at most LIMITS.maxAgentBytes, then
- * renamed to <sha256>.apk. The same file added again keeps one copy.
+ * The files a server kept before families (agents/<sha256>.apk) were its one family's: they move
+ * into that family's folder, now the operator's. At start; a file already moved stays put.
+ */
+export function adoptAgentFiles(agentsDir: string, familyId: string): number {
+  let names: string[];
+  try {
+    names = readdirSync(agentsDir);
+  } catch {
+    return 0;
+  }
+  const dir = familyAgentsDir(agentsDir, familyId);
+  let moved = 0;
+  for (const name of names.filter((n) => /^[0-9a-f]{64}\.apk$/.test(n))) {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    renameSync(join(agentsDir, name), join(dir, name));
+    moved++;
+  }
+  return moved;
+}
+
+/** A deleted family's versions of Belay go with it (tenancy.ts's deleteFamily deletes its rows). */
+export function removeFamilyAgentFiles(agentsDir: string, familyId: string): void {
+  rmSync(familyAgentsDir(agentsDir, familyId), { recursive: true, force: true });
+}
+
+/**
+ * Adds a version of Belay to the family's folder in `agentsDir`: the file (a path, or a stream such
+ * as stdin or a parent's upload) is written to a temporary file there while it's hashed, at most
+ * LIMITS.maxAgentBytes, then renamed to <sha256>.apk. The same file added again keeps one copy.
  */
 export function addAgentFile(
   db: DB,
-  dir: string,
+  agentsDir: string,
   now: number,
   source: string | NodeJS.ReadableStream,
   version: { code: number; name: string | null },
@@ -68,7 +104,7 @@ export function addAgentFile(
 ): Promise<{ file: AgentFile; existed: boolean }> {
   // One at a time, each waiting its turn: each holds up to maxBytes on disk while it's written,
   // and an add prunes. A stalled upload ends at the server's request timeout, and the next goes.
-  const run = queue.then(() => addOne(db, dir, now, source, version, by, maxBytes));
+  const run = queue.then(() => addOne(db, familyAgentsDir(agentsDir, db.familyId), now, source, version, by, maxBytes));
   queue = run.catch(() => undefined);
   return run;
 }
@@ -135,7 +171,7 @@ async function addOne(
   const file = getAgentFile(db, sha256);
   if (!file) throw new Error("agent file vanished");
   // The file just added stays, even one first added long ago and added again now.
-  pruneAgentFiles(db, dir, KEEP_AGENT_FILES, sha256);
+  pruneFamilyFiles(db, dir, KEEP_AGENT_FILES, sha256);
   return { file, existed: known !== null };
 }
 
@@ -148,7 +184,12 @@ export const KEEP_AGENT_FILES = 10;
  * parent's password) adds. The older ones' files and rows go; the phones already installed them,
  * or never will.
  */
-export function pruneAgentFiles(db: DB, dir: string, keep: number = KEEP_AGENT_FILES, except: string | null = null): string[] {
+export function pruneAgentFiles(db: DB, agentsDir: string, keep: number = KEEP_AGENT_FILES, except: string | null = null): string[] {
+  return pruneFamilyFiles(db, familyAgentsDir(agentsDir, db.familyId), keep, except);
+}
+
+/** The same, in the family's own folder. */
+function pruneFamilyFiles(db: DB, dir: string, keep: number, except: string | null): string[] {
   // Newest first, with `except` (the file just added) first of all: it's one of the ones kept.
   const old = db
     .prepare<[string, number], { sha256: string }>(
@@ -170,9 +211,22 @@ export function pruneAgentFiles(db: DB, dir: string, keep: number = KEEP_AGENT_F
 
 /**
  * The temporary files of adds that never finished (the server stopped mid-upload: a restart, a
- * crash, the power): removed once they're older than any upload can take. At start and hourly.
+ * crash, the power): removed once they're older than any upload can take, in every family's
+ * folder (and the agents folder itself, as a server before families kept them). At start and hourly.
  */
-export function cleanAgentTemp(dir: string, now: number, olderThanMs = 3_600_000): number {
+export function cleanAgentTemp(agentsDir: string, now: number, olderThanMs = 3_600_000): number {
+  let removed = cleanTempIn(agentsDir, now, olderThanMs);
+  let names: string[];
+  try {
+    names = readdirSync(agentsDir);
+  } catch {
+    return removed;
+  }
+  for (const name of names.filter((n) => FAMILY_ID.test(n))) removed += cleanTempIn(join(agentsDir, name), now, olderThanMs);
+  return removed;
+}
+
+function cleanTempIn(dir: string, now: number, olderThanMs: number): number {
   let removed = 0;
   let names: string[];
   try {
@@ -312,10 +366,10 @@ export function withdrawOffer(ctx: PolicyContext, deviceId: string, who: Person)
  * The file the policy offers this phone right now, for its download (GET /api/v1/agent/<sha256>.apk),
  * or null: then it's a 404, whatever the file.
  */
-export async function offeredFile(db: DB, dir: string, deviceId: string, sha256: string): Promise<{ path: string; size: number } | null> {
+export async function offeredFile(db: DB, agentsDir: string, deviceId: string, sha256: string): Promise<{ path: string; size: number } | null> {
   const offer = currentOffer(db, deviceId);
   if (!offer?.sent || offer.file.sha256 !== sha256) return null;
-  const path = agentPath(dir, sha256);
+  const path = agentPath(familyAgentsDir(agentsDir, db.familyId), sha256);
   try {
     const info = await stat(path);
     return info.isFile() && info.size === offer.file.size ? { path, size: info.size } : null;

@@ -44,7 +44,12 @@ Errors: `{"error": "<code>", "error_description": "<words>"}` with
 | 404 | `not_found` | drops the request (a bug) and logs it |
 | 413 | `too_large` | splits or drops, logs it |
 | 429 | `rate_limited` | waits for `Retry-After` seconds |
+| 503 | `unavailable` | the server's operator turned the phone's family off (a server for many families, docs/server.md): keeps its rules and retries, no sooner than `Retry-After` (an hour) |
 | 5xx | | retries with backoff |
+
+A family that's turned off isn't a revoked phone: its token still works once the operator turns
+the family back on, so the server never answers `401` for it. Enrolling into a family that's
+turned off is `400 invalid_code`, with words that say so.
 
 ## Enrollment link
 

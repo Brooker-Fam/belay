@@ -5,7 +5,7 @@
  * here are made up: a zip's first bytes, then noise; the server doesn't look further.
  */
 import { createDecipheriv, createECDH, createHash, createHmac, randomBytes, type ECDH } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -16,7 +16,7 @@ import { runCommand } from "../src/admin.js";
 import { listAudit } from "../src/audit.js";
 import { createEnrollmentCode } from "../src/device/enroll.js";
 import { Policy } from "../src/device/schemas.js";
-import { AgentFileError, addAgentFile, cleanAgentTemp, offerAgent } from "../src/family/agent.js";
+import { AgentFileError, addAgentFile, adoptAgentFiles, cleanAgentTemp, familyAgentsDir, offerAgent, pruneAgentFiles, removeFamilyAgentFiles } from "../src/family/agent.js";
 import { type DeviceView, getDevice } from "../src/family/devices.js";
 import { buildPolicy } from "../src/family/policy.js";
 import { parseRange } from "../src/http.js";
@@ -24,6 +24,7 @@ import { createPersonalToken } from "../src/oauth/store.js";
 import { digestItems } from "../src/ops/notify.js";
 import { saveSubscription } from "../src/push.js";
 import { getSettings } from "../src/settings.js";
+import { createFamily } from "../src/tenancy.js";
 import { device, deviceCall, enrollPhone, get, ORIGIN, post, postForm, signIn, testServer, type TestServer } from "./helpers.js";
 import { elements, parseHtml, structureProblems, textOf } from "./html.js";
 
@@ -47,15 +48,17 @@ function fakeApk(dir: string, name = "belay.apk", size = 300_000) {
 
 async function family(opts: { fetch?: typeof fetch } = {}) {
   const files = tempDir();
-  const agentsDir = join(files, "agents");
-  const t = testServer({ config: { agentsDir }, fetch: opts.fetch });
+  // The server's agents folder, and the family's own in it, where its files are (family/agent.ts).
+  const store = join(files, "agents");
+  const t = testServer({ config: { agentsDir: store }, fetch: opts.fetch });
+  const agentsDir = familyAgentsDir(store, t.db.familyId);
   const sam = await signIn(t);
   // The test phone runs Belay version code 2 (helpers.device).
   const phone = await enrollPhone(t, "CI phone");
   const other = await enrollPhone(t, "Alex's phone");
   const apk = fakeApk(files);
   const policy = (id = phone.deviceId) => Policy.parse(buildPolicy(t.db, id, t.now()));
-  return { t, sam, phone, other, files, agentsDir, apk, policy };
+  return { t, sam, phone, other, files, store, agentsDir, apk, policy };
 }
 
 async function cli(t: TestServer, argv: string[], stdin?: NodeJS.ReadableStream) {
@@ -118,8 +121,8 @@ describe("agent-add", () => {
   });
 
   it("stops at the size limit while reading, and keeps nothing", async () => {
-    const { t, agentsDir, apk } = await family();
-    await expect(addAgentFile(t.db, agentsDir, t.now(), apk.path, { code: 3, name: null }, { parentId: null }, 100_000)).rejects.toThrow(AgentFileError);
+    const { t, store, agentsDir, apk } = await family();
+    await expect(addAgentFile(t.db, store, t.now(), apk.path, { code: 3, name: null }, { parentId: null }, 100_000)).rejects.toThrow(AgentFileError);
     expect(readdirSync(agentsDir)).toEqual([]);
     expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM agent_files").get()).toEqual({ n: 0 });
   });
@@ -183,12 +186,12 @@ describe("the versions the server keeps", () => {
   });
 
   it("are added one at a time: a second add waits until the one under way is done", async () => {
-    const { t, agentsDir, apk } = await family();
+    const { t, store, agentsDir, apk } = await family();
     const slow = new Readable({ read() {} });
     slow.push(apk.bytes.subarray(0, 1000));
-    const first = addAgentFile(t.db, agentsDir, t.now(), slow, { code: 3, name: null }, { parentId: null });
+    const first = addAgentFile(t.db, store, t.now(), slow, { code: 3, name: null }, { parentId: null });
     let secondDone = false;
-    const second = addAgentFile(t.db, agentsDir, t.now(), apk.path, { code: 3, name: null }, { parentId: null }).then((r) => {
+    const second = addAgentFile(t.db, store, t.now(), apk.path, { code: 3, name: null }, { parentId: null }).then((r) => {
       secondDone = true;
       return r;
     });
@@ -203,7 +206,7 @@ describe("the versions the server keeps", () => {
   });
 
   it("leave no temporary file behind once an hour has passed, whatever stopped the add", async () => {
-    const { t, agentsDir } = await family();
+    const { t, store, agentsDir } = await family();
     mkdirSync(agentsDir, { recursive: true });
     const stale = join(agentsDir, ".adding-0123abcd.tmp");
     const fresh = join(agentsDir, ".adding-4567ef01.tmp");
@@ -214,9 +217,38 @@ describe("the versions the server keeps", () => {
     utimesSync(other, old, old);
     const now = (t.now()) / 1000;
     utimesSync(fresh, now, now);
-    expect(cleanAgentTemp(agentsDir, t.now())).toBe(1);
+    // In every family's folder, from the server's agents folder.
+    expect(cleanAgentTemp(store, t.now())).toBe(1);
     expect([existsSync(stale), existsSync(fresh), existsSync(other)]).toEqual([false, true, true]);
-    expect(cleanAgentTemp(join(agentsDir, "missing"), t.now())).toBe(0);
+    expect(cleanAgentTemp(join(store, "missing"), t.now())).toBe(0);
+  });
+
+  it("keep each family's files in a folder of its own: one family's clean-up never removes another's", async () => {
+    const { t, store, agentsDir, apk } = await family();
+    const other = createFamily(t.deps.server, t.now(), "signup");
+    await addAgentFile(t.db, store, t.now(), apk.path, { code: 3, name: null }, { parentId: null });
+    await addAgentFile(other, store, t.now(), apk.path, { code: 3, name: null }, { parentId: null });
+    const theirs = familyAgentsDir(store, other.familyId);
+    expect(readdirSync(theirs)).toEqual([`${apk.sha256}.apk`]);
+    // This family keeps none now: the other's copy stays.
+    expect(pruneAgentFiles(t.db, store, 0)).toEqual([apk.sha256]);
+    expect(readdirSync(agentsDir)).toEqual([]);
+    expect(readdirSync(theirs)).toEqual([`${apk.sha256}.apk`]);
+    // A family deleted takes its folder.
+    removeFamilyAgentFiles(store, other.familyId);
+    expect(existsSync(theirs)).toBe(false);
+    expect(() => familyAgentsDir(store, "../elsewhere")).toThrow(AgentFileError);
+  });
+
+  it("move a server's files from before families into its family's folder", async () => {
+    const { t, store, agentsDir, apk } = await family();
+    mkdirSync(store, { recursive: true });
+    copyFileSync(apk.path, join(store, `${apk.sha256}.apk`));
+    writeFileSync(join(store, "notes.txt"), "x");
+    expect(adoptAgentFiles(store, t.db.familyId)).toBe(1);
+    expect(readdirSync(agentsDir)).toEqual([`${apk.sha256}.apk`]);
+    expect(readdirSync(store).sort()).toEqual([t.db.familyId, "notes.txt"].sort());
+    expect(adoptAgentFiles(store, t.db.familyId)).toBe(0);
   });
 
   it("keep a file added again, even one first added long ago", async () => {

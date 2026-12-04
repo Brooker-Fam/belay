@@ -6,11 +6,11 @@ import { newSetupToken } from "./auth/parents.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { type ServerDb, openDatabase } from "./db.js";
 import { makeDeps } from "./deps.js";
-import { cleanAgentTemp } from "./family/agent.js";
+import { adoptAgentFiles, cleanAgentTemp } from "./family/agent.js";
 import { cleanUp } from "./maintenance.js";
 import { serveDegraded } from "./ops/degraded.js";
 import { startOps } from "./ops/jobs.js";
-import { googleOnlyParentCount, serverParentCount } from "./tenancy.js";
+import { googleOnlyParentCount, operatorFamily, serverParentCount } from "./tenancy.js";
 
 function main(): void {
   let config;
@@ -60,6 +60,9 @@ function main(): void {
     deps.waiters.changed(deviceId);
   };
   cleanUp(db, Date.now(), changed);
+  // A server from before families kept its versions of Belay in agents/: they're its family's.
+  const first = operatorFamily(db);
+  if (first) adoptAgentFiles(config.agentsDir, first.id);
   cleanAgentTemp(config.agentsDir, Date.now());
   const timer = setInterval(() => {
     cleanUp(db, Date.now(), changed);
