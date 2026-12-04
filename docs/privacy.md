@@ -586,7 +586,9 @@ sends outside the family's server, and the parent page says so where you choose 
   AI app can always read, with every category off too: the phone's name, how it's doing, its
   problems and last check-in, the rules, and how the last screen lock went ([mcp.md](mcp.md)'s
   "Always included", in plain words; the sixth security review's G4), and "Your parent hasn't let
-  their AI app read anything else here." when no category is on.
+  their AI app read anything else here." when no category is on. Then that the same goes for
+  [Belay's chat](server.md#belays-chat), if a parent turns it on: it reads what their AI app can,
+  and Belay sends it only to AI that keeps none of it and doesn't learn from it.
 - **What Belay told your parent:** every check of the last 30 days, each lost mode, and each fix
   the kid shared, from the phone's own record, so none is left out.
 

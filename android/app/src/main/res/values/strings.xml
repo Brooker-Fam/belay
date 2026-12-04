@@ -514,6 +514,8 @@
     <!-- Before the list of what an AI app always reads (core's AiAlways: the same list as docs/mcp.md's "Always included"). -->
     <string name="can_see_ai_always">Your parent\'s AI app can always read these:</string>
     <string name="can_see_ai_none">Your parent hasn\'t let their AI app read anything else here.</string>
+    <!-- Belay's chat (the server's chat/) reads through the same tools, under the same settings, as an AI app: CLAUDE.md principle 5. -->
+    <string name="can_see_ai_chat">The same goes for Belay\'s chat, if your parent turns it on: it can read what their AI app can, to answer their questions. Belay sends it only to AI that keeps none of it and doesn\'t learn from it.</string>
     <!-- Phase 3: under "Which websites and services apps look up", while network logging is on. -->
     <string name="network_android_says">When Android says \"your organization manages this device and may monitor network traffic\", it means your parent, through Belay: only the names above, not what\'s on the pages.</string>
 

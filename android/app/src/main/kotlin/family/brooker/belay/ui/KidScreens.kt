@@ -315,7 +315,7 @@ private fun ChangeAndWithdraw(request: AnsweredRequest, canWithdraw: Boolean, ac
 /**
  * What your parent can see: built from the collectors that are on (Collectors.categories), where
  * the data goes, and, for each category in the policy's `ai_reads`, that the parent's AI app can
- * read it.
+ * read it, and Belay's chat the same, where the parent turns it on.
  */
 @Composable
 internal fun CanSeeCard(categories: List<DataCategory>, connection: Connection, aiReads: List<String>) {
@@ -344,6 +344,8 @@ internal fun CanSeeCard(categories: List<DataCategory>, connection: Connection, 
             AiAlways.ITEMS.forEach { Text("• ${it.words}", style = MaterialTheme.typography.bodyMedium) }
         }
         if (reads.isEmpty() && connection.connected) Text(stringResource(R.string.can_see_ai_none), style = MaterialTheme.typography.bodyMedium)
+        // Belay's chat reads through the same tools and settings as an AI app (the server's chat/tools.ts).
+        if (connection.connected) Text(stringResource(R.string.can_see_ai_chat), style = MaterialTheme.typography.bodyMedium)
         val whereItGoes = when {
             connection.connected -> stringResource(R.string.data_sent_to_server, connection.host.orEmpty())
             connection.enrolled -> stringResource(R.string.data_disconnected)
