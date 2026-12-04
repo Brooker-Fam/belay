@@ -408,6 +408,10 @@ section.folds > .fold-body { padding-top: 14px; }
   dl.facts { grid-template-columns: 1fr; }
   dl.facts dt { margin-top: 6px; }
 }
+/* Activity's entries, on most phones, keep their times (that day's) in a narrow column. */
+@media (min-width: 22.5em) and (max-width: 560px) {
+  .change.event { grid-template-columns: 4.75rem minmax(0, 1fr); gap: 2px 8px; }
+}
 /* Phase 3: screen time. One hue for the bars (checked for contrast on both surfaces), a hatch
    for times Belay couldn't count, and widths as classes, since the CSP allows no inline style. */
 :root { --bar: #168a6a; --gap: #8a948f; }

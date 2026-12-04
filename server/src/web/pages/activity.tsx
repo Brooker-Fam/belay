@@ -379,7 +379,7 @@ export const ActivityPage: FC<{ view: View; entries: AuditEntry[]; includeReads:
           <h2>{formatDayKey(day.key)}</h2>
           <div class="card">
             {day.entries.map((e) => (
-              <div class="change" id={`entry-${e.id}`}>
+              <div class="change event" id={`entry-${e.id}`}>
                 <Time ms={e.at} tz={view.tz}>
                   {formatTime(e.at, view.tz)}
                 </Time>
