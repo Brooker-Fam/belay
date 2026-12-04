@@ -13,10 +13,11 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runCommand } from "../src/admin.js";
+import { FAMILY_VERSIONS_MB, loadConfig } from "../src/config.js";
 import { listAudit } from "../src/audit.js";
 import { createEnrollmentCode } from "../src/device/enroll.js";
 import { Policy } from "../src/device/schemas.js";
-import { AgentFileError, addAgentFile, adoptAgentFiles, cleanAgentTemp, familyAgentsDir, offerAgent, pruneAgentFiles, removeFamilyAgentFiles } from "../src/family/agent.js";
+import { AgentFileError, AgentQuotaError, addAgentFile, adoptAgentFiles, cleanAgentTemp, familyAgentsDir, offerAgent, pruneAgentFiles, removeFamilyAgentFiles } from "../src/family/agent.js";
 import { type DeviceView, getDevice } from "../src/family/devices.js";
 import { buildPolicy } from "../src/family/policy.js";
 import { parseRange } from "../src/http.js";
@@ -46,11 +47,11 @@ function fakeApk(dir: string, name = "belay.apk", size = 300_000) {
   return { path, bytes, sha256: createHash("sha256").update(bytes).digest("hex") };
 }
 
-async function family(opts: { fetch?: typeof fetch } = {}) {
+async function family(opts: { fetch?: typeof fetch; room?: number } = {}) {
   const files = tempDir();
   // The server's agents folder, and the family's own in it, where its files are (family/agent.ts).
   const store = join(files, "agents");
-  const t = testServer({ config: { agentsDir: store }, fetch: opts.fetch });
+  const t = testServer({ config: { agentsDir: store, ...(opts.room ? { familyVersionsBytes: opts.room } : {}) }, fetch: opts.fetch });
   const agentsDir = familyAgentsDir(store, t.db.familyId);
   const sam = await signIn(t);
   // The test phone runs Belay version code 2 (helpers.device).
@@ -183,6 +184,90 @@ describe("the versions the server keeps", () => {
     expect(new Set(kept)).toEqual(new Set([added[0], ...added.slice(3)]));
     expect(readdirSync(agentsDir).filter((f) => f.endsWith(".apk")).sort()).toEqual(kept.map((sha) => `${sha}.apk`).sort());
     for (const gone of added.slice(1, 3)) expect(existsSync(join(agentsDir, `${gone}.apk`))).toBe(false);
+  });
+
+  it("fit in the family's room (BELAY_FAMILY_VERSIONS_MB): the oldest go to make room, never one offered to a phone", async () => {
+    const { t, files, agentsDir } = await family({ room: 5_000 });
+    const add = async (name: string, size: number, code: number) => {
+      const apk = fakeApk(files, name, size);
+      t.advance(60_000);
+      return { apk, run: await cli(t, ["agent-add", apk.path, "--version-code", String(code)]) };
+    };
+    const kept = () => new Set(t.deps.server.prepare<[], { sha256: string }>("SELECT sha256 FROM agent_files").all().map((r) => r.sha256));
+    const onDisk = () => new Set(readdirSync(agentsDir).filter((f) => f.endsWith(".apk")).map((f) => f.slice(0, -4)));
+    // One offered to the phone (2,000 bytes), then one more beside it: both fit.
+    const a = await add("a.apk", 2_000, 10);
+    expect((await cli(t, ["agent-offer", "CI phone", a.apk.sha256])).code).toBe(0);
+    const b = await add("b.apk", 2_000, 11);
+    expect(kept()).toEqual(new Set([a.apk.sha256, b.apk.sha256]));
+    // A third doesn't fit beside both: the older one not offered makes room.
+    const c = await add("c.apk", 2_000, 12);
+    expect(c.run.code).toBe(0);
+    expect(kept()).toEqual(new Set([a.apk.sha256, c.apk.sha256]));
+    expect(onDisk()).toEqual(kept());
+    // One that doesn't fit beside the offered one, whatever else goes, isn't kept, and nothing goes for it.
+    const d = await add("d.apk", 4_000, 13);
+    expect(d.run.code).not.toBe(0);
+    expect(d.run.err.join(" ")).toContain("There's no room for that file: the versions of Belay offered to your phones and not installed yet take 1 MB, and this one 1 MB");
+    expect(kept()).toEqual(new Set([a.apk.sha256, c.apk.sha256]));
+    expect(onDisk()).toEqual(kept());
+    expect(readdirSync(agentsDir).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+    // One larger than the whole room stops while it's read.
+    const e = await add("e.apk", 6_000, 14);
+    expect(e.run.err.join(" ")).toContain("the most this server keeps for each family's versions of Belay together");
+    expect(onDisk()).toEqual(kept());
+    // The same file again takes no more room.
+    expect((await cli(t, ["agent-add", c.apk.path, "--version-code", "12"])).code).toBe(0);
+    expect(kept()).toEqual(new Set([a.apk.sha256, c.apk.sha256]));
+  });
+
+  it("make room with a version a phone runs already: it goes with its finished offer", async () => {
+    const { t, phone, files, policy } = await family({ room: 5_000 });
+    const add = async (name: string, code: number) => {
+      const apk = fakeApk(files, name, 2_000);
+      t.advance(60_000);
+      expect((await cli(t, ["agent-add", apk.path, "--version-code", String(code)])).code).toBe(0);
+      return apk;
+    };
+    const kept = () => new Set(t.deps.server.prepare<[], { sha256: string }>("SELECT sha256 FROM agent_files").all().map((r) => r.sha256));
+    const a = await add("a.apk", 3);
+    expect((await cli(t, ["agent-offer", "CI phone", a.sha256])).code).toBe(0);
+    // The phone runs it now: its offer is finished.
+    await deviceCall(t, phone.token, "checkin", { status: device({ agent_version_code: 3 }) });
+    expect(t.deps.server.prepare<[], { done_at: number | null }>("SELECT done_at FROM agent_offers").get()?.done_at).not.toBeNull();
+    const b = await add("b.apk", 4);
+    const c = await add("c.apk", 5);
+    // Three don't fit in 5,000 bytes: the oldest goes, offer and all, though a phone was offered it.
+    expect(kept()).toEqual(new Set([b.sha256, c.sha256]));
+    expect(t.deps.server.prepare("SELECT 1 FROM agent_offers").all()).toEqual([]);
+    expect(policy().agent_update ?? null).toBeNull();
+    // One on its way to a phone stays, though it's the oldest.
+    expect((await cli(t, ["agent-offer", "CI phone", b.sha256])).code).toBe(0);
+    const d = await add("d.apk", 6);
+    expect(kept()).toEqual(new Set([b.sha256, d.sha256]));
+  });
+
+  it("throw AgentQuotaError when there's no room, a kind of AgentFileError", async () => {
+    const { t, files, store } = await family();
+    const apk = fakeApk(files, "big.apk", 8_000);
+    const error = await addAgentFile(t.db, store, t.now(), apk.path, { code: 3, name: null }, { parentId: null }, undefined, 4_000).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AgentQuotaError);
+    expect(error).toBeInstanceOf(AgentFileError);
+  });
+
+  it("have a room of 300 MB a family unless BELAY_FAMILY_VERSIONS_MB says, and never none by mistake", () => {
+    const MB = 1024 * 1024;
+    const warnings: string[] = [];
+    const room = (value?: string) =>
+      loadConfig({ BELAY_PUBLIC_URL: "http://localhost:8080", ...(value === undefined ? {} : { BELAY_FAMILY_VERSIONS_MB: value }) }, (w) => warnings.push(w)).familyVersionsBytes;
+    expect(FAMILY_VERSIONS_MB).toBe(300);
+    expect(room()).toBe(300 * MB);
+    expect(room("150")).toBe(150 * MB);
+    expect(room(" 10 ")).toBe(10 * MB);
+    expect(warnings).toEqual([]);
+    for (const bad of ["9", "0", "-5", "1.5", "lots", "unlimited", "99999999"]) expect(room(bad)).toBe(300 * MB);
+    expect(warnings).toHaveLength(7);
+    expect(warnings[0]).toBe("BELAY_FAMILY_VERSIONS_MB must be a whole number of MB, 10 or more, like 150, not: 9. Each family keeps up to 300 MB.");
   });
 
   it("are added one at a time: a second add waits until the one under way is done", async () => {
@@ -566,8 +651,8 @@ describe("the parent page's update section", () => {
 
 describe("Add a version of Belay, on the parent page", () => {
   const MB = 1024 * 1024;
-  async function adding() {
-    const f = await family();
+  async function adding(opts: { room?: number } = {}) {
+    const f = await family(opts);
     const add = `/devices/${f.phone.deviceId}/update/add`;
     const file = new File([f.apk.bytes], "belay-0.3.0-version-code-3.apk", { type: "application/vnd.android.package-archive" });
     /** The form as the page's fields send it, the token first and the file last, after `fields`' changes. */
@@ -602,6 +687,7 @@ describe("Add a version of Belay, on the parent page", () => {
     ]);
     expect(inputs[3]?.attrs.get("accept")).toBe(".apk");
     expect(textOf(form ?? parseHtml(""))).toContain("At most 100 MB.");
+    expect(textOf(form ?? parseHtml(""))).toContain("Your family's versions of Belay take 0 MB of the 300 MB this server keeps for them.");
     expect(textOf(form ?? parseHtml(""))).toContain("signed with the same key as the Belay on the phone");
   });
 
@@ -633,6 +719,21 @@ describe("Add a version of Belay, on the parent page", () => {
     const offered = await postForm(t, `/devices/${phone.deviceId}/update`, { _csrf: sam.csrf, sha256: apk.sha256 }, { cookie: sam.cookie });
     expect(offered.headers.get("location")).toBe(`/devices/${phone.deviceId}?saved=update_offered#update`);
     expect(policy().agent_update).toMatchObject({ version_code: 3, version_name: "0.3.0", sha256: apk.sha256, size: 300_000 });
+  });
+
+  it("says when there's no room beside the versions offered to phones, and keeps nothing (507)", async () => {
+    const { t, sam, phone, files, agentsDir, apk, fields, send, added, kept } = await adding({ room: 400_000 });
+    expect((await send()).status).toBe(302);
+    const offered = await postForm(t, `/devices/${phone.deviceId}/update`, { _csrf: sam.csrf, sha256: apk.sha256 }, { cookie: sam.cookie });
+    expect(offered.status).toBe(302);
+    const next = fakeApk(files, "next.apk", 300_000);
+    const file = new File([next.bytes], "belay-0.4.0-version-code-4.apk", { type: "application/vnd.android.package-archive" });
+    const refused = await refusal(await send(fields({ version_code: "4", version_name: "0.4.0", apk: file })));
+    expect(refused.status).toBe(507);
+    expect(refused.error).toContain("There's no room for that file: the versions of Belay offered to your phones and not installed yet take 1 MB, and this one 1 MB");
+    expect(kept()).toEqual([`${apk.sha256}.apk`]);
+    expect(readdirSync(agentsDir)).toEqual([`${apk.sha256}.apk`]);
+    expect(added()).toHaveLength(1);
   });
 
   it("keeps the same file once, however often it's added", async () => {

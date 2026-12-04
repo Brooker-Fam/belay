@@ -44,6 +44,14 @@ export class AgentFileError extends Error {
   override name = "AgentFileError";
 }
 
+/** The file would take the family past what the server keeps for its versions (BELAY_FAMILY_VERSIONS_MB). */
+export class AgentQuotaError extends AgentFileError {
+  override name = "AgentQuotaError";
+}
+
+/** Bytes as whole MB, rounded up: what a parent reads about sizes and room. */
+const mb = (bytes: number): number => Math.ceil(bytes / 1024 / 1024);
+
 /** "0.4.0" or "0.4.0-beta.1": what the kid's screen shows ("Belay was updated to version …"). */
 export const VERSION_NAME = /^[0-9A-Za-z][0-9A-Za-z.+_-]{0,49}$/;
 
@@ -92,6 +100,10 @@ export function removeFamilyAgentFiles(agentsDir: string, familyId: string): voi
  * Adds a version of Belay to the family's folder in `agentsDir`: the file (a path, or a stream such
  * as stdin or a parent's upload) is written to a temporary file there while it's hashed, at most
  * LIMITS.maxAgentBytes, then renamed to <sha256>.apk. The same file added again keeps one copy.
+ * `familyBytes` is the most the family's versions take together (config.familyVersionsBytes,
+ * which the server and the CLI pass): the oldest go to make room, never one on its way to a phone
+ * (offered, and not yet running there), and a file that doesn't fit beside those isn't kept
+ * (AgentQuotaError).
  */
 export function addAgentFile(
   db: DB,
@@ -101,10 +113,11 @@ export function addAgentFile(
   version: { code: number; name: string | null },
   by: { parentId: string | null },
   maxBytes: number = LIMITS.maxAgentBytes,
+  familyBytes: number = Number.POSITIVE_INFINITY,
 ): Promise<{ file: AgentFile; existed: boolean }> {
   // One at a time, each waiting its turn: each holds up to maxBytes on disk while it's written,
   // and an add prunes. A stalled upload ends at the server's request timeout, and the next goes.
-  const run = queue.then(() => addOne(db, familyAgentsDir(agentsDir, db.familyId), now, source, version, by, maxBytes));
+  const run = queue.then(() => addOne(db, familyAgentsDir(agentsDir, db.familyId), now, source, version, by, maxBytes, familyBytes));
   queue = run.catch(() => undefined);
   return run;
 }
@@ -120,6 +133,7 @@ async function addOne(
   version: { code: number; name: string | null },
   by: { parentId: string | null },
   maxBytes: number,
+  familyBytes: number,
 ): Promise<{ file: AgentFile; existed: boolean }> {
   if (!Number.isSafeInteger(version.code) || version.code < 1) throw new AgentFileError("The version code is a whole number, 1 or more: Belay's versionCode in android/app/build.gradle.kts.");
   if (version.name !== null && !VERSION_NAME.test(version.name)) {
@@ -130,11 +144,17 @@ async function addOne(
   const hash = createHash("sha256");
   let size = 0;
   let head = Buffer.alloc(0);
+  // A file larger than the family's whole room can't be kept either: it stops there too.
+  const most = Math.min(maxBytes, familyBytes);
+  const tooLarge =
+    most < maxBytes
+      ? new AgentQuotaError(`That file is larger than ${mb(most)} MB, the most this server keeps for each family's versions of Belay together.`)
+      : new AgentFileError(`That file is larger than ${Math.round(maxBytes / 1024 / 1024)} MB, the most the server keeps.`);
   const counted = new Transform({
     transform(chunk: Buffer, _encoding, done) {
       size += chunk.length;
-      if (size > maxBytes) {
-        done(new AgentFileError(`That file is larger than ${Math.round(maxBytes / 1024 / 1024)} MB, the most the server keeps.`));
+      if (size > most) {
+        done(tooLarge);
         return;
       }
       if (head.length < 4) head = Buffer.concat([head, chunk.subarray(0, 4 - head.length)]);
@@ -163,6 +183,16 @@ async function addOne(
     await rm(temporary, { force: true });
     throw new AgentFileError(`That file was added before as version ${known.versionCode}. One file has one version code.`);
   }
+  // A new file has to fit beside the ones on their way to phones, which stay: the others make
+  // room. (A file added again is there already.) The adds go one at a time, so nothing comes between.
+  const delivering = known ? 0 : deliveringBytes(db);
+  if (!known && delivering + size > familyBytes) {
+    await rm(temporary, { force: true });
+    throw new AgentQuotaError(
+      `There's no room for that file: the versions of Belay offered to your phones and not installed yet take ${mb(delivering)} MB, and this one ${mb(size)} MB, ` +
+        `more than the ${mb(familyBytes)} MB this server keeps for each family. Stop offering one on its phone's page to make room, or ask whoever runs this server.`,
+    );
+  }
   await rename(temporary, agentPath(dir, sha256));
   try {
     db.prepare(
@@ -178,38 +208,81 @@ async function addOne(
   const file = getAgentFile(db, sha256);
   if (!file) throw new Error("agent file vanished");
   // The file just added stays, even one first added long ago and added again now.
-  pruneFamilyFiles(db, dir, KEEP_AGENT_FILES, sha256);
+  pruneFamilyFiles(db, dir, KEEP_AGENT_FILES, sha256, familyBytes);
   return { file, existed: known !== null };
+}
+
+/**
+ * What the family's versions on their way to phones take on the disk: offered, and the phone
+ * hasn't run them yet. They stay, whatever else goes. One a phone runs already is kept like any
+ * other, while there's room: it's only needed again if an older Belay goes back on over adb.
+ */
+function deliveringBytes(db: DB): number {
+  const row = db
+    .prepare<[], { total: number }>(
+      `SELECT COALESCE(SUM(size), 0) AS total FROM agent_files f
+       WHERE f.family_id = @family AND EXISTS (SELECT 1 FROM agent_offers o WHERE o.family_id = f.family_id AND o.sha256 = f.sha256 AND o.done_at IS NULL)`,
+    )
+    .get();
+  return row?.total ?? 0;
 }
 
 /** How many versions of Belay the server keeps, besides any offered to a phone. */
 export const KEEP_AGENT_FILES = 10;
 
 /**
- * Keeps the store to the KEEP_AGENT_FILES versions added last, and every version offered to a
- * phone, whatever its age: at most about a gigabyte, however many a parent (or someone with a
+ * Keeps the store to the KEEP_AGENT_FILES versions added last, as many of them as fit in
+ * `familyBytes` (BELAY_FAMILY_VERSIONS_MB) beside the ones on their way to a phone, and every
+ * version on its way to a phone, whatever its age: however many a parent (or someone with a
  * parent's password) adds. The older ones' files and rows go; the phones already installed them,
- * or never will.
+ * or never will. One a phone runs already goes with its finished offer: the phone's page then
+ * shows no update, and the phone the version it runs.
  */
-export function pruneAgentFiles(db: DB, agentsDir: string, keep: number = KEEP_AGENT_FILES, except: string | null = null): string[] {
-  return pruneFamilyFiles(db, familyAgentsDir(agentsDir, db.familyId), keep, except);
+export function pruneAgentFiles(
+  db: DB,
+  agentsDir: string,
+  keep: number = KEEP_AGENT_FILES,
+  except: string | null = null,
+  familyBytes: number = Number.POSITIVE_INFINITY,
+): string[] {
+  return pruneFamilyFiles(db, familyAgentsDir(agentsDir, db.familyId), keep, except, familyBytes);
 }
 
 /** The same, in the family's own folder. */
-function pruneFamilyFiles(db: DB, dir: string, keep: number, except: string | null): string[] {
-  // Newest first, with `except` (the file just added) first of all: it's one of the ones kept.
-  const old = db
-    .prepare<[string, number], { sha256: string }>(
-      `SELECT sha256 FROM agent_files f
-       WHERE f.family_id = @family AND NOT EXISTS (SELECT 1 FROM agent_offers o WHERE o.family_id = f.family_id AND o.sha256 = f.sha256)
-       ORDER BY f.sha256 = ? DESC, added_at DESC, version_code DESC LIMIT -1 OFFSET ?`,
+function pruneFamilyFiles(db: DB, dir: string, keep: number, except: string | null, familyBytes: number): string[] {
+  // Newest first, with `except` (the file just added) first of all: it's one of the ones kept,
+  // whatever room is left (an add checked that it fits). The rest stay while they're fewer than
+  // `keep` and fit; the first that doesn't, and every one older, go.
+  const rest = db
+    .prepare<[string], { sha256: string; size: number }>(
+      `SELECT sha256, size FROM agent_files f
+       WHERE f.family_id = @family AND NOT EXISTS (SELECT 1 FROM agent_offers o WHERE o.family_id = f.family_id AND o.sha256 = f.sha256 AND o.done_at IS NULL)
+       ORDER BY f.sha256 = ? DESC, added_at DESC, version_code DESC`,
     )
-    .all(except ?? "", keep)
-    .map((r) => r.sha256);
-  // The rows go in one transaction (an offer made meanwhile keeps its row), and each file goes
-  // only if its row did, at once, with nothing in between: never a file whose row is still there.
+    .all(except ?? "");
+  let used = deliveringBytes(db);
+  let kept = 0;
+  const old: string[] = [];
+  for (const file of rest) {
+    const stays = old.length === 0 && kept < keep && (file.sha256 === except || used + file.size <= familyBytes);
+    if (stays) {
+      kept += 1;
+      used += file.size;
+    } else old.push(file.sha256);
+  }
+  // The rows go in one transaction (an offer made meanwhile keeps its row), a file's finished
+  // offers first, and each file goes only if its row did, at once, with nothing in between: never
+  // a file whose row is still there.
+  const finished = db.prepare("DELETE FROM agent_offers WHERE agent_offers.family_id = @family AND sha256 = ? AND done_at IS NOT NULL");
   const remove = db.prepare("DELETE FROM agent_files WHERE agent_files.family_id = @family AND sha256 = ? AND NOT EXISTS (SELECT 1 FROM agent_offers o WHERE o.family_id = @family AND o.sha256 = ?)");
-  const deleted = db.transaction(() => old.filter((sha256) => remove.run(sha256, sha256).changes === 1)).immediate();
+  const deleted = db
+    .transaction(() =>
+      old.filter((sha256) => {
+        finished.run(sha256);
+        return remove.run(sha256, sha256).changes === 1;
+      }),
+    )
+    .immediate();
   for (const sha256 of deleted) {
     if (!getAgentFile(db, sha256)) rmSync(agentPath(dir, sha256), { force: true });
   }

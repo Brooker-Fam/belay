@@ -14,6 +14,10 @@ primary_region = "iad"
   # Fly's proxy puts the visitor's address in Fly-Client-IP; its last X-Forwarded-For entry is
   # the app's own address, so that one would give every visitor one shared sign-in limit.
   BELAY_TRUST_PROXY = "fly-client-ip"
+  # The 1 GB volume is shared by every family: each family's versions of Belay take at most
+  # this much together, so five families' fit beside the database and its backups
+  # (docs/server.md, "On Fly.io's free plan").
+  BELAY_FAMILY_VERSIONS_MB = "150"
 
 [mounts]
   source = "belay_data"

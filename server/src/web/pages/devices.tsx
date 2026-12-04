@@ -62,6 +62,8 @@ export interface PhoneRules {
   askAgain: AskAgain | null;
   /** Phase 6: the versions of Belay on the server, newest first, to offer the phone. */
   agentFiles: AgentFile[];
+  /** The most they may take on the server's disk together (BELAY_FAMILY_VERSIONS_MB), in bytes. */
+  versionsRoom: number;
   /** Phase 6: the phone's recovery key, and its last use. */
   recovery: RecoveryState;
   /** Phase 10: the commands sent to the phone, newest first. */
@@ -560,7 +562,7 @@ export const DevicePage: FC<{
       </Fold>
 
       <Fold heading={<h2 id="update">Updating Belay</h2>} open={problem("update_failed") || problem("update_silent")}>
-        <UpdateCard view={view} device={device} files={phone.agentFiles} />
+        <UpdateCard view={view} device={device} files={phone.agentFiles} room={phone.versionsRoom} />
       </Fold>
 
       <Fold heading={<h2 id="facts">This phone</h2>}>

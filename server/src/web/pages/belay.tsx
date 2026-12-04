@@ -249,7 +249,7 @@ const SERVER_KEEPS = "The server keeps the file as it is: it only checks that it
  * offer next. The CSRF token comes first and the file last: the browser sends them in this order,
  * and the server checks the token before it reads the file (web/upload.ts).
  */
-const AddVersionForm: FC<{ view: View; device: DeviceView; running: number | null }> = ({ view, device, running }) => (
+const AddVersionForm: FC<{ view: View; device: DeviceView; running: number | null; room: Room }> = ({ view, device, running, room }) => (
   <form class="stack card" method="post" action={`/devices/${device.id}/update/add`} enctype="multipart/form-data" id="update-add">
     <Csrf view={view} />
     <h3>Add a version of Belay</h3>
@@ -280,8 +280,12 @@ const AddVersionForm: FC<{ view: View; device: DeviceView; running: number | nul
     <label for="update-add-apk">The APK file</label>
     <input id="update-add-apk" type="file" name="apk" accept=".apk" required />
     <p class="muted small">
-      At most {LIMITS.maxAgentBytes / 1024 / 1024} MB. The setup kit keeps each one it builds in your key folder, like <code>~/.config/belay</code>{" "}
-      (on a Mac, press Cmd+Shift+G in the file chooser to type that folder).
+      At most {Math.min(LIMITS.maxAgentBytes, room.most) / 1024 / 1024} MB. The setup kit keeps each one it builds in your key folder, like{" "}
+      <code>~/.config/belay</code> (on a Mac, press Cmd+Shift+G in the file chooser to type that folder).
+    </p>
+    <p class="muted small">
+      Your family's versions of Belay take {Math.ceil(room.used / 1024 / 1024)} MB of the {room.most / 1024 / 1024} MB this server keeps for them.
+      Adding one removes the oldest to make room, never one offered to a phone that hasn't installed it yet.
     </p>
     <p class="muted small">
       {SERVER_KEEPS} {PHONE_CHECKS}
@@ -292,7 +296,13 @@ const AddVersionForm: FC<{ view: View; device: DeviceView; running: number | nul
   </form>
 );
 
-export const UpdateCard: FC<{ view: View; device: DeviceView; files: AgentFile[] }> = ({ view, device, files }) => {
+/** What the family's versions of Belay may take on the server's disk (BELAY_FAMILY_VERSIONS_MB), and take now. */
+interface Room {
+  most: number;
+  used: number;
+}
+
+export const UpdateCard: FC<{ view: View; device: DeviceView; files: AgentFile[]; room: number }> = ({ view, device, files, room }) => {
   const f = device.facts;
   const running = f?.agent_version_code ?? null;
   return (
@@ -348,7 +358,9 @@ export const UpdateCard: FC<{ view: View; device: DeviceView; files: AgentFile[]
           </p>
         )}
       </div>
-      {device.revokedAt === null && <AddVersionForm view={view} device={device} running={running} />}
+      {device.revokedAt === null && (
+        <AddVersionForm view={view} device={device} running={running} room={{ most: room, used: files.reduce((sum, file) => sum + file.size, 0) }} />
+      )}
     </>
   );
 };
