@@ -210,7 +210,89 @@ const PAGES: [string, () => Promise<string>][] = [
       return setup;
     },
   ],
+  // Sign in with Google's buttons, on a server with a Google client (web/google.tsx).
+  ["Sign in, with Google", async () => (await get(await withGoogle(), "/login")).text()],
+  [
+    "Set up, with Google and the password form folded",
+    async () => {
+      const fresh = withGoogle(false);
+      return (await get(fresh, `/setup?token=${newSetupToken(fresh.deps.db, fresh.now())}`)).text();
+    },
+  ],
+  [
+    "Set up, with Google, and the password form open with a problem",
+    async () => {
+      const fresh = withGoogle(false);
+      const token = newSetupToken(fresh.deps.db, fresh.now());
+      const html = await (await postForm(fresh, "/setup", { token, name: "Sam", username: "sam", password: "short", repeat: "short", timezone: "UTC" })).text();
+      expect(html).toContain('<details class="other-way" open="">');
+      return html;
+    },
+  ],
+  [
+    "Join, with Google",
+    async () => {
+      const fresh = await withGoogle();
+      const inviter = fresh.deps.db.prepare<[], { id: string }>("SELECT id FROM parents").get()?.id ?? "";
+      return (await get(fresh, `/invite/${createInvite(fresh.deps.db, fresh.now(), inviter)}`)).text();
+    },
+  ],
+  [
+    "Settings, with Google to connect",
+    async () => {
+      const fresh = withGoogle(false);
+      const sam = await signIn(fresh);
+      const html = await (await get(fresh, "/settings", sam.cookie)).text();
+      expect(html).toContain("Connect Google");
+      return html;
+    },
+  ],
+  [
+    "Settings, signed in only with Google: no password yet",
+    async () => {
+      const fresh = withGoogle(false);
+      const sam = await signIn(fresh);
+      fresh.deps.db.prepare("UPDATE parents SET has_password = 0 WHERE id = ?").run(sam.parent.id);
+      fresh.deps.db.prepare("INSERT INTO google_accounts (parent_id, sub, email, linked_at) VALUES (?, '100000000000000000009', 'sam@example.com', ?)").run(sam.parent.id, fresh.now());
+      const html = await (await get(fresh, "/settings", sam.cookie)).text();
+      expect(html).toContain("Choose this password");
+      return html;
+    },
+  ],
+  [
+    "Connect an AI app, with Google",
+    async () => {
+      const fresh = await withGoogle();
+      const reg = await fresh.app.request("/oauth/register", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ client_name: "Inspector", redirect_uris: ["http://localhost:6274/oauth/callback"], token_endpoint_auth_method: "none" }),
+      });
+      const params = new URLSearchParams({
+        client_id: ((await reg.json()) as { client_id: string }).client_id,
+        redirect_uri: "http://localhost:6274/oauth/callback",
+        response_type: "code",
+        state: "s",
+        code_challenge: "c".repeat(43),
+        code_challenge_method: "S256",
+        scope: "belay",
+      });
+      const res = await get(fresh, `/oauth/authorize?${params.toString()}`);
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      expect(html).toContain("Sign in with Google");
+      return html;
+    },
+  ],
 ];
+
+/** A server with a Google client (made up), and a parent unless `withParent` is false. */
+function withGoogle(withParent?: true): Promise<TestServer>;
+function withGoogle(withParent: false): TestServer;
+function withGoogle(withParent = true): TestServer | Promise<TestServer> {
+  const fresh = testServer({ config: { google: { clientId: "100000000001-madeup.apps.googleusercontent.com", clientSecret: "made-up-secret" } } });
+  return withParent ? signIn(fresh).then(() => fresh) : fresh;
+}
 
 describe("every parent page's structure", () => {
   it.each(PAGES)("%s", async (_name, render) => {

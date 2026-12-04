@@ -15,6 +15,7 @@ import {
   type FlowStart,
   GOOGLE_FORM_ACTION,
   type GoogleIdentity,
+  type TokenProblem,
   checkIdToken,
   connectGoogle,
   disconnectGoogle,
@@ -53,6 +54,16 @@ const CALLBACK = z.object({
   error: z.string().max(256).optional(),
 });
 const CODE = /^[\x21-\x7e]{1,2048}$/;
+
+/** Why an ID token was refused, for the server's log. */
+const TOKEN_PROBLEMS: Record<TokenProblem, string> = {
+  malformed: "its ID token didn't read as one",
+  issuer: "its ID token's issuer isn't Google",
+  audience: "its ID token is for another client",
+  expired: "its ID token had expired",
+  nonce: "its ID token's nonce isn't this sign-in's",
+  email: "Google hasn't verified the account's email",
+};
 
 /** The cookie that ties a sign-in with Google to the browser that started it: its state and PKCE verifier. */
 function flowCookie(deps: Deps) {
@@ -278,7 +289,7 @@ export function googleWebRoutes(deps: Deps, h: GoogleWebHelpers): Hono<WebEnv> {
     if (!checked.ok) {
       const unverified = checked.why === "email";
       return fail(
-        `its ID token's ${checked.why === "malformed" ? "claims" : checked.why} didn't check out`,
+        TOKEN_PROBLEMS[checked.why],
         unverified ? "That Google account's email isn't verified" : "Google's answer didn't check out",
         unverified ? "Google hasn't verified that account's email address. Verify it with Google, then try again." : "Belay couldn't confirm the sign-in with Google, so it didn't sign you in. Try again.",
         403,
