@@ -262,6 +262,22 @@ describe("open sign-up", () => {
     expect(t.deps.limits.signupsServer.remaining("server")).toBe(SIGNUPS_PER_HOUR.server);
   });
 
+  it("says a username is taken only so often from one address: each counts as a wrong sign-in", async () => {
+    const { t } = await hosted();
+    const b = visitor(t, "203.0.113.70");
+    for (let i = 0; i < 10; i++) expect((await b.post("/signup", { ...ROBIN, username: "wren" })).status).toBe(400);
+    const limited = await b.post("/signup", { ...ROBIN, username: "wren" });
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(await words(limited)).toContain("Too many tries. Wait 15 minutes, then try again.");
+    // From there, nothing more for now, a free username or a sign-in; from another address, as before.
+    expect((await b.post("/signup", ROBIN)).status).toBe(429);
+    expect((await b.post("/login", { username: "wren", password: PASSWORD })).status).toBe(429);
+    await signUpRobin(t, visitor(t, "203.0.113.71"));
+    t.advance(15 * 60_000);
+    await signUpRobin(t, b, { ...ROBIN, username: "robin2" });
+  });
+
   it("limits sign-ups: 3 an hour from one address, 20 an hour on the whole server", async () => {
     const { t } = await hosted();
     const b = visitor(t, "203.0.113.61");

@@ -556,12 +556,25 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
       const problem =
         (!values.name || values.name.length > NAME_MAX ? "Enter your name." : null) ??
         usernameProblem(values.username) ??
-        (usernameTaken(deps.server, values.username) ? "That username is taken. Choose another." : null) ??
         passwordProblem(password, typeof form.repeat === "string" ? form.repeat : "") ??
         (isValidTimeZone(values.timezone) ? null : "Pick a timezone from the list, like America/New_York.");
       if (problem) return again(problem, 400);
+      const client = clientAddress(c, config.trustProxy);
+      // A username is the whole server's, so "taken" says someone here has it, on a page anyone can
+      // open: each one counts as a wrong sign-in from the address, so names can't be tried by the
+      // thousand.
+      const tries = deps.limits.loginPerClient.check(client);
+      if (!tries.ok) {
+        c.header("Retry-After", String(tries.retryAfterSeconds));
+        return again("Too many tries. Wait 15 minutes, then try again.", 429);
+      }
+      const taken = () => {
+        deps.limits.loginPerClient.hit(client);
+        return again("That username is taken. Choose another.", 400);
+      };
+      if (usernameTaken(deps.server, values.username)) return taken();
       // Counted before the password is hashed: a few an hour from one address, and on the whole server.
-      const wait = signupWait(deps.limits, clientAddress(c, config.trustProxy), true);
+      const wait = signupWait(deps.limits, client, true);
       if (wait !== null) {
         c.header("Retry-After", String(wait));
         return again(signupWaitWords(wait), 429);
@@ -571,7 +584,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
       const made = signUp(deps.server, now, { name: values.name, username: values.username, passwordHash, timezone: values.timezone, link }, config.maxFamilies);
       // Full: the page says so, and the server's log.
       if (made === "full") return signupPage(c, { status: 503 });
-      if (made === "taken") return again("That username is taken. Choose another.", 400);
+      if (made === "taken") return taken();
       if (made === "link") return linkGone(c);
       const browser = browserKind(c.req.header("user-agent"));
       const session = createSession(made.db, now, made.parentId, browser);
