@@ -482,6 +482,16 @@ svg.hours g:hover .col { opacity: 0.8; }
 input[type=time], input[type=date], input[type=datetime-local] { font: inherit; color: inherit; background: var(--card); border: 1.5px solid var(--field); border-radius: 12px; padding: 10px 14px; min-height: 48px; }
 .rule { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .rule:last-child { border-bottom: none; }
+/* A limit or a schedule (RuleRow): its head, then "Change or remove it" under its words, the form
+   across the card when it's open, and Remove after the form's Save. */
+.rule > .ask-head { margin-bottom: 0; }
+.rule-edit > summary { margin-left: 52px; }
+.rule-edit > form.inline { display: block; margin: 0 0 6px; }
+/* Two short fields side by side (From and To, minutes and times), each its label over its box. */
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pair > label { display: grid; gap: 6px; align-content: start; }
+.pair input { width: 100%; min-width: 0; }
+fieldset > .hint { margin: 0; }
 .chip.stage { background: var(--chip); color: var(--muted); }
 .chip.changed { background: var(--tint-warn); }
 /* Screen time's Today: a row for each limit, its icon, its name with its state in a chip, and the

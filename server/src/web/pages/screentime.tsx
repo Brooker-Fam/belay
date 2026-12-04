@@ -3,7 +3,7 @@
  * drawn on the server: no JavaScript chart library), its Rules tab, and the rule editors a phone
  * and a stage share. Names the family wrote and app names are escaped like everything in JSX.
  */
-import type { Child, FC } from "hono/jsx";
+import type { Child, FC, PropsWithChildren } from "hono/jsx";
 import type { App } from "../../family/apps.js";
 import type { Command } from "../../family/commands.js";
 import type { DeviceView } from "../../family/devices.js";
@@ -16,7 +16,7 @@ import { GAP_WORDS, type UsageDayView } from "../../family/screentime/usage.js";
 import { type Labels, clock, days as daysWords, duration } from "../../family/screentime/words.js";
 import type { Enforcement } from "../../device/schemas.js";
 import { isValidTimeZone } from "../../time.js";
-import { Icon } from "../icons.js";
+import { Icon, type IconName } from "../icons.js";
 import { Csrf, Layout, Notice, OnThisPage, PostButton, Time, type View } from "../ui.js";
 import { OpenMoreTime } from "./requests.js";
 
@@ -458,12 +458,25 @@ export const ScreenTimePage: FC<{ view: View; data: UsagePageData; message?: str
 /** The apps to pick from: a phone's apps, or every phone's for a stage. */
 export type AppChoice = Pick<App, "package" | "label">;
 
-const AppPicker: FC<{ name: string; apps: AppChoice[]; picked: ReadonlySet<string>; id: string }> = ({ name, apps, picked, id }) => {
+/** The apps a rule names: a box to tick for each app, and package names for the rest. A legend of its own, with its longer words under it, when the box is the whole question. */
+const AppPicker: FC<{ name: string; apps: AppChoice[]; picked: ReadonlySet<string>; id: string; legend?: string; hint?: string }> = ({
+  name,
+  apps,
+  picked,
+  id,
+  legend = "Apps",
+  hint,
+}) => {
   const known = new Set(apps.map((a) => a.package));
   const others = [...picked].filter((p) => p !== "*" && !known.has(p)).sort();
   return (
-    <fieldset>
-      <legend>Apps</legend>
+    <fieldset aria-describedby={hint ? `${id}-hint` : undefined}>
+      <legend>{legend}</legend>
+      {hint && (
+        <p class="hint small muted" id={`${id}-hint`}>
+          {hint}
+        </p>
+      )}
       {apps.length === 0 && <p class="muted small">No apps from the phone yet: type package names below.</p>}
       <div class="days-picker">
         {apps.map((a) => (
@@ -473,9 +486,12 @@ const AppPicker: FC<{ name: string; apps: AppChoice[]; picked: ReadonlySet<strin
         ))}
       </div>
       <label for={`${id}-more`} class="small">
-        Other apps, by package name, one per line (like com.example.game)
+        Other apps, by package name
       </label>
-      <textarea id={`${id}-more`} name={`${name}_more`} autocapitalize="off" autocorrect="off" spellcheck={false}>
+      <p class="hint small muted" id={`${id}-more-hint`}>
+        One per line, like com.example.game.
+      </p>
+      <textarea id={`${id}-more`} name={`${name}_more`} autocapitalize="off" autocorrect="off" spellcheck={false} aria-describedby={`${id}-more-hint`}>
         {others.join("\n")}
       </textarea>
     </fieldset>
@@ -497,9 +513,12 @@ const LimitFields: FC<{ limit: Limit | null; apps: AppChoice[]; id: string }> = 
       </label>
       <AppPicker name="app" apps={apps} picked={new Set(limit?.packages ?? [])} id={id} />
       <label for={`${id}-minutes`}>Minutes a day</label>
-      <input id={`${id}-minutes`} type="number" name="minutes" min={0} max={1440} value={String(limit?.minutes ?? 60)} required />
-      <fieldset>
-        <legend>Other minutes on some days (optional; 0: not that day)</legend>
+      <input id={`${id}-minutes`} class="short" type="number" name="minutes" min={0} max={1440} value={String(limit?.minutes ?? 60)} required />
+      <fieldset aria-describedby={`${id}-days-hint`}>
+        <legend>Other minutes on some days</legend>
+        <p class="small muted hint" id={`${id}-days-hint`}>
+          Optional. 0: not that day.
+        </p>
         <div class="by-day">
           {WEEKDAYS.map((d) => (
             <label>
@@ -540,15 +559,17 @@ const ScheduleFields: FC<{ schedule: Schedule | null; apps: AppChoice[]; id: str
     <label for={`${id}-name`}>Name, in your words</label>
     <input id={`${id}-name`} type="text" name="name" maxlength={60} value={schedule?.name ?? ""} placeholder="Bedtime" />
     <DaysPicker picked={schedule?.days ?? [...WEEKDAYS]} />
-    <div class="row">
+    <div class="pair">
       <label>
-        From <input type="time" name="start" value={schedule?.start ?? "21:00"} required />
+        From <input type="time" name="start" value={schedule?.start ?? "21:00"} required aria-describedby={`${id}-time-hint`} />
       </label>
       <label>
-        To <input type="time" name="end" value={schedule?.end ?? "07:00"} required />
+        To <input type="time" name="end" value={schedule?.end ?? "07:00"} required aria-describedby={`${id}-time-hint`} />
       </label>
     </div>
-    <p class="muted small">In the phone's time. A "to" at or before "from" ends the next morning.</p>
+    <p class="muted small hint" id={`${id}-time-hint`}>
+      In the phone's time. A "to" at or before "from" ends the next morning.
+    </p>
     <label class="check">
       <input type="checkbox" name="lock" value="1" checked={schedule?.lock ?? false} /> Lock the screen when it starts
     </label>
@@ -556,8 +577,11 @@ const ScheduleFields: FC<{ schedule: Schedule | null; apps: AppChoice[]; id: str
       <summary>Apps that stay open during it</summary>
       <AppPicker name="allow" apps={apps} picked={new Set(schedule?.allow ?? [])} id={`${id}-allow`} />
     </details>
-    <label for={`${id}-skip`}>Days it doesn't start, like 2026-11-26 (one per line, optional)</label>
-    <textarea id={`${id}-skip`} name="skip" autocapitalize="off" autocorrect="off" spellcheck={false}>
+    <label for={`${id}-skip`}>Days it doesn't start (optional)</label>
+    <p class="muted small hint" id={`${id}-skip-hint`}>
+      One per line, like 2026-11-26.
+    </p>
+    <textarea id={`${id}-skip`} name="skip" autocapitalize="off" autocorrect="off" spellcheck={false} aria-describedby={`${id}-skip-hint`}>
       {(schedule?.skip ?? []).join("\n")}
     </textarea>
   </>
@@ -568,6 +592,41 @@ const ORIGIN_CHIP: Record<Origin, Child> = {
   changed: <span class="chip changed">changed for this phone</span>,
   own: <span class="chip">this phone's own</span>,
 };
+
+const KIND_ICONS: Record<Schedule["kind"], IconName> = { school: "school", bedtime: "moon", custom: "calendar" };
+
+/**
+ * A limit or a schedule in its card: its icon, its name with its chips, and what it does in a
+ * line, with "Put back the stage's" under them when this phone changed it. Its form folds under
+ * "Change or remove it", with Remove after Save, out of the way of a tap meant for something else.
+ */
+const RuleRow: FC<
+  PropsWithChildren<{ view: View; icon: IconName; name: string; chips: Child; words: string; reset: string | null; remove: { action: string; confirm: string } }>
+> = ({ view, icon, name, chips, words, reset, remove, children }) => (
+  <div class="rule">
+    <div class="ask-head">
+      <span class="list-icon">
+        <Icon name={icon} />
+      </span>
+      <div>
+        <strong>{name}</strong> {chips}
+        <p class="small">{words}</p>
+        {reset && (
+          <PostButton view={view} action={reset} kind="link">
+            Put back the stage's
+          </PostButton>
+        )}
+      </div>
+    </div>
+    <details class="rule-edit">
+      <summary>Change or remove it</summary>
+      {children}
+      <PostButton view={view} action={remove.action} kind="danger" confirm={remove.confirm}>
+        Remove
+      </PostButton>
+    </details>
+  </div>
+);
 
 /** "1 h a day; 2 h on Saturday and Sunday". */
 export function limitMinutesWords(l: Limit): string {
@@ -608,36 +667,23 @@ export const LimitsCard: FC<EditorProps> = ({ view, base, rules, apps, labels, o
       const total = l.packages.includes("*");
       const from = origin?.(l.id);
       return (
-        <div class="rule">
-          <div class="row spread">
-            <span>
-              <strong>{l.name}</strong> {from && ORIGIN_CHIP[from]}
-            </span>
-            <span class="row">
-              {from === "changed" && (
-                <PostButton view={view} action={`${base}/limits/${l.id}/reset`} kind="quiet">
-                  Put back the stage's
-                </PostButton>
-              )}
-              <PostButton view={view} action={`${base}/limits/${l.id}/remove`} kind="quiet" confirm={`Remove the limit ${l.name}?`}>
-                Remove
-              </PostButton>
-            </span>
-          </div>
-          <p class="small">
-            {total ? "Every app that isn't exempt (a daily total)" : l.packages.map(labels).join(", ")}: {limitMinutesWords(l)}
-          </p>
-          <details>
-            <summary>Change it</summary>
-            <form class="stack" method="post" action={`${base}/limits`}>
-              <Csrf view={view} />
-              <LimitFields limit={l} apps={apps} id={`limit-${l.id}`} />
-              <p>
-                <button type="submit">Save the limit</button>
-              </p>
-            </form>
-          </details>
-        </div>
+        <RuleRow
+          view={view}
+          icon="time"
+          name={l.name}
+          chips={from && ORIGIN_CHIP[from]}
+          words={`${total ? "Every app that isn't exempt (a daily total)" : l.packages.map(labels).join(", ")}: ${limitMinutesWords(l)}`}
+          reset={from === "changed" ? `${base}/limits/${l.id}/reset` : null}
+          remove={{ action: `${base}/limits/${l.id}/remove`, confirm: `Remove the limit ${l.name}?` }}
+        >
+          <form class="stack" method="post" action={`${base}/limits`}>
+            <Csrf view={view} />
+            <LimitFields limit={l} apps={apps} id={`limit-${l.id}`} />
+            <p>
+              <button type="submit">Save the limit</button>
+            </p>
+          </form>
+        </RuleRow>
       );
     })}
     {removed && removed.limits.length > 0 && (
@@ -669,34 +715,27 @@ export const SchedulesCard: FC<EditorProps> = ({ view, base, rules, apps, labels
     {rules.schedules.map((s) => {
       const from = origin?.(s.id);
       return (
-        <div class="rule">
-          <div class="row spread">
-            <span>
-              <strong>{s.name}</strong> <span class="chip">{KIND_WORDS[s.kind]}</span> {from && ORIGIN_CHIP[from]}
-            </span>
-            <span class="row">
-              {from === "changed" && (
-                <PostButton view={view} action={`${base}/schedules/${s.id}/reset`} kind="quiet">
-                  Put back the stage's
-                </PostButton>
-              )}
-              <PostButton view={view} action={`${base}/schedules/${s.id}/remove`} kind="quiet" confirm={`Remove the schedule ${s.name}?`}>
-                Remove
-              </PostButton>
-            </span>
-          </div>
-          <p class="small">{scheduleWords(s, labels)}</p>
-          <details>
-            <summary>Change it</summary>
-            <form class="stack" method="post" action={`${base}/schedules`}>
-              <Csrf view={view} />
-              <ScheduleFields schedule={s} apps={apps} id={`schedule-${s.id}`} />
-              <p>
-                <button type="submit">Save the schedule</button>
-              </p>
-            </form>
-          </details>
-        </div>
+        <RuleRow
+          view={view}
+          icon={KIND_ICONS[s.kind]}
+          name={s.name}
+          chips={
+            <>
+              <span class="chip">{KIND_WORDS[s.kind]}</span> {from && ORIGIN_CHIP[from]}
+            </>
+          }
+          words={scheduleWords(s, labels)}
+          reset={from === "changed" ? `${base}/schedules/${s.id}/reset` : null}
+          remove={{ action: `${base}/schedules/${s.id}/remove`, confirm: `Remove the schedule ${s.name}?` }}
+        >
+          <form class="stack" method="post" action={`${base}/schedules`}>
+            <Csrf view={view} />
+            <ScheduleFields schedule={s} apps={apps} id={`schedule-${s.id}`} />
+            <p>
+              <button type="submit">Save the schedule</button>
+            </p>
+          </form>
+        </RuleRow>
       );
     })}
     {removed && removed.schedules.length > 0 && (
@@ -726,16 +765,23 @@ export const SchedulesCard: FC<EditorProps> = ({ view, base, rules, apps, labels
 export const OtherRulesCard: FC<EditorProps> = ({ view, base, rules, apps }) => (
   <form class="card stack" method="post" action={`${base}/other`} id="other">
     <Csrf view={view} />
-    <fieldset>
-      <legend>Exempt apps: never counted or paused (beyond the phone app, texting and Belay, which never are)</legend>
-      <AppPicker name="exempt" apps={apps} picked={new Set(rules.exempt)} id="exempt" />
-    </fieldset>
-    <fieldset>
-      <legend>Self-serve: extra minutes the kid may take without asking</legend>
+    <AppPicker
+      name="exempt"
+      apps={apps}
+      picked={new Set(rules.exempt)}
+      id="exempt"
+      legend="Exempt apps"
+      hint="Never counted or paused (beyond the phone app, texting and Belay, which never are)."
+    />
+    <fieldset aria-describedby="self-serve-hint">
+      <legend>Self-serve</legend>
+      <p class="small muted hint" id="self-serve-hint">
+        Extra minutes the kid may take without asking.
+      </p>
       <label class="check">
         <input type="checkbox" name="self_serve" value="1" checked={rules.self_serve !== null} /> Allow it
       </label>
-      <div class="row">
+      <div class="pair">
         <label>
           Minutes each time <input type="number" name="self_minutes" min={1} max={240} value={String(rules.self_serve?.minutes ?? 10)} />
         </label>
@@ -744,8 +790,11 @@ export const OtherRulesCard: FC<EditorProps> = ({ view, base, rules, apps }) => 
         </label>
       </div>
     </fieldset>
-    <fieldset>
-      <legend>When Belay can't count (usage access is off)</legend>
+    <fieldset aria-describedby="unmeasured-hint">
+      <legend>When Belay can't count</legend>
+      <p class="small muted hint" id="unmeasured-hint">
+        That's when usage access is off. Schedules work either way: they don't need counting.
+      </p>
       <label class="check">
         <input type="radio" name="if_unmeasured" value="pause_limited" checked={rules.if_unmeasured === "pause_limited"} /> Pause apps with a time limit
         until it can (recommended)
@@ -754,10 +803,12 @@ export const OtherRulesCard: FC<EditorProps> = ({ view, base, rules, apps }) => 
         <input type="radio" name="if_unmeasured" value="keep_open" checked={rules.if_unmeasured === "keep_open"} /> Keep them open (a limit already used
         up stays used up)
       </label>
-      <p class="muted small">Schedules work either way: they don't need counting.</p>
     </fieldset>
-    <label for="warn">Warn the kid this many minutes before time's up or a schedule starts (0: no warning)</label>
-    <input id="warn" type="number" name="warn_before" min={0} max={60} value={String(rules.warn_before)} />
+    <label for="warn">Warn the kid first</label>
+    <p class="small muted hint" id="warn-hint">
+      This many minutes before time's up or a schedule starts (0: no warning).
+    </p>
+    <input id="warn" class="short" type="number" name="warn_before" min={0} max={60} value={String(rules.warn_before)} aria-describedby="warn-hint" />
     <p>
       <button type="submit">Save</button>
     </p>
@@ -825,10 +876,21 @@ export const RulesPage: FC<{ view: View; data: RulesPageData; message?: string; 
       <h2 id="stage">Stage</h2>
       <div class="card">
         {phone.stage ? (
-          <p>
-            On <strong>{phone.stage.stage.name}</strong> (stage {phone.stage.stage.number}) since <Time ms={phone.stage.since} tz={view.tz} />
-            {changed && ", with changes for this phone"}.
-          </p>
+          <div class="ask-head">
+            <span class="list-icon">
+              <Icon name="stages" />
+            </span>
+            <div>
+              <a class="name" href={`/stages/${phone.stage.stage.id}`}>
+                {phone.stage.stage.name}
+              </a>{" "}
+              <span class="chip">Stage {phone.stage.stage.number}</span>
+              <p class="small muted">
+                On it since <Time ms={phone.stage.since} tz={view.tz} />
+                {changed && ", with changes for this phone"}.
+              </p>
+            </div>
+          </div>
         ) : (
           <p>Not on a stage: these rules are this phone's own.</p>
         )}
@@ -906,7 +968,7 @@ export const RulesPage: FC<{ view: View; data: RulesPageData; message?: string; 
           <p class="muted small">None. Extra time lasts until the phone's day ends.</p>
         )}
         {phone.rules.limits.length > 0 && (
-          <form class="row" method="post" action={`/devices/${device.id}/screen-time/extra`}>
+          <form class="stack" method="post" action={`/devices/${device.id}/screen-time/extra`}>
             <Csrf view={view} />
             <label for="extra-limit">Give</label>
             <select id="extra-limit" name="limit">
@@ -915,11 +977,13 @@ export const RulesPage: FC<{ view: View; data: RulesPageData; message?: string; 
                 <option value={l.id}>{l.name}</option>
               ))}
             </select>
-            {MORE_TIME_CHOICES.map((m) => (
-              <button type="submit" name="minutes" value={String(m)} class="quiet">
-                {m} more minutes
-              </button>
-            ))}
+            <div class="give">
+              {MORE_TIME_CHOICES.map((m) => (
+                <button type="submit" name="minutes" value={String(m)} class="quiet">
+                  <span class="give-n">{m}</span> more minutes
+                </button>
+              ))}
+            </div>
           </form>
         )}
       </div>
@@ -928,9 +992,12 @@ export const RulesPage: FC<{ view: View; data: RulesPageData; message?: string; 
       <form class="card stack" method="post" action={`${base}/settings`}>
         <Csrf view={view} />
         <label class="check">
-          <input type="checkbox" name="measure" value="1" checked={phone.settings.measure} /> Measure screen time: the phone sends how long each app is on
-          its screen each day, how many times it's opened, when the phone is used, and how many times it's unlocked
+          <input type="checkbox" name="measure" value="1" checked={phone.settings.measure} aria-describedby="measure-hint" /> Measure screen time
         </label>
+        <p class="small muted hint" id="measure-hint">
+          The phone sends how long each app is on its screen each day, how many times it's opened, when the phone is used, and how many times it's
+          unlocked.
+        </p>
         <p class="muted small">
           Off, the phone still counts, on the phone, to enforce its limits, but sends no minutes. The kid's phone lists what you can see. AI apps you
           connect read it only while Screen time is on in <a href="/settings">Settings</a>. Turning measuring on or off is only ever a parent's choice.

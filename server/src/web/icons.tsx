@@ -104,6 +104,20 @@ const PATHS = {
       <path d="M18 13.5v6M15 16.5h6" />
     </>
   ),
+  /* The kinds of schedule: school (an open book), bedtime (a moon), any other (a calendar). */
+  school: () => (
+    <>
+      <path d="M12 6.5C10.3 5 7.6 4.5 4 4.75v13.5c3.6-.25 6.3.25 8 1.75 1.7-1.5 4.4-2 8-1.75V4.75c-3.6-.25-6.3.25-8 1.75z" />
+      <path d="M12 6.5V20" />
+    </>
+  ),
+  moon: () => <path d="M19.5 14.6A8 8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1z" />,
+  calendar: () => (
+    <>
+      <rect x="4" y="5.5" width="16" height="14.5" rx="2.5" />
+      <path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" />
+    </>
+  ),
 } as const;
 
 export type IconName = keyof typeof PATHS;
