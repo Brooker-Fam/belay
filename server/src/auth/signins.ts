@@ -4,7 +4,9 @@
  * seen over a shoulder and typed there loosens everything a parent can. Belay can't stop a correct
  * password, so it makes each use of one plain to every parent, as it happens. Each way a sign-in
  * makes a session goes through here: the sign-in page, the OAuth sign-in screen an AI app opens,
- * the first-run setup link, a parent's invite, and (Phase 12) a caregiver's sign-in and link.
+ * the first-run setup link, a parent's invite, and (Phase 12) a caregiver's sign-in and link. Each
+ * of a parent's ways can be with Google instead of a password (auth/google.ts): the notice and the
+ * activity line say "with Google".
  *
  * - The activity log gets the line, with the kind of browser it was on ("signed in on Chrome on
  *   Android", auth/browsers.ts: what the browser says it is).
@@ -43,6 +45,8 @@ export type SignIn =
       parent: { id: string; name: string };
       /** The sign-in page; the OAuth sign-in screen, for an AI app; the first-run setup link; an invite. */
       how: "password" | "ai_app" | "setup" | "invite";
+      /** With a Google account linked to the parent instead of a password (auth/google.ts). */
+      google?: boolean;
       /** The new session's id: its row in the parent's Settings. */
       sessionId: string;
     }
@@ -67,7 +71,9 @@ function logged(deps: Deps, signIn: SignIn, browser: string): number {
   const now = deps.now();
   if (signIn.kind === "parent") {
     const actor: Actor = { kind: "parent", parentId: signIn.parent.id };
-    return audit(deps.db, now, actor, `parent.${ACTIONS[signIn.how]}`, { detail: { browser, ...(signIn.how === "ai_app" ? { to: "connect_ai" } : {}) } });
+    return audit(deps.db, now, actor, `parent.${ACTIONS[signIn.how]}`, {
+      detail: { browser, ...(signIn.google === true ? { with: "google" } : {}), ...(signIn.how === "ai_app" ? { to: "connect_ai" } : {}) },
+    });
   }
   const actor: Actor = { kind: "caregiver", caregiverId: signIn.caregiver.id, name: signIn.caregiver.name };
   return audit(deps.db, now, actor, `caregiver.${ACTIONS[signIn.how]}`, { detail: { browser, ...(signIn.how === "join_again" ? { again: true } : {}) } });
@@ -75,8 +81,9 @@ function logged(deps: Deps, signIn: SignIn, browser: string): number {
 
 /**
  * The notice for one parent's browsers: `Sam signed in on Chrome on Android (Nov 18, 2026, 3:41
- * PM). If that wasn't you, …`. Names are the family's own words, cleaned and capped; the browser,
- * Belay's own few words.
+ * PM). If that wasn't you, …`, or `Sam signed in with Google on …`. Names are the family's own
+ * words, cleaned and capped; the browser, Belay's own few words. A sign-in with Google that wasn't
+ * them means someone has their Google account, so that's the password to change.
  */
 export function signInNotice(signIn: SignIn, to: { parentId: string }, browser: string, when: string, entryId: number): Notice {
   const title = "Belay: a new sign-in";
@@ -93,14 +100,21 @@ export function signInNotice(signIn: SignIn, to: { parentId: string }, browser: 
   }
   const name = oneLine(signIn.parent.name, 60) || "A parent";
   const own = to.parentId === signIn.parent.id;
+  const google = signIn.google === true ? " with Google" : "";
   if (signIn.how === "invite") {
-    const body = own ? `You joined Belay as a parent, on ${browser} (${when}).` : `${name} joined Belay as a parent, on ${browser} (${when}). If you didn't invite them, remove them in Settings.`;
+    const body = own
+      ? `You joined Belay as a parent${google}, on ${browser} (${when}).`
+      : `${name} joined Belay as a parent${google}, on ${browser} (${when}). If you didn't invite them, remove them in Settings.`;
     return { title, body, url: own ? `/settings#browser-${signIn.sessionId}` : activity, urgent: true };
   }
-  const did = signIn.how === "setup" ? `${name} set up Belay on ${browser}` : `${name} signed in on ${browser}${signIn.how === "ai_app" ? " to connect an AI app" : ""}`;
+  const did =
+    signIn.how === "setup"
+      ? `${name} set up Belay${google} on ${browser}`
+      : `${name} signed in${google} on ${browser}${signIn.how === "ai_app" ? " to connect an AI app" : ""}`;
+  const password = signIn.google === true ? "Google account's password" : "password";
   const advice = own
-    ? `If that wasn't you, sign that browser out in Settings${signIn.how === "ai_app" ? ", disconnect any AI app you don't know," : ""} and change your password.`
-    : `If that wasn't ${name}, tell them: they can sign it out in their Settings and change their password.`;
+    ? `If that wasn't you, sign that browser out in Settings${signIn.how === "ai_app" ? ", disconnect any AI app you don't know," : ""} and change your ${password}.`
+    : `If that wasn't ${name}, tell them: they can sign it out in their Settings and change their ${password}.`;
   return { title, body: `${did} (${when}). ${advice}`, url: own ? `/settings#browser-${signIn.sessionId}` : activity, urgent: true };
 }
 

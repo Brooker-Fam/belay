@@ -77,6 +77,12 @@ export interface Limiters {
   loginPerClient: RateLimiter;
   /** Failed sign-ins, per username. */
   loginPerUser: RateLimiter;
+  /**
+   * Sign-ins with Google started, per client address (auth/google.ts): each keeps a row for 10
+   * minutes, and its way back can make the server ask Google's token endpoint. Ways back that fail
+   * count as failed sign-ins (loginPerClient).
+   */
+  googleStarts: RateLimiter;
   /** Dynamic client registrations, per client address. */
   registerPerClient: RateLimiter;
   /** Token endpoint calls, per client address. */
@@ -176,6 +182,7 @@ export function createLimiters(now: () => number): Limiters {
     enrollGlobal: new RateLimiter(100, 15 * MIN, now),
     loginPerClient: new RateLimiter(10, 15 * MIN, now),
     loginPerUser: new RateLimiter(10, 15 * MIN, now),
+    googleStarts: new RateLimiter(20, 15 * MIN, now),
     registerPerClient: new RateLimiter(10, 60 * MIN, now),
     tokenPerClient: new RateLimiter(60, MIN, now),
     mcpPerGrant: new RateLimiter(300, MIN, now),
