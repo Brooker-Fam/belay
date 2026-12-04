@@ -229,10 +229,20 @@ export function careRoutes(deps: Deps, assets: Assets): Hono<CareEnv> {
     const username = first(form, "username");
     const password = typeof form.password === "string" ? form.password : "";
     const problem = usernameProblem(username) ?? passwordProblem(password, typeof form.repeat === "string" ? form.repeat : "");
-    const again = (error: string) => render(c, <CareJoinPage view={view(c)} token={token} caregiver={before} phones={phoneNames(db, before)} error={error} username={username} />, 400);
+    const again = (error: string, status: ContentfulStatusCode = 400) =>
+      render(c, <CareJoinPage view={view(c)} token={token} caregiver={before} phones={phoneNames(db, before)} error={error} username={username} />, status);
     if (problem) return again(problem);
+    // A caregiver's username is the whole server's, and anyone with a family of their own can make
+    // a link: "taken" counts as a wrong sign-in from the address, as on sign-up's form.
+    const client = clientAddress(c, config.trustProxy);
+    const tries = deps.limits.loginPerClient.check(client);
+    if (!tries.ok) {
+      c.header("Retry-After", String(tries.retryAfterSeconds));
+      return again("Too many tries. Wait 15 minutes, then try again.", 429);
+    }
     const now = deps.now();
     const joined = await joinWithLink(deps.server, db, now, token, username, password);
+    if (!joined.ok && joined.why === "username") deps.limits.loginPerClient.hit(client);
     if (!joined.ok) return joined.why === "username" ? again("Another caregiver has that username. Choose another.") : linkBroken(c);
     cookie.set(c, joined.cookie);
     signedIn(deps, db, { kind: "caregiver", caregiver: joined.caregiver, how: before.joined ? "join_again" : "join" }, browserKind(c.req.header("user-agent")));

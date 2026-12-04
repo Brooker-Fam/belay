@@ -164,10 +164,17 @@ async function addOne(
     throw new AgentFileError(`That file was added before as version ${known.versionCode}. One file has one version code.`);
   }
   await rename(temporary, agentPath(dir, sha256));
-  db.prepare(
-    `INSERT INTO agent_files (family_id, sha256, size, version_code, version_name, added_at, added_by) VALUES (@family, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (family_id, sha256) DO UPDATE SET version_name = COALESCE(excluded.version_name, agent_files.version_name)`,
-  ).run(sha256, size, version.code, version.name, now, by.parentId);
+  try {
+    db.prepare(
+      `INSERT INTO agent_files (family_id, sha256, size, version_code, version_name, added_at, added_by) VALUES (@family, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (family_id, sha256) DO UPDATE SET version_name = COALESCE(excluded.version_name, agent_files.version_name)`,
+    ).run(sha256, size, version.code, version.name, now, by.parentId);
+  } catch (error) {
+    // The family was deleted while its add came, or waited its turn, after its folder went: this
+    // add made the folder again. Nothing of a deleted family's stays, file or folder.
+    if (!db.prepare("SELECT 1 FROM families WHERE id = @family").get()) await rm(dir, { recursive: true, force: true });
+    throw error;
+  }
   const file = getAgentFile(db, sha256);
   if (!file) throw new Error("agent file vanished");
   // The file just added stays, even one first added long ago and added again now.

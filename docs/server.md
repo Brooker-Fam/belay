@@ -542,9 +542,9 @@ invite, and the phones, caregivers and AI apps are the family's own. Usernames a
 server's. Every page's footer links your privacy policy and terms.
 
 **Limits:** 3 sign-ups an hour from one address, and 20 an hour on the whole server; "that
-username is taken" counts as a wrong sign-in from the address; a Google account starts one
-family (once linked, it signs in). At `BELAY_MAX_FAMILIES` the sign-up page says the server is
-full, and the log says so once a day. The log says when a family signs up or deletes its
+username is taken" (on sign-up, an invite or a caregiver's link) counts as a wrong sign-in from
+the address; a Google account starts one family (once linked, it signs in). At
+`BELAY_MAX_FAMILIES` the sign-up page says the server is full, and the log says so once a day. The log says when a family signs up or deletes its
 Belay, and how many there are now: never which, or who.
 
 ### Your commands
