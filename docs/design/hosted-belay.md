@@ -295,7 +295,7 @@ account is where notice and consent happen. For the operator that means, at leas
 | Another family on the server | Walled off: the family handle, the database's constraints, and the route walk. A guessed id from another family finds nothing. |
 | The operator | Can read everything. Said plainly at sign-up and in the docs; self-hosting stays the default. |
 | Someone signing up to abuse the server (filling the disk, many families) | Sign-up limits per address and server-wide, `BELAY_MAX_FAMILIES`, one family per Google account, the operator's disable and delete. Not yet: a quota for each family's versions of Belay (it keeps 10, of up to 100 MB each), so one family can still fill a 1 GB disk; the operator watches it, as the health checks do. |
-| Someone trying usernames on the sign-up page | "That username is taken" counts as a wrong sign-in from the address, and never says which family has it. |
+| Someone trying usernames on the sign-up page, or on an invite or a caregiver's link of their own family's | "That username is taken" counts as a wrong sign-in from the address, and never says which family has it. |
 | A flood of sign-ins to run the machine out of memory | Password hashing limited to 4 at once; the existing per-address and per-username limits. |
 | Guessing an enrollment code to add a phone to some family | 40-bit codes for 30 minutes, 100 wrong codes per 15 minutes server-wide: with 100 families each with a code open, about 1 in 10^8 a window. |
 | One family's wrong codes or sign-ins slowing another's | The server-wide enrollment limit is shared: a flood of wrong codes holds every family's enrollment for 15 minutes. Accepted, as today. |

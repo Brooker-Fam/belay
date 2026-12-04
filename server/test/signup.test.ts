@@ -10,12 +10,13 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runCommand } from "../src/admin.js";
 import { listAudit } from "../src/audit.js";
-import { createParent, createSession, newSetupToken } from "../src/auth/parents.js";
+import { createInvite, createParent, createSession, newSetupToken } from "../src/auth/parents.js";
 import { SIGNUP_LINK_TTL_MS, newSignupLink, signupWait } from "../src/auth/signup.js";
 import { type Config, parseHosting } from "../src/config.js";
 import { type DB, familyDb } from "../src/db.js";
 import { createEnrollmentCode } from "../src/device/enroll.js";
 import { familyAgentsDir } from "../src/family/agent.js";
+import { addCaregiver } from "../src/family/caregivers/changes.js";
 import { protect } from "../src/family/policy.js";
 import { SIGNUPS_PER_HOUR, createLimiters } from "../src/ratelimit.js";
 import { getSettings } from "../src/settings.js";
@@ -279,6 +280,40 @@ describe("open sign-up", () => {
     await signUpRobin(t, visitor(t, "203.0.113.71"));
     t.advance(15 * 60_000);
     await signUpRobin(t, b, { ...ROBIN, username: "robin2" });
+  });
+
+  it("an invite, or a caregiver's link, of a family of one's own says a username is taken only so often from one address too", async () => {
+    const { t, wren } = await hosted();
+    if (!wren) throw new Error("no operator");
+    // Wren's family has a caregiver who joined as nana.
+    const kit = await enrollPhone(t, "Kit's phone");
+    const can = { status: true, pause: false, help: false, locate: false };
+    const nana = addCaregiver({ db: t.db, now: t.now() }, { name: "Nana", phones: [kit.deviceId], can, endsAt: t.now() + 2 * HOUR }, { kind: "parent", parentId: wren.parent.id });
+    expect((await postForm(t, `/care/join/${nana.link}`, { username: "nana", password: PASSWORD, repeat: PASSWORD })).status).toBe(302);
+    // Someone signs a family up, and makes an invite and a caregiver's link of their own.
+    const b = visitor(t, "203.0.113.72");
+    const robin = familyDb(t.deps.server, await signUpRobin(t, b));
+    const robinId = robin.prepare<[], { id: string }>("SELECT id FROM parents WHERE parents.family_id = @family").get()?.id ?? "";
+    const invite = createInvite(robin, t.now(), robinId);
+    const { code } = createEnrollmentCode(robin, t.now(), { deviceName: "Robin's phone", createdBy: robinId });
+    const enrolled = (await (await post(t, "/api/v1/enroll", { code, device: device() })).json()) as { device_id: string };
+    const coach = addCaregiver({ db: robin, now: t.now() }, { name: "Coach", phones: [enrolled.device_id], can, endsAt: t.now() + 2 * HOUR }, { kind: "parent", parentId: robinId });
+    const asParent = (username: string) => b.post(`/invite/${invite}`, { name: "Pat", username, password: PASSWORD, repeat: PASSWORD });
+    const asCaregiver = (username: string) => b.post(`/care/join/${coach.link}`, { username, password: PASSWORD, repeat: PASSWORD });
+
+    // Each "taken" counts as a wrong sign-in from the address, as on sign-up's form.
+    for (let i = 0; i < 5; i++) expect(await words(await asParent("wren"))).toContain("That username is taken.");
+    for (let i = 0; i < 5; i++) expect(await words(await asCaregiver("nana"))).toContain("Another caregiver has that username.");
+    const limited = await asParent("wren");
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(await words(limited)).toContain("Too many tries. Wait 15 minutes, then try again.");
+    expect((await asCaregiver("nana")).status).toBe(429);
+    expect((await b.post("/login", { username: "wren", password: PASSWORD })).status).toBe(429);
+    // Neither was used up: 15 minutes on, each works with a free username.
+    t.advance(15 * 60_000);
+    expect((await asParent("pat")).status).toBe(302);
+    expect((await asCaregiver("coach")).status).toBe(302);
   });
 
   it("limits sign-ups: 3 an hour from one address, 20 an hour on the whole server", async () => {

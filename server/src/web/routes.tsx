@@ -485,12 +485,25 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     const form = await c.req.parseBody({ all: true });
     const values = { name: first(form, "name"), username: first(form, "username") };
     const password = typeof form.password === "string" ? form.password : "";
+    const again = (error: string, status: ContentfulStatusCode) =>
+      render(googlePage(c), <InvitePage view={view(c)} token={token} error={error} values={values} google={google} passwordForm />, status);
     const problem =
       (!values.name || values.name.length > NAME_MAX ? "Enter your name." : null) ??
       usernameProblem(values.username) ??
-      (usernameTaken(deps.server, values.username) ? "That username is taken." : null) ??
       passwordProblem(password, typeof form.repeat === "string" ? form.repeat : "");
-    if (problem) return render(googlePage(c), <InvitePage view={view(c)} token={token} error={problem} values={values} google={google} passwordForm />, 400);
+    if (problem) return again(problem, 400);
+    // A username is the whole server's, and anyone with a family of their own can make an invite:
+    // "taken" counts as a wrong sign-in from the address, as on sign-up's form.
+    const client = clientAddress(c, config.trustProxy);
+    const tries = deps.limits.loginPerClient.check(client);
+    if (!tries.ok) {
+      c.header("Retry-After", String(tries.retryAfterSeconds));
+      return again("Too many tries. Wait 15 minutes, then try again.", 429);
+    }
+    if (usernameTaken(deps.server, values.username)) {
+      deps.limits.loginPerClient.hit(client);
+      return again("That username is taken.", 400);
+    }
     const passwordHash = await hashPassword(password);
     const now = deps.now();
     const parentId = db.transaction(() => {
