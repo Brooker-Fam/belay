@@ -1,0 +1,286 @@
+# Hosted Belay: one server, many families
+
+**Status: building.** Phase 9's "one server for a few families" ([phase9-more-families.md](phase9-more-families.md)),
+made for a server anyone can sign up on: the family who owns this project runs one, at
+`https://belay-1460498554.fly.dev` on Fly.io's free plan, and other families sign up there with
+Google. Self-hosting for one family stays exactly as it is, and stays the default: a server with
+`BELAY_SIGNUP` unset is today's server, with its setup link and its one family.
+
+## Goals
+
+1. **Many families on one server, each walled off.** Nothing a parent, caregiver, AI app or phone
+   of one family does can read or change anything of another family's, and the walls are in the
+   code's structure (types, the database, tests that walk every route), not in each handler's care.
+2. **Open sign-up, with limits.** Anyone can start a family with Google; the operator chooses
+   open, invite-only or closed, and caps how many families the server holds.
+3. **Plain about who holds the data.** Sign-up says who runs the server and that they hold the
+   family's data, and links their privacy policy and terms.
+4. **A family can leave.** A parent deletes the whole family, everything, after a confirmation.
+5. **The operator runs the server, not the families.** Command-line tools list families (counts
+   only), disable and delete them; no web page shows the operator any family's data.
+
+Not goals: a web page for the operator; billing; moving a family between servers (backups are
+whole-server files); one person in two families with one account; per-family encryption the
+operator can't read (the server must read the data to enforce the rules and serve the pages).
+
+## What changes, and what doesn't
+
+| | Self-hosted (`BELAY_SIGNUP` unset or `closed`) | Hosted (`open` or `invite`) |
+|---|---|---|
+| Families | One, made by the setup link | Many, made by sign-up |
+| The first parent | The setup link in the server's log | "Sign up with Google" on the landing page |
+| Pages, MCP, the device API, the phone | As today | As today, for each family |
+| "This server" (backups, disk, health) on the Phones page, and its notices | The family's | The operator's own family's only, if it has one |
+| Deleting the family | Settings, or the server's data dir | Settings |
+
+The device API doesn't change at all: a phone's token already names the phone, and through it the
+family. Nothing on the phone changes, so android/ doesn't either.
+
+## The tenant model
+
+A `families` table, and a `family_id` on every row of every family's table (migration 020):
+
+- **The family's:** parents and their sessions, sign-ins with Google, invites, the family's
+  settings, phones and everything kept per phone (apps, app changes, app lists, reviews,
+  decisions, policies, requests, proposals, commands, recovery keys, the update offered, screen
+  time and its rules, stages, phone stages, extra time, the agreement, location settings, places,
+  fixes, arrivals and departures, help numbers, call settings, contacts and their numbers, private
+  and blocked numbers, call records, hand-overs, network settings, days, lookups and private
+  websites, mobile data settings, days and apps, Wi-Fi-only apps), enrollment codes, caregivers,
+  their phones, links, sessions and browsers, parents' browsers for notifications, OAuth codes,
+  grants and tokens, personal access tokens, the versions of Belay added, and the activity log.
+- **The operator's:** the families themselves, the server's own settings (its Web Push key, the
+  setup link, alerts already sent, the demo and restore-drill marks), the AI clients that
+  registered (Dynamic Client Registration has no family), backups, backup checks, and the
+  database's size over time.
+
+`family_id` is `NOT NULL REFERENCES families(id) ON DELETE CASCADE` on every family table, so
+deleting a family's row deletes every row it owns, in one statement, and a row can't name a
+family that doesn't exist. A row's family never changes. On the tables kept per phone, a trigger
+refuses a row whose family isn't its phone's.
+
+**Settings split.** The family's settings (timezone, the silent threshold, AI scopes, retention,
+the map site, the emergency card's numbers, the daily summary's hour and who gets it) move to
+`family_settings (family_id, key, value)`. `settings` keeps the operator's: the Web Push key pair
+(one per server: a push service sees one key for the server, which says nothing about families),
+the setup link, server alerts, the demo and restore-drill marks.
+
+**Names unique per family, not per server.** Two families may each have a "Grandma" caregiver, a
+stage numbered 1, an Off belay stage and a phone called "Alex's phone", and a browser that two
+families' parents use keeps a subscription in each. Usernames stay unique on the whole server: the
+sign-in page doesn't know the family before the username.
+
+## How every request gets its family
+
+From a secret the request carries, never from a request parameter:
+
+| Request | Carries | Family |
+|---|---|---|
+| A parent's page or form | the session cookie | its parent's |
+| A caregiver's page or form (`/care`) | the caregiver's cookie | its caregiver's |
+| The device API | the phone's token | its phone's |
+| `/mcp` | an OAuth access token or a personal access token | its grant's |
+| OAuth's token endpoint | the authorization code, or the refresh token | its grant's |
+| OAuth's sign-in and consent screens | the parent's session, made there | the parent's |
+| `POST /api/v1/enroll` | the enrollment code | the code's |
+| `/invite/<token>` | the invite | the inviting parent's |
+| `/care/join/<token>` | the caregiver's link | the caregiver's |
+| `/setup`, sign-up | nothing yet: they make the family | a new one |
+| `/login`, the OAuth sign-in screen | a username and password | the parent's |
+| Sign-in with Google | Google's `sub` | the linked parent's |
+
+The lookup from a secret to its family is the only code that reads family tables without a family:
+it lives in a few functions (`src/tenancy.ts`, and the token and session lookups that return a
+family with what they found), each one indexed lookup by a hash of the secret. Everything after it
+is handed the family.
+
+A disabled family's secrets resolve to nothing a person or AI app can use: sign-in, pages, MCP,
+OAuth, caregivers, invites and enrollment answer that the family's Belay is turned off by the
+server's operator. Its phones' device API calls are answered `503` with `Retry-After`, so a phone
+keeps its token and its last rules (the phone enforces, offline too), and picks up again if the
+operator turns the family back on; a `401` would disconnect it for good.
+
+## Isolation, structurally
+
+1. **A family's database handle.** Every data function in Belay takes `db: DB`, and `DB` is now a
+   family's handle: the database plus its family's id, made only by `familyDb(server, familyId)`.
+   The whole database is another type (`ServerDb`), which no data function accepts: passing it, or
+   forgetting the family, fails to compile.
+2. **Every statement filters by the family.** A statement prepared through a family's handle must
+   name `@family`, which the handle binds to its own family's id: the code never passes a family id
+   to SQL, so it can't pass the wrong one, and a statement without `@family` throws when it's
+   prepared (in every test that runs it). Inserts write `family_id` from `@family` too.
+3. **The database refuses the rest.** `family_id` is `NOT NULL` with a foreign key; triggers
+   refuse a per-phone row in another family than its phone's; uniqueness that used to be per
+   server is per family.
+4. **Only a few files hold the whole database:** the tenancy lookups, the operator's tools
+   (families, backups, health), migrations, and the jobs that loop over the families (each turn
+   with that family's handle). A test lists them, so a new one is a decision someone reviews.
+5. **A test walks every route as each of two families** with made-up data: every parent page and
+   form, every caregiver page, the device API, every MCP tool and prompt, and OAuth; with each
+   family's credentials and the other family's ids (a phone, a request, a proposal, a command, a
+   caregiver, an app, a stage, a version of Belay, a browser, a sign-in, an AI connection), and
+   checks that nothing of the other family's appears in any answer and nothing of theirs changed.
+   The route list comes from the app, so a new route can't skip it.
+
+## The first family
+
+Migration 020 makes today's family the first family: if the database has any family data (a
+parent, a phone, an enrollment code, a caregiver, a stage beyond Off belay, an AI connection, an
+activity log entry), it makes one family, marks it the operator's own, and gives every row to it.
+A new, empty database gets no family: the setup link makes the first one (closed), or the first
+sign-up does (open or invite). Off belay, which migration 008 put in every database, is now made
+with each family, and migration 020 gives the existing one to the first family or removes it.
+
+The operator's own family is the one that sees "This server" on its Phones page (backups, disk,
+the restore drill, health) and gets the server's urgent notices and their lines in the daily
+summary. On a self-hosted server that's the only family, so nothing changes; on a hosted server
+families who signed up don't get the operator's problems, and the operator's family is walled
+off from them like any other.
+
+## Sign-up
+
+`BELAY_SIGNUP`:
+
+- **`closed`** (the default, and unset): today's server. The setup link in the log (and `belay
+  setup-link`) makes the first family and its first parent, once. There's no landing page.
+- **`invite`:** `belay signup-link` makes a one-time link, valid 7 days, that starts one new family.
+  The landing page says sign-up is by invitation.
+- **`open`:** anyone can start a family from the landing page.
+
+The landing page (`/` for someone not signed in, on a hosted server) says what Belay is, who runs
+this server (`BELAY_OPERATOR`, like "the Brooker family"), that they hold every family's data on
+it and can read it, and links `BELAY_PRIVACY_URL` and `BELAY_TERMS_URL`; with "Sign up with
+Google" and "Sign in". Signing up with Google (Google's OpenID Connect code flow, with PKCE, the
+same flow as "Sign in with Google") makes the family, its first parent with the Google account
+linked, the family's Off belay stage and settings (the timezone the browser says), and a session,
+in one transaction, then opens the Phones page, where Getting started walks them through the rest.
+A Google account already linked to a parent signs that parent in instead: one family per Google
+account. The footer of every page links the privacy policy and terms when they're set.
+
+**Limits:**
+
+- **Sign-ups per address:** 3 an hour (in memory, like every other limit), and 20 an hour from
+  anywhere, so a flood from many addresses still runs out.
+- **Families:** `BELAY_MAX_FAMILIES` (unset: no limit; on Fly's free plan, 10). At the cap the
+  landing page says the server is full, and the server's log says so (at most once a day).
+- **One family per Google account,** above.
+- **Passwords:** hashing a password takes 19 MiB of memory for a moment; the server hashes at most
+  4 at once, so a flood of sign-ins can't run a 512 MB machine out of memory.
+
+Invites to a family's second parent work as today, and "Join with Google" links the Google
+account to the new parent in that family.
+
+## Disabling and deleting a family
+
+- **The operator** (`belay families`, `belay disable-family <id>`, `belay enable-family <id>`,
+  `belay delete-family <id> --yes`): the list has each family's id, when it began and how, whether
+  it's the operator's or disabled, and counts (parents, phones, caregivers, AI connections, rows):
+  never a name, a username, a phone's name or anything a family wrote. Deleting asks for the
+  family's id twice (or `--yes`), and logs only that a family was deleted.
+- **A parent** (Settings, "Delete our family's Belay"): a page that lists what goes (every phone's
+  data, the parents, caregivers, AI connections, the activity log) and what doesn't (each phone
+  keeps the last rules it got, locks included, until it's reset or handed over: hand phones over
+  first), and asks them to type "delete our family". Then the family's row goes, and every row it
+  owns with it, at once; the phones' tokens stop working, so the phones disconnect.
+- **Backups** keep a deleted family's data until they age out (14 days), and the operator's
+  off-site copies until they're deleted: the privacy policy should say so.
+
+## Backups
+
+The daily backup is still the whole database, the operator's: one file, every family. A family
+can't restore its own data alone; restoring puts every family back to that day. A per-family
+export (the family's rows as a file a parent downloads) is a later step, and the way to move a
+family to its own server.
+
+## What the operator can and can't see
+
+- **Can:** everything in the database and the backups, by holding the machine: every family's
+  phones, apps, requests, where the phones were, calls, network activity, the activity log. The
+  docs and the sign-up page say so plainly. Self-hosting is the answer for a family that wants no
+  one else to hold its data.
+- **The software gives the operator** counts per family and the families' ids, health and backups,
+  and the command line. The family commands (`status`, `protect`, …) need `--family <id>` on a
+  server with more than one family, and each one is in that family's activity log as the server's,
+  as every CLI action is today.
+- **Can't, through Belay:** browse a family's data on a page, sign in as a parent, or get an AI
+  connection to a family. The server's log never has family data (docs/server.md, "What it
+  logs").
+
+## Other families' phones
+
+A family that isn't the operator's runs Belay on its phone like anyone else, but the build is a
+question this design notes and doesn't solve:
+
+- **The operator's signed build** (`family.brooker.belay`, the operator's key): the family needs
+  the APK, and every update comes from the operator's key. Google's limited-distribution developer
+  account covers 20 or 50 phones (D1), counted across every family that uses the operator's build.
+- **Their own build** (Phase 9's configurable application id and their own key): the server doesn't
+  care about the application id, so this works with a hosted server once Phase 9's first part is
+  built.
+- **Updates** ("Add a version of Belay") stay per family. On a 1 GB volume, ten versions of a 20 MB
+  APK per family is 200 MB a family: the operator should expect to ask families to remove old ones,
+  or to run updates for them (a decision below).
+
+## Privacy and transparency
+
+- privacy.md: on a hosted server the data is on the operator's machine, with other families' data,
+  kept apart by the code; the operator can read it; deleting the family deletes it, and the backups
+  keep it 14 days.
+- The kid's phone says "your parent's Belay server at <address>". On a hosted server that's the
+  server the parent uses, but not one the parent runs. A later, additive policy field (the server's
+  operator, when it isn't the family) would let the phone say so; until then the parent tells the
+  kid, and guide.md says to.
+- Nothing new is collected. Sign-up keeps the Google account's `sub`, email and name (the same as
+  "Sign in with Google"), and the family's creation time and how it began.
+
+## Threat model changes
+
+| Who, what | With hosted Belay |
+|---|---|
+| Another family on the server | Walled off: the family handle, the database's constraints, and the route walk. A guessed id from another family finds nothing. |
+| The operator | Can read everything. Said plainly at sign-up and in the docs; self-hosting stays the default. |
+| Someone signing up to abuse the server (filling the disk, many families) | Sign-up limits per address and server-wide, `BELAY_MAX_FAMILIES`, one family per Google account, the operator's disable and delete. |
+| A flood of sign-ins to run the machine out of memory | Password hashing limited to 4 at once; the existing per-address and per-username limits. |
+| Guessing an enrollment code to add a phone to some family | 40-bit codes for 30 minutes, 100 wrong codes per 15 minutes server-wide: with 100 families each with a code open, about 1 in 10^8 a window. |
+| One family's wrong codes or sign-ins slowing another's | The server-wide enrollment limit is shared: a flood of wrong codes holds every family's enrollment for 15 minutes. Accepted, as today. |
+| A family's data left behind after it's deleted | `ON DELETE CASCADE` from the family's row, tested table by table; backups for 14 days. |
+
+## Test plan
+
+- Migration: a database from before families, with made-up data in every table, migrates into one
+  family with every row given to it; an empty one gets no family; the foreign key check passes.
+- The two-family route walk (above), and guessed ids across families.
+- A statement without `@family` through a family's handle throws; the files that hold the whole
+  database are the listed ones.
+- Deleting a family leaves no row of it in any table, and every row of the other family.
+- Sign-up: open, invite and closed; the limits; a second sign-up with the same Google account
+  signs in; the cap.
+- Every existing test, with one family.
+
+## Decisions for the operator
+
+Each with the recommended default:
+
+1. **Sign-up:** `open` for the project's hosted server, as the family chose; `closed` (unset) for
+   everyone else. Consider `invite` for the first weeks, to see how the server copes.
+2. **`BELAY_MAX_FAMILIES`:** 10 on Fly's free plan (512 MB, a 1 GB volume that also holds 14 daily
+   backups: docs/server.md has the arithmetic). Raise it with the volume.
+3. **Who you are:** `BELAY_OPERATOR` (a name families see at sign-up), and a privacy policy and
+   terms at `BELAY_PRIVACY_URL` and `BELAY_TERMS_URL`. Recommended: have both before turning sign-up
+   on; the server refuses `open` or `invite` without them.
+4. **Your own family on the server:** the migrated family is the operator's, and sees the server's
+   health. Recommended: keep it so.
+5. **Updates for other families:** recommended for now: each family adds versions itself; watch the
+   disk.
+6. **Disabled families' phones:** answered `503`, keeping their tokens (above). The alternative,
+   disconnecting them, can't be undone without each family re-adding its phones.
+7. **Backups:** 14 daily copies of every family, on the same volume. Recommended: copy them off the
+   machine, encrypted, and say in the privacy policy how long they're kept.
+
+## Open questions
+
+- Should the kid's phone say whose server it is (an additive policy field), on a hosted server?
+- A per-family export, so a family can move to its own server.
+- Should the operator's family be able to see the other families' counts on a page? (Recommended
+  no: the command line is enough, and keeps the parent pages family-only.)

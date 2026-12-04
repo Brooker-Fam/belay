@@ -42,10 +42,11 @@
 Unchanged: one server per family is the default, and the recommendation. The server doesn't care
 about the application id.
 
-### One server for several families (later)
+### One server for several families
 
-Only for people who trust whoever runs the machine: the operator can read the database. The design
-keeps families apart, not secret from the operator.
+Designed in full, for a server with open sign-up, in [hosted-belay.md](hosted-belay.md), which
+supersedes this section where they differ. Only for people who trust whoever runs the machine: the
+operator can read the database. The design keeps families apart, not secret from the operator.
 
 - A `families` table; every row of family data carries `family_id`, and every query goes through a
   scoped data layer that takes the family from the session, token or device, never from a request
