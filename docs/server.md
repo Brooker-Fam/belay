@@ -16,12 +16,15 @@ It needs a **public HTTPS address**:
 - Android 17 enforces Certificate Transparency, so the certificate must come from a public
   CA (Let's Encrypt is fine). Self-signed certificates don't work.
 
-The server makes two kinds of outbound requests, and no others:
+The server makes three kinds of outbound requests, and no others:
 
 - it reads the client metadata document of an allowlisted AI client (claude.ai's) when a
   parent connects it, with no family data in the request;
 - if a parent turned on [notifications](#notifications), it sends them to the push service
-  of that parent's browser, end-to-end encrypted, so the push service can't read them.
+  of that parent's browser, end-to-end encrypted, so the push service can't read them;
+- if the family turned on [Sign in with Google](#sign-in-with-google), it asks Google's token
+  endpoint to confirm each sign-in with Google, with the code Google gave the parent's browser
+  and the family's own Google client, and no family data.
 
 It never calls an AI or any other API.
 
@@ -174,6 +177,9 @@ daily snapshots of the volume for 5 days, free up to 10 GB.
 **Admin commands** run in the Machine with Fly's command-line tool, signed in as you:
 `fly ssh console --app belay-<id> -C "belay status"`, `… -C "belay setup-link"`.
 
+**Sign in with Google:** two more repository secrets, which the workflow sets as the app's Fly
+secrets before it deploys ([Sign in with Google](#sign-in-with-google)).
+
 **What changes with Fly.io:** as with Railway, your family's data lives on Fly's machines and
 HTTPS ends at Fly's proxy, so Fly can see the traffic as well as the disk.
 
@@ -189,6 +195,9 @@ HTTPS ends at Fly's proxy, so Fly can see the traffic as well as the disk.
 | `BELAY_EXTRA_REDIRECT_URIS` | none | More OAuth redirect URIs to allow, comma-separated and exact, for MCP clients other than Claude. They get no refresh tokens. |
 | `BELAY_BACKUP_PASSPHRASE` | none | Encrypts the daily backups with this passphrase, at least 15 characters ([Encrypted backups](#encrypted-backups)). Without it they're plain SQLite files. Prefer the `_FILE` form. |
 | `BELAY_BACKUP_PASSPHRASE_FILE` | none | A file that holds the passphrase instead, like a Docker secret (`/run/secrets/belay_backup`); a final new line is ignored. Set one of the two, not both. |
+| `BELAY_GOOGLE_CLIENT_ID` | none | With `BELAY_GOOGLE_CLIENT_SECRET`, turns on [Sign in with Google](#sign-in-with-google) for parents: the client ID of the family's own Google OAuth client, like `1234567890-abc123.apps.googleusercontent.com`. Without both, nothing changes. |
+| `BELAY_GOOGLE_CLIENT_SECRET` | none | That client's secret. Prefer the `_FILE` form. With only one of the two, or one that can't be used, Sign in with Google stays off and the server's log says why when it starts; everything else works as before. |
+| `BELAY_GOOGLE_CLIENT_SECRET_FILE` | none | A file that holds the client secret instead, like a Docker secret (`/run/secrets/belay_google`); a final new line is ignored. Set one of the two, not both. |
 | `BELAY_DEMO_BANNER` | off | Only `npm run demo` sets it ([demo.md](demo.md)): `1` puts "Demo: a made-up family. Nothing here is real." on every page, and only on a database the demo made (its own mark in the settings), so set on a real family's server by mistake it shows nothing. It changes nothing else. |
 
 The family's timezone, the silent threshold, what AI apps may read, how long screen time,
@@ -196,6 +205,112 @@ where the phone was, call records, network activity, mobile data use and the act
 log 400 days by default, at least 30), which map site "Open in a map" goes to, the numbers on
 the kid's emergency card, notifications and the daily summary are set on the Settings page, not
 here.
+
+## Sign in with Google
+
+Off until you turn it on. With it, a parent can sign in with their own Google account instead of
+a password: on the sign-in page, on the sign-in screen an AI app opens (Google sends them back to
+the same consent screen), and when setting Belay up or joining with an invite. A parent with a
+password connects their Google account in Settings → Your account. Caregivers always sign in
+with a password of their own.
+
+It adds one outbound request (above): when a parent comes back from Google, the server asks
+Google's token endpoint (`https://oauth2.googleapis.com/token`) to confirm the sign-in, with the
+code Google gave the parent's browser and the family's own client, and no family data. Google
+learns that the parent's Google account signed in to your family's Belay, and when: nothing about
+the kid, the phones or the rules ([privacy.md](privacy.md#where-it-lives)).
+
+**Only an account a parent connected signs in.** Google never makes a Belay account by itself:
+the setup link, an invite, or Connect Google in Settings links one Google account to one parent,
+by Google's id for it (never by its email address alone), and the activity log says so. Any
+other Google account is refused, and so is any account a phone's Play Store uses (the ones listed
+under Hardening): it's signed in on the kid's phone, so whoever has the phone can sign in to
+Google with it. Use your own Google account, with 2-Step Verification, never the parent-owned
+one made for the phone ([guide.md](guide.md#the-parent-owned-google-account)). Every sign-in with
+Google tells every parent at once, as a password's does ([Notifications](#notifications)).
+
+### Make the family's Google client (once, free)
+
+In [Google Cloud Console](https://console.cloud.google.com/), signed in with your own Google
+account:
+
+1. **A project:** create one, named like "Belay". It needs no billing account.
+2. **Google Auth Platform** (search for it at the top), then **Get started**:
+   - **App information:** the app name, "Belay", and your email address for user support. No
+     logo is needed.
+   - **Audience:** **External**. The app starts in **Testing**: leave it there. Then, under
+     Audience > Test users, add each parent's Google account. Google lets any Google account
+     sign in to an app that asks only for the basic sign-in details (`openid email profile`, all
+     Belay asks for), test user or not, with no warning and no verification: the list doesn't
+     keep anyone out. Belay's own rule above does.
+   - **Contact information:** your email address. Agree to Google's user data policy, and Create.
+3. **Clients > Create client:** application type **Web application**, a name like "Belay
+   server", and one **Authorized redirect URI**, exactly
+   `https://<your server>/auth/google/callback`: your `BELAY_PUBLIC_URL` with
+   `/auth/google/callback` after it (on Fly.io, `https://belay-<id>.fly.dev/auth/google/callback`).
+   No JavaScript origins. Create.
+4. **Copy the client ID and the client secret now,** into your password manager: Google shows
+   the whole secret only this once. Lost it? Add a new secret to the same client, in its page.
+
+Changes to a client can take from 5 minutes to a few hours to reach Google's sign-in. Google
+deletes a client that's been unused for six months (it emails the project's owner 30 days
+before, and a deleted client can be restored for 30 days after): a family that signs in with
+passwords for months on end may need to restore it, or make a new one.
+
+### Give the server the client
+
+Set `BELAY_GOOGLE_CLIENT_ID`, and `BELAY_GOOGLE_CLIENT_SECRET` or better
+`BELAY_GOOGLE_CLIENT_SECRET_FILE` ([Settings](#settings)), and restart the server:
+
+- **Docker Compose (Options 1 and 2):** in `docker-compose.override.yml`, next to
+  `docker-compose.yml`. Add to it if you have one already: with the backup passphrase's secret
+  there, the service lists both, `secrets: [belay_backup, belay_google]`, and the `secrets:` at
+  the end has both too.
+
+  ```yaml
+  services:
+    belay:
+      environment:
+        BELAY_GOOGLE_CLIENT_ID: 1234567890-abc123.apps.googleusercontent.com
+        BELAY_GOOGLE_CLIENT_SECRET_FILE: /run/secrets/belay_google
+      secrets: [belay_google]
+
+  secrets:
+    belay_google:
+      file: ./google-client-secret.txt    # one line; git ignores it
+  ```
+
+  Then `sudo chown 1000 google-client-secret.txt && sudo chmod 600 google-client-secret.txt`
+  (Belay runs as the container's `node` user, as for the backup passphrase), and
+  `docker compose up -d`.
+- **Railway (Option 3):** add both to the service's Variables, `BELAY_GOOGLE_CLIENT_ID` and
+  `BELAY_GOOGLE_CLIENT_SECRET`, and deploy the change.
+- **Fly.io (Option 4):** on GitHub, the repository's Settings > Secrets and variables > Actions,
+  two repository secrets, `BELAY_GOOGLE_CLIENT_ID` and `BELAY_GOOGLE_CLIENT_SECRET`. Then run the
+  workflow (Actions > Fly.io > Run workflow): before it deploys, it sets both as the app's Fly
+  secrets, without printing them. With only one of the two, it warns and leaves Fly's as they
+  are.
+- **Without Docker:** in the service's environment, with the secret in a file only the server's
+  user can read (`BELAY_GOOGLE_CLIENT_SECRET_FILE`).
+
+When it starts with both, the server's log says "Sign in with Google is on", with the redirect URI
+it sends to Google, which must be exactly the one in step 3 (a new `BELAY_PUBLIC_URL` needs a new
+one there too). The sign-in, setup and invite pages then have a Google button, and Settings →
+Your account a Connect Google one.
+
+### Turning it off, and getting back in
+
+Remove the settings (on Fly.io, delete the two repository secrets, then
+`fly secrets unset BELAY_GOOGLE_CLIENT_ID BELAY_GOOGLE_CLIENT_SECRET --app belay-<id>`, or in
+Fly's dashboard > the app > Secrets) and restart. The buttons go; connected accounts stay
+connected, sign in again once it's back on, and can be disconnected in Settings meanwhile.
+
+A parent who set Belay up or joined with Google has no password until they choose one, in
+Settings → Your account: a second way in, which Settings asks for before it lets Google be
+disconnected. While Sign in with Google is off, the server's log says when a parent can only
+sign in with it. Whoever runs the server can give any parent a password with
+`reset-password <username>` ([Admin commands](#admin-commands)); each parent's username is
+listed in Settings (one made with Google comes from their Google address, like `sam.parent`).
 
 ## Notifications
 
@@ -229,10 +344,11 @@ each caregiver who gets that phone's help requests, opening their own page
 **A new sign-in** goes to every parent's browsers at once, whoever signed in and however: the
 sign-in page, the sign-in screen an AI app opens to connect, the first-run setup link, an invite,
 and a caregiver's sign-in or link. It says who, on what kind of browser, and when, like
-`Sam signed in on Chrome on Android (Nov 18, 2026, 3:41 PM)`, and what to do if it wasn't them;
-the kind of browser is what the browser says it is (its User-Agent, in a few words), so the time
-is what tells you. Urgent, like a help request, and no limit holds one back: making one takes a
-password, a setup link or an invite. Each opens a page of its own (your own sign-in's row in
+`Sam signed in on Chrome on Android (Nov 18, 2026, 3:41 PM)`, or `Sam signed in with Google on …`
+with [Sign in with Google](#sign-in-with-google), and what to do if it wasn't them; the kind of
+browser is what the browser says it is (its User-Agent, in a few words), so the time is what
+tells you. Urgent, like a help request, and no limit holds one back: making one takes a
+password, a connected Google account, a setup link or an invite. Each opens a page of its own (your own sign-in's row in
 Settings, or its line on the Activity page), so a later notice never takes its place on the
 screen. Never the address it came from (the second bypass audit's B1). Settings → Your account
 lists the browsers you're signed in on, with the kind of each and Sign out for each.
@@ -1134,8 +1250,10 @@ a phone sent a call record Belay never keeps (an emergency number, 988 or a priv
 without the number, the phone or the time of the call, since the phone shouldn't; and,
 likewise, days of network activity sent while network logging was off (how many), and network
 activity naming 988's websites (only that it happened), and days of mobile data use sent while
-measuring was off (how many). Never tokens, passwords, passphrases,
-browsers' push addresses, app names, domains, phone numbers or request bodies. The activity log
+measuring was off (how many); whether Sign in with Google is on (with the redirect URI it
+needs) or why it's off, and each sign-in with Google it refused, with the reason in a few words.
+Never tokens, codes, passwords, passphrases, Google's client secret, a Google account's address
+or id, browsers' push addresses, app names, domains, phone numbers or request bodies. The activity log
 on the parent page is where parents see who did what, for as long as the family keeps it (400
 days by default; the hourly clean-up deletes older entries).
 
