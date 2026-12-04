@@ -13,7 +13,7 @@ import { createProposal } from "../src/family/proposals.js";
 import { listStages, phoneRules } from "../src/family/screentime/rules.js";
 import { updateSettings } from "../src/settings.js";
 import { browserFor, deviceCall, enrollPhone, event, fix, get, north, PASSWORD, pkg, postForm, signIn, snapshot, SPOT, testServer, T0, type TestServer } from "./helpers.js";
-import { parseHtml, elements, structureProblems } from "./html.js";
+import { parseHtml, elements, structureProblems, textOf } from "./html.js";
 
 let t: TestServer;
 let cookie: string;
@@ -343,6 +343,29 @@ describe("every parent page's structure", () => {
     expect(skip?.attrs.get("href")).toBe("#main");
     expect(all.find((e) => e.tag === "main")?.attrs.get("id")).toBe("main");
     expect(all.indexOf(skip ?? all[0]!)).toBeLessThan(all.findIndex((e) => e.tag === "header"));
+  });
+
+  it("has one menu, with every page in it once, and More that works without app.js", async () => {
+    const all = elements(parseHtml(await page("/settings")));
+    const menus = all.filter((e) => e.tag === "nav" && e.attrs.get("aria-label") === "Main");
+    expect(menus).toHaveLength(1);
+    const inMenu = elements(menus[0]!);
+    const hrefs = inMenu.filter((e) => e.tag === "a").map((e) => e.attrs.get("href"));
+    for (const href of ["/", "/requests", "/proposals", "/activity", "/timeline", "/stages", "/caregivers", "/add", "/settings"]) {
+      expect(hrefs.filter((h) => h === href), href).toHaveLength(1);
+    }
+    expect(inMenu.find((e) => e.attrs.get("aria-current") === "page")?.attrs.get("href")).toBe("/settings");
+    // More is a link to its sheet, and the sheet's Close goes back to it: no script needed.
+    const more = inMenu.find((e) => e.attrs.get("id") === "more-link");
+    expect(more?.tag).toBe("a");
+    expect(more?.attrs.get("href")).toBe("#more");
+    const sheet = inMenu.find((e) => e.attrs.get("id") === "more");
+    const close = elements(sheet!).filter((e) => e.tag === "a" && e.attrs.get("href") === "#more-link");
+    expect(close.some((e) => e.attrs.get("aria-hidden") !== "true" && textOf(e).trim() === "Close More")).toBe(true);
+    // Signing out is in the menu too, posted with the page's token.
+    const signOut = elements(sheet!).find((e) => e.tag === "form" && e.attrs.get("action") === "/logout");
+    expect(signOut?.attrs.get("method")).toBe("post");
+    expect(elements(signOut!).some((e) => e.attrs.get("name") === "_csrf")).toBe(true);
   });
 
   it("typing the phone's name to confirm gets no capitals or corrections from a phone's keyboard", async () => {

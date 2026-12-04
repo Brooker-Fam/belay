@@ -31,10 +31,74 @@ if (problem instanceof HTMLElement) {
   problem.tabIndex = -1;
   problem.focus();
 }
-// On a phone the menu and a phone's tabs are rows that scroll sideways: start each at the current page.
-for (const link of document.querySelectorAll('header.top nav [aria-current="page"], nav.tabs [aria-current="page"]')) {
+// On a phone, a phone's tabs are a row that scrolls sideways: start it at the current page.
+for (const link of document.querySelectorAll('nav.tabs [aria-current="page"]')) {
   const strip = link.parentElement;
   if (strip && strip.scrollWidth > strip.clientWidth) strip.scrollLeft = link.offsetLeft - (strip.clientWidth - link.offsetWidth) / 2;
+}
+// The menu's More on a phone: without this file it's a link to #more, a sheet that :target shows.
+// Here it's a button that opens the sheet in place, keeps the focus in it, and closes with Escape,
+// a tap beside it or Close, handing the focus back.
+const more = document.getElementById("more");
+const moreLink = document.getElementById("more-link");
+if (more && moreLink) {
+  const isOpen = () => more.classList.contains("open");
+  const targets = () => [...more.querySelectorAll("a[href], button")].filter((el) => el.tabIndex >= 0 && el.getClientRects().length > 0);
+  const open = () => {
+    more.classList.add("open");
+    document.documentElement.classList.add("menu-open");
+    moreLink.setAttribute("aria-expanded", "true");
+    const first = targets()[0];
+    if (first) first.focus();
+  };
+  const close = () => {
+    more.classList.remove("open");
+    document.documentElement.classList.remove("menu-open");
+    moreLink.setAttribute("aria-expanded", "false");
+    moreLink.focus();
+  };
+  moreLink.setAttribute("role", "button");
+  moreLink.setAttribute("aria-expanded", "false");
+  moreLink.setAttribute("aria-controls", "more");
+  moreLink.addEventListener("click", (event) => {
+    event.preventDefault();
+    if (isOpen()) close();
+    else open();
+  });
+  moreLink.addEventListener("keydown", (event) => {
+    if (event.key !== " ") return;
+    event.preventDefault();
+    moreLink.click();
+  });
+  for (const link of more.querySelectorAll("[data-close]")) {
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      close();
+    });
+  }
+  more.addEventListener("keydown", (event) => {
+    if (!isOpen()) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      close();
+    } else if (event.key === "Tab") {
+      const all = targets();
+      const first = all[0];
+      const last = all[all.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+  });
+  // Opened by its link before this file ran: the class takes over from :target.
+  if (location.hash === "#more") {
+    location.replace("#more-link");
+    open();
+  }
 }
 for (const box of document.querySelectorAll("input[data-select-all]")) {
   box.addEventListener("change", () => {

@@ -3,6 +3,8 @@ import type { Child, FC, PropsWithChildren } from "hono/jsx";
 import type { DeviceStatus, Problem } from "../family/devices.js";
 import { PERMISSION_NAMES } from "../family/apps.js";
 import { formatDateTime, isoInZone, offsetLabel } from "../time.js";
+import { Mark } from "./art/phone.js";
+import { Icon, type IconName } from "./icons.js";
 
 /** What every page needs to know about the request. */
 export interface View {
@@ -43,22 +45,96 @@ export const LegalLinks: FC<{ view: View }> = ({ view }) =>
     </span>
   ) : null;
 
-const NAV = [
-  ["/", "Phones", null],
-  ["/chat", "Chat", null],
-  ["/requests", "Requests", "requests"],
-  ["/proposals", "Proposals", "proposals"],
-  ["/stages", "Stages", null],
-  ["/caregivers", "Caregivers", null],
-  ["/timeline", "Timeline", null],
-  ["/add", "Add a phone", null],
-  ["/settings", "Settings", null],
-  ["/activity", "Activity", null],
-] as const;
+type MenuItem = readonly [href: string, label: string, count: "requests" | "proposals" | null, icon: IconName];
+
+/** What a parent opens most: a phone's tab bar, and the top of the sidebar on a wide screen. */
+const MENU: readonly MenuItem[] = [
+  ["/", "Phones", null, "phone"],
+  ["/requests", "Requests", "requests", "inbox"],
+  ["/proposals", "Proposals", "proposals", "proposal"],
+  ["/chat", "Chat", null, "chat"],
+];
+
+/** The rest: under More on a phone, below the others on a wide screen. */
+const MORE: readonly MenuItem[] = [
+  ["/activity", "Activity", null, "activity"],
+  ["/timeline", "Timeline", null, "timeline"],
+  ["/stages", "Stages", null, "stages"],
+  ["/caregivers", "Caregivers", null, "people"],
+  ["/add", "Add a phone", null, "add"],
+  ["/settings", "Settings", null, "settings"],
+];
 
 function current(path: string, href: string): boolean {
   return href === "/" ? path === "/" || path.startsWith("/devices") : path.startsWith(href);
 }
+
+const MenuLink: FC<{ view: View; item: MenuItem }> = ({ view, item: [href, label, count, icon] }) => {
+  const n = count ? (view.waiting?.[count] ?? 0) : 0;
+  return (
+    <li>
+      <a href={href} aria-current={current(view.path, href) ? "page" : undefined}>
+        <Icon name={icon} />
+        {label}
+        {n > 0 && (
+          <span class="badge" aria-label={`${n} waiting`}>
+            {n}
+          </span>
+        )}
+      </a>
+    </li>
+  );
+};
+
+/**
+ * The menu. On a phone, a tab bar at the bottom with what a parent opens most, and More for the
+ * rest: a sheet that #more opens (:target) and its Close link shuts, so it works without app.js,
+ * which makes More a button and keeps the focus in the open sheet. On a wide screen, all of it in
+ * a sidebar.
+ */
+const Menu: FC<{ view: View }> = ({ view }) => {
+  const menu = MENU.filter(([href]) => href !== "/chat" || view.chat === true);
+  const inMore = MORE.some(([href]) => current(view.path, href));
+  return (
+    <nav aria-label="Main" class="menu">
+      <ul class="menu-tabs" role="list">
+        {menu.map((item) => (
+          <MenuLink view={view} item={item} />
+        ))}
+        <li class="more-tab">
+          <a href="#more" id="more-link" class={inMore ? "here" : undefined}>
+            <Icon name="more" />
+            More
+          </a>
+        </li>
+      </ul>
+      <div class="more" id="more">
+        <a class="more-scrim" href="#more-link" data-close="" tabindex={-1} aria-hidden="true" aria-label="Close More"></a>
+        <div class="more-sheet">
+          <div class="more-head">
+            <p class="more-title">More</p>
+            <a class="more-close" href="#more-link" data-close="">
+              <Icon name="close" />
+              <span class="sr-only">Close More</span>
+            </a>
+          </div>
+          <ul class="more-list" role="list">
+            {MORE.map((item) => (
+              <MenuLink view={view} item={item} />
+            ))}
+          </ul>
+          <form class="menu-signout" method="post" action="/logout">
+            <Csrf view={view} />
+            <button type="submit">
+              <Icon name="signout" />
+              Sign out {view.parentName}
+            </button>
+          </form>
+        </div>
+      </div>
+    </nav>
+  );
+};
 
 /** "Requests · Belay", or "Requests · Belay demo" on `npm run demo`'s server. */
 export const pageTitle = (title: string, view: View): string => `${title} · Belay${view.demo ? " demo" : ""}`;
@@ -87,7 +163,7 @@ export const Layout: FC<PropsWithChildren<{ view: View; title: string; narrow?: 
       <script src={view.assets.js} defer></script>
       {script && <script src={script} defer></script>}
     </head>
-    <body>
+    <body class={view.parentName !== null ? "shell" : undefined}>
       <DemoBanner view={view} />
       {view.parentName !== null && (
         <a class="skip" href="#main">
@@ -98,29 +174,10 @@ export const Layout: FC<PropsWithChildren<{ view: View; title: string; narrow?: 
         <header class="top">
           <div class="bar">
             <a class="brand" href="/">
+              <Mark size={28} />
               Belay
             </a>
-            <nav aria-label="Main">
-              {NAV.filter(([href]) => href !== "/chat" || view.chat === true).map(([href, label, count]) => {
-                const n = count ? (view.waiting?.[count] ?? 0) : 0;
-                return (
-                  <a href={href} aria-current={current(view.path, href) ? "page" : undefined}>
-                    {label}
-                    {n > 0 && (
-                      <span class="badge" aria-label={`${n} waiting`}>
-                        {n}
-                      </span>
-                    )}
-                  </a>
-                );
-              })}
-            </nav>
-            <form method="post" action="/logout">
-              <Csrf view={view} />
-              <button class="link" type="submit">
-                Sign out {view.parentName}
-              </button>
-            </form>
+            <Menu view={view} />
           </div>
         </header>
       )}

@@ -51,16 +51,107 @@ body { margin: 0; background: var(--bg); color: var(--text); overflow-wrap: brea
 a { color: var(--accent); }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 /* For the keyboard: the first Tab shows it, Enter skips the menu. */
-.skip { position: absolute; left: 16px; top: 8px; z-index: 1; min-height: var(--tap); padding: 10px 16px; border-radius: 8px; background: var(--card); color: var(--accent); font-weight: 600; transform: translateY(-200%); }
+.skip { position: absolute; left: 16px; top: 8px; z-index: 40; min-height: var(--tap); padding: 10px 16px; border-radius: 8px; background: var(--card); color: var(--accent); font-weight: 600; transform: translateY(-200%); }
 .skip:focus { transform: none; }
+/* The menu's icons (web/icons.tsx): lines in the words' colour. */
+svg.icon { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+svg.icon .icon-fill { fill: currentColor; stroke: none; }
+/* Belay's mark (web/art/phone.tsx), as on the page about Belay. */
+.bl-mark { display: block; flex: none; }
+.bl-mark-tile { fill: var(--accent); }
+.bl-mark-b { fill: none; stroke: var(--accent-text); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+/* The top of a page: Belay's name, and on a caregiver's page their Sign out. */
 header.top { background: var(--card); border-bottom: 1px solid var(--line); }
-header.top .bar { max-width: 960px; margin: 0 auto; padding: 4px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; }
-header.top .brand { font-weight: 700; font-size: 1.15rem; color: var(--text); text-decoration: none; display: inline-flex; align-items: center; min-height: var(--tap); }
-header.top nav { display: flex; gap: 0 14px; flex-wrap: wrap; flex: 1; }
-/* The menu and a phone's tabs: each link 44px tall, the current one underlined. */
-header.top nav a, nav.tabs a { text-decoration: none; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap); min-width: var(--tap); flex: none; border-bottom: 2px solid transparent; white-space: nowrap; }
-header.top nav a[aria-current="page"], nav.tabs a[aria-current="page"] { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+header.top .bar { max-width: 960px; margin: 0 auto; padding: 4px 16px; display: flex; align-items: center; justify-content: space-between; gap: 0 18px; }
+header.top .brand { display: inline-flex; align-items: center; gap: 10px; min-height: var(--tap); font-weight: 700; font-size: 1.15rem; color: var(--text); text-decoration: none; }
 header.top form { margin: 0; }
+.menu-signout button { background: none; border: none; color: var(--accent); font-weight: 600; gap: 8px; padding: 0 4px; }
+.menu-signout .icon { width: 20px; height: 20px; }
+/* The menu (Layout in web/ui.tsx). On a phone: a tab bar along the bottom, 56px tall, the page it's
+   on in the accent colour with a pill behind its icon; and More, a sheet that slides up over the
+   page. --tabbar is how much of the window the bar covers, so the page can end above it. */
+.menu-tabs, .more-list { list-style: none; margin: 0; padding: 0; }
+.menu a { text-decoration: none; }
+.menu .badge { box-shadow: 0 0 0 2px var(--card); }
+@media (max-width: 59.99em) {
+  :root { --tabbar: calc(max(56px, 2.5rem + 22px) + 1px + env(safe-area-inset-bottom, 0px)); }
+  body.shell { padding-bottom: var(--tabbar); }
+  html { scroll-padding-bottom: var(--tabbar, 0px); }
+  .menu-tabs {
+    position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; display: flex; justify-content: center;
+    padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+    background: var(--card); border-top: 1px solid var(--line);
+  }
+  .menu-tabs > li { flex: 1 1 0; min-width: 0; max-width: 7.5rem; }
+  .menu-tabs a {
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    min-height: 56px; padding: 5px 2px 6px; color: var(--muted); font-size: 0.75rem; font-weight: 600; line-height: 1rem;
+    text-align: center; overflow-wrap: anywhere;
+  }
+  .menu-tabs .icon { box-sizing: content-box; padding: 2px 14px; border-radius: 999px; transition: background-color 0.2s ease; }
+  .menu-tabs a[aria-current="page"], .menu-tabs a.here { color: var(--accent); }
+  .menu-tabs a[aria-current="page"] .icon, .menu-tabs a.here .icon { background: var(--chip); stroke-width: 2.1; }
+  .menu-tabs .badge { position: absolute; top: 3px; left: calc(50% + 6px); margin: 0; }
+  /* More: hidden until #more is the page's target, or app.js opens it. */
+  .more { display: none; }
+  .more:target, .more.open { display: block; position: fixed; inset: 0; z-index: 30; }
+  .more-scrim { position: absolute; inset: 0; background: rgb(12 18 15 / 0.45); animation: menu-fade 0.2s ease-out; }
+  .more-sheet {
+    position: absolute; left: 0; right: 0; bottom: 0; max-width: 32rem; max-height: calc(100% - 2.5rem); margin: 0 auto; overflow-y: auto; overscroll-behavior: contain;
+    padding: 6px 16px calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--bg); border-radius: 24px 24px 0 0;
+    box-shadow: 0 -8px 32px rgb(0 0 0 / 0.2); animation: menu-up 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.04);
+  }
+  .more-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .more-title { margin: 0; font-weight: 700; font-size: 1.15rem; }
+  .more-close { display: inline-flex; align-items: center; justify-content: center; width: var(--tap); height: var(--tap); margin-right: -10px; border-radius: 50%; color: var(--muted); }
+  .more-list { margin-top: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+  .more-list > li + li { border-top: 1px solid var(--line); }
+  .more-list a { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 8px 16px; color: var(--text); font-weight: 500; }
+  .more-list .icon { color: var(--accent); }
+  .more-list a[aria-current="page"] { font-weight: 700; color: var(--accent); }
+  .more-sheet .menu-signout { margin-top: 12px; }
+  .more-sheet .menu-signout button { width: 100%; justify-content: flex-start; gap: 14px; min-height: 52px; padding: 8px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; font-weight: 500; }
+  .more-sheet .menu-signout .icon { width: 24px; height: 24px; }
+  /* While app.js has it open, the page under it stays put. */
+  html.menu-open { overflow: hidden; }
+  /* On a phone, Belay's name only: the rest is in the tab bar. */
+  body.shell header.top .bar { justify-content: flex-start; }
+}
+@keyframes menu-up { from { transform: translateY(100%); } }
+@keyframes menu-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .more-sheet, .more-scrim { animation: none; }
+  .menu-tabs .icon { transition: none; }
+}
+/* On a wide screen, a sidebar: Belay's name, everything in the menu, and Sign out at the bottom. */
+@media (min-width: 60em) {
+  body.shell { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr); grid-template-rows: auto 1fr auto; min-height: 100vh; }
+  /* Anything before the menu (the demo's banner) goes across the top, above both columns. */
+  body.shell > :not(header, main, footer) { grid-column: 1 / -1; }
+  body.shell > header.top {
+    grid-column: 1; grid-row: 2 / span 2; position: sticky; top: 0; align-self: start; height: 100vh; height: 100dvh; overflow-y: auto;
+    display: flex; flex-direction: column; border-bottom: 0; border-right: 1px solid var(--line);
+  }
+  body.shell > main { grid-column: 2; grid-row: 2; width: 100%; }
+  body.shell > footer { grid-column: 2; grid-row: 3; width: 100%; }
+  body.shell header.top .bar { flex: 1 0 auto; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 12px; width: 100%; padding: 16px 12px; }
+  body.shell header.top .brand { padding: 0 10px; }
+  .menu { display: flex; flex-direction: column; flex: 1; }
+  .more-tab, .more-scrim, .more-head { display: none; }
+  .more, .more-sheet { display: flex; flex-direction: column; flex: 1; }
+  .more-list { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .menu-tabs a, .more-list a { display: flex; align-items: center; gap: 12px; min-height: var(--tap); padding: 8px 12px; border-radius: 12px; color: var(--text); font-weight: 500; }
+  .menu-tabs a:hover, .more-list a:hover { background: var(--chip); }
+  .menu-tabs .icon, .more-list .icon { width: 22px; height: 22px; color: var(--muted); }
+  .menu-tabs a[aria-current="page"], .more-list a[aria-current="page"] { background: var(--chip); color: var(--accent); font-weight: 700; }
+  .menu-tabs a[aria-current="page"] .icon, .more-list a[aria-current="page"] .icon { color: var(--accent); stroke-width: 2.1; }
+  .menu-tabs .badge { margin-left: auto; }
+  .more-sheet .menu-signout { margin-top: auto; padding-top: 16px; }
+  .more-sheet .menu-signout button { width: 100%; justify-content: flex-start; gap: 12px; padding: 8px 12px; border-radius: 12px; color: var(--muted); font-weight: 500; text-align: left; }
+  .more-sheet .menu-signout button:hover { background: var(--chip); color: var(--text); }
+  .more-sheet .menu-signout .icon { width: 22px; height: 22px; }
+  body.shell > main, body.shell > footer { padding-inline: 32px; }
+}
 main { max-width: 960px; margin: 0 auto; padding: 16px; }
 main.narrow { max-width: 460px; padding-top: 40px; }
 footer { max-width: 960px; margin: 0 auto; padding: 16px; color: var(--muted); font-size: 0.85rem; }
@@ -207,8 +298,6 @@ details.jump nav a { display: inline-flex; align-items: center; min-height: var(
 /* The request a tapped notice is about (/requests#request-…): marked, so it's the one you see. */
 .card:target { outline: 3px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 560px) {
-  header.top .brand { flex: 1; }
-  header.top nav { order: 3; flex-basis: 100%; }
   .change { grid-template-columns: 1fr; }
   dl.facts { grid-template-columns: 1fr; }
   dl.facts dt { margin-top: 6px; }
@@ -218,12 +307,15 @@ details.jump nav a { display: inline-flex; align-items: center; min-height: var(
 :root { --bar: #168a6a; --gap: #8a948f; }
 @media (prefers-color-scheme: dark) { :root { --bar: #34a385; --gap: #6f7a75; } }
 nav.tabs { display: flex; flex-wrap: wrap; gap: 0 16px; margin: -6px 0 14px; border-bottom: 1px solid var(--line); }
-/* On a phone, the menu and a phone's tabs are each one row that scrolls sideways (app.js starts it at
-   the current page), with a shadow at an edge that has more: wrapped, they took three rows each. */
+/* A phone's tabs: each link 44px tall, the current one underlined. */
+nav.tabs a { text-decoration: none; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap); min-width: var(--tap); flex: none; border-bottom: 2px solid transparent; white-space: nowrap; }
+nav.tabs a[aria-current="page"] { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+/* On a phone, a phone's tabs are one row that scrolls sideways (app.js starts it at the current
+   page), with a shadow at an edge that has more: wrapped, they took three rows. */
 :root { --shade: rgba(29, 37, 33, 0.28); }
 @media (prefers-color-scheme: dark) { :root { --shade: rgba(232, 238, 234, 0.22); } }
 @media (max-width: 560px) {
-  header.top nav, nav.tabs {
+  nav.tabs {
     position: relative; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin;
     margin-inline: -16px; padding-inline: 16px;
     background:
@@ -231,9 +323,8 @@ nav.tabs { display: flex; flex-wrap: wrap; gap: 0 16px; margin: -6px 0 14px; bor
       linear-gradient(to left, var(--strip) 40%, transparent) right / 32px 100% no-repeat local,
       radial-gradient(farthest-side at 0 50%, var(--shade), transparent) left / 14px 100% no-repeat scroll,
       radial-gradient(farthest-side at 100% 50%, var(--shade), transparent) right / 14px 100% no-repeat scroll var(--strip);
+    --strip: var(--bg);
   }
-  header.top nav { --strip: var(--card); }
-  nav.tabs { --strip: var(--bg); }
 }
 .bars { display: grid; gap: 8px; margin-bottom: 8px; }
 .barrow { display: grid; grid-template-columns: 9.5rem 1fr 8rem; grid-template-areas: "label bar value"; gap: 4px 12px; align-items: center; }
@@ -359,6 +450,8 @@ form.composer {
   position: sticky; bottom: var(--keyboard, 0px); z-index: 1; display: flex; gap: 8px; align-items: flex-end;
   margin: 12px -16px 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); background: var(--bg); border-top: 1px solid var(--line);
 }
+/* Above a phone's tab bar; with the keyboard up, the bar is under the keyboard, so just above that. */
+body.shell form.composer { bottom: max(var(--keyboard, 0px), var(--tabbar, 0px)); }
 form.composer textarea { flex: 1; min-width: 0; min-height: var(--tap); max-height: 40vh; resize: none; }
 form.composer button { flex: none; }
 form.composer button:disabled { opacity: 0.6; cursor: progress; }

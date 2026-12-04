@@ -10,6 +10,8 @@ import { CARE_PAUSE_MINUTES } from "../family/caregivers/changes.js";
 import type { CheckOutcome } from "../family/location/fixes.js";
 import type { HelpView } from "../family/requests.js";
 import { formatAgo, formatDateTime, offsetLabel } from "../time.js";
+import { Mark } from "../web/art/phone.js";
+import { Icon } from "../web/icons.js";
 import { FixLine, type Where } from "../web/pages/help.js";
 import { Csrf, DemoBanner, LegalLinks, Notice, Time, type View, pageTitle } from "../web/ui.js";
 
@@ -45,11 +47,13 @@ export const CareLayout: FC<PropsWithChildren<{ view: CareView; title: string }>
         <header class="top">
           <div class="bar">
             <a class="brand" href="/care">
+              <Mark size={28} />
               Belay
             </a>
-            <form method="post" action="/care/logout">
+            <form class="menu-signout" method="post" action="/care/logout">
               <Csrf view={view} />
-              <button class="link" type="submit">
+              <button type="submit">
+                <Icon name="signout" />
                 Sign out {view.caregiverName}
               </button>
             </form>

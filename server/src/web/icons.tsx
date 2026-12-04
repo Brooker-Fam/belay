@@ -1,0 +1,87 @@
+/**
+ * Small line icons for the parent pages' menu and buttons: drawn here, 24 units square, in the
+ * text's colour. They only decorate words that are always beside them, so screen readers skip them.
+ */
+import type { FC } from "hono/jsx";
+
+const PATHS = {
+  phone: () => (
+    <>
+      <rect x="6.5" y="2.75" width="11" height="18.5" rx="2.75" />
+      <path d="M10.5 18h3" />
+    </>
+  ),
+  inbox: () => (
+    <>
+      <path d="M4 13.5 6.3 6.2A2.5 2.5 0 0 1 8.7 4.5h6.6a2.5 2.5 0 0 1 2.4 1.7l2.3 7.3V18a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 18z" />
+      <path d="M4 13.5h4.2l1.3 2.25h5l1.3-2.25H20" />
+    </>
+  ),
+  proposal: () => (
+    <>
+      <path d="M9 4.5H7.5A2.5 2.5 0 0 0 5 7v11.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V7a2.5 2.5 0 0 0-2.5-2.5H15" />
+      <rect x="9" y="3" width="6" height="3.5" rx="1.25" />
+      <path d="m9 13.5 2.2 2.2L15.5 11" />
+    </>
+  ),
+  chat: () => <path d="M7 4h10a2.5 2.5 0 0 1 2.5 2.5v8A2.5 2.5 0 0 1 17 17h-5.5l-4.5 3.5V17a2.5 2.5 0 0 1-2.5-2.5v-8A2.5 2.5 0 0 1 7 4z" />,
+  more: () => (
+    <>
+      <circle cx="5.5" cy="12" r="1.6" class="icon-fill" />
+      <circle cx="12" cy="12" r="1.6" class="icon-fill" />
+      <circle cx="18.5" cy="12" r="1.6" class="icon-fill" />
+    </>
+  ),
+  activity: () => <path d="M3 12.5h3.8l2.4-6.5 5 13 2.6-6.5H21" />,
+  timeline: () => (
+    <>
+      <circle cx="6.5" cy="6" r="2" />
+      <circle cx="6.5" cy="18" r="2" />
+      <path d="M6.5 8v8M11.5 6h8M11.5 12h6M11.5 18h8" />
+    </>
+  ),
+  /* A peak with a flag on it: a stage reached. */
+  stages: () => (
+    <>
+      <path d="m2.5 20 6.8-11 3.7 6 2.2-3.2L21.5 20z" />
+      <path d="M9.3 9V3.5l4.2 1.6-4.2 1.6" />
+    </>
+  ),
+  people: () => (
+    <>
+      <circle cx="9" cy="8" r="3.25" />
+      <path d="M3 20a6 6 0 0 1 12 0" />
+      <circle cx="17" cy="9" r="2.5" />
+      <path d="M15.8 14.2A4.8 4.8 0 0 1 21.5 19" />
+    </>
+  ),
+  add: () => (
+    <>
+      <circle cx="12" cy="12" r="8.75" />
+      <path d="M12 8v8M8 12h8" />
+    </>
+  ),
+  settings: () => (
+    <>
+      <path d="M4 7h8.5M18.5 7H20M4 17h1.5M11.5 17H20" />
+      <circle cx="15.5" cy="7" r="2.5" />
+      <circle cx="8.5" cy="17" r="2.5" />
+    </>
+  ),
+  signout: () => (
+    <>
+      <path d="M13.5 4.5h-6A2.5 2.5 0 0 0 5 7v10a2.5 2.5 0 0 0 2.5 2.5h6" />
+      <path d="M10 12h10.5M17 8.5l3.5 3.5-3.5 3.5" />
+    </>
+  ),
+  close: () => <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
+  chevron: () => <path d="m9.5 6 6 6-6 6" />,
+} as const;
+
+export type IconName = keyof typeof PATHS;
+
+export const Icon: FC<{ name: IconName; class?: string }> = ({ name, class: extra }) => (
+  <svg class={extra ? `icon ${extra}` : "icon"} viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+    {PATHS[name]()}
+  </svg>
+);
