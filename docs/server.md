@@ -137,6 +137,46 @@ disk, as Cloudflare can with its tunnel (Option 2). That's the trade for not run
 yourself. Its limits fit Belay: a request may stay open 5 minutes without data, and the
 phone's long-poll waits at most 55 seconds.
 
+## Option 4: Fly.io, deployed from GitHub (free)
+
+[Fly.io](https://fly.io)'s Free plan gives $5 of usage every month once a card is on file, and
+Belay's server fits in it: one `shared-cpu-1x` Machine with 512 MB ($3.69 a month) and a 1 GB
+volume ($0.15), about $3.84. GitHub deploys it for you (`.github/workflows/fly.yml`), on every
+change to `server/` on `main`, or by hand from the repository's Actions tab ("Fly.io", Run
+workflow):
+
+1. **At fly.io:** sign up, keep the **Free** plan, and **Add a card** (without one, Fly gives a
+   one-time $1 for 7 days). Then Account > Access Tokens: create a token.
+2. **On GitHub:** the repository's Settings > Secrets and variables > Actions > New repository
+   secret, named `FLY_API_TOKEN`, with the token.
+3. **Deploy:** the workflow makes the app once, named `belay-<the repository's id>`, at
+   `https://belay-<the repository's id>.fly.dev`, with its volume (`belay_data`, at `/data`),
+   free IPv4 and IPv6 addresses, and `BELAY_PUBLIC_URL`; builds the image on GitHub's runner
+   (`--target start-as-root`: Fly mounts the volume owned by root, and the entrypoint gives
+   it to the server's own user and runs the server as that user); and deploys one Machine
+   (`server/fly.toml`, `BELAY_TRUST_PROXY=fly-client-ip`).
+4. **The setup link:** open the app in Fly's dashboard > **Logs**. The server prints "No parent
+   account yet. Open this link within 24 hours to create the first one", with the link. Open
+   it, and continue with [guide.md](guide.md). The repository's Actions logs are public, so the
+   workflow never prints the server's log, and hides any setup link in flyctl's output.
+
+**Staying free:** after each deploy the workflow checks there's one Machine of that size, one
+1 GB volume and no dedicated IPv4 address ($2 a month): it scales extra Machines back to one and
+releases a dedicated address, and fails if anything else would cost more. Fly bills the whole
+month once usage passes $5, so don't add Machines, volumes or Fly's extras to this app. Belay's
+own traffic is far below the roughly 58 GB of data transfer the rest of the $5 covers. Fly keeps
+daily snapshots of the volume for 5 days, free up to 10 GB.
+
+**The backup passphrase:** Fly's dashboard > the app > Secrets, add
+`BELAY_BACKUP_PASSPHRASE` (15 characters or more; keep it in your password manager too), or
+`fly secrets set BELAY_BACKUP_PASSPHRASE=… --app belay-<id>` with Fly's command-line tool.
+
+**Admin commands** run in the Machine with Fly's command-line tool, signed in as you:
+`fly ssh console --app belay-<id> -C "belay status"`, `… -C "belay setup-link"`.
+
+**What changes with Fly.io:** as with Railway, your family's data lives on Fly's machines and
+HTTPS ends at Fly's proxy, so Fly can see the traffic as well as the disk.
+
 ## Settings
 
 | Variable | Default | What |
@@ -145,7 +185,7 @@ phone's long-poll waits at most 55 seconds.
 | `BELAY_DATA_DIR` | `/data` in the image, `./data` otherwise | Where `belay.db` lives, and `agents/`: the versions of Belay added for updates. |
 | `BELAY_HOST` | `0.0.0.0` in the image, `127.0.0.1` otherwise | Address to listen on. |
 | `BELAY_PORT` | `8080` | Port to listen on. |
-| `BELAY_TRUST_PROXY` | off | `1` when exactly one reverse proxy (Caddy, a tunnel) is in front: client addresses for rate limits then come from the last `X-Forwarded-For` entry. `x-real-ip` on Railway, whose edge sets `X-Real-IP` ([Option 3](#option-3-railway-no-server-to-look-after)). Leave it off if clients can reach the server directly, or they could pretend to be anyone. Any other value stops the server. |
+| `BELAY_TRUST_PROXY` | off | `1` when exactly one reverse proxy (Caddy, a tunnel) is in front: client addresses for rate limits then come from the last `X-Forwarded-For` entry. `x-real-ip` on Railway, whose edge sets `X-Real-IP` ([Option 3](#option-3-railway-no-server-to-look-after)). `fly-client-ip` on Fly.io, whose proxy sets `Fly-Client-IP` and puts the app's own address last in `X-Forwarded-For` ([Option 4](#option-4-flyio-deployed-from-github-free)). Leave it off if clients can reach the server directly, or they could pretend to be anyone. Any other value stops the server. |
 | `BELAY_EXTRA_REDIRECT_URIS` | none | More OAuth redirect URIs to allow, comma-separated and exact, for MCP clients other than Claude. They get no refresh tokens. |
 | `BELAY_BACKUP_PASSPHRASE` | none | Encrypts the daily backups with this passphrase, at least 15 characters ([Encrypted backups](#encrypted-backups)). Without it they're plain SQLite files. Prefer the `_FILE` form. |
 | `BELAY_BACKUP_PASSPHRASE_FILE` | none | A file that holds the passphrase instead, like a Docker secret (`/run/secrets/belay_backup`); a final new line is ignored. Set one of the two, not both. |

@@ -1,0 +1,40 @@
+# Belay's server on Fly.io (docs/server.md, "Option 4: Fly.io"), deployed by
+# .github/workflows/fly.yml, which passes the app's name (--app). One Machine, always on, with
+# its SQLite database on a volume at /data, sized to stay inside Fly's free $5 a month: a
+# shared-cpu-1x Machine with 512 MB ($3.69) and a 1 GB volume ($0.15).
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+  # Fly's volumes come owned by root, and Fly starts the image as the user it names: this
+  # target starts as root, and the entrypoint gives /data to node and runs the server as node.
+  build-target = "start-as-root"
+
+[env]
+  # Fly's proxy puts the visitor's address in Fly-Client-IP; its last X-Forwarded-For entry is
+  # the app's own address, so that one would give every visitor one shared sign-in limit.
+  BELAY_TRUST_PROXY = "fly-client-ip"
+
+[mounts]
+  source = "belay_data"
+  destination = "/data"
+  initial_size = "1gb"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Always on: the phone holds a request open for its rules, and Belay keeps one SQLite file.
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/healthz"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "20s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

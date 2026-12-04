@@ -291,9 +291,11 @@ docker compose up -d --build
 docker compose logs belay               # open the one-time setup link it prints
 ```
 
-Or with no server to run: on [Railway](https://railway.com), deploy this repository with
-`server` as the root directory, a volume at `/data` and five variables, and open the setup link
-in its deploy logs ([docs/server.md, Option 3](docs/server.md#option-3-railway-no-server-to-look-after)).
+Or with no server to run: on [Fly.io](https://fly.io), free within its $5 a month, GitHub
+deploys it once you add a `FLY_API_TOKEN` secret ([docs/server.md, Option 4](docs/server.md#option-4-flyio-deployed-from-github-free));
+or on [Railway](https://railway.com), $5 a month, deploy this repository with `server` as the
+root directory, a volume at `/data` and five variables, and open the setup link in its deploy
+logs ([docs/server.md, Option 3](docs/server.md#option-3-railway-no-server-to-look-after)).
 
 For development, without Docker: `cd server && npm ci --ignore-scripts && BELAY_PUBLIC_URL=http://localhost:8080 npm run dev`.
 

@@ -15,6 +15,7 @@ describe("BELAY_TRUST_PROXY", () => {
     expect(parseTrustProxy("true")).toBe("x-forwarded-for");
     expect(parseTrustProxy("x-forwarded-for")).toBe("x-forwarded-for");
     expect(parseTrustProxy(" X-Real-IP ")).toBe("x-real-ip");
+    expect(parseTrustProxy("Fly-Client-IP")).toBe("fly-client-ip");
     expect(parseTrustProxy(undefined)).toBe(false);
     expect(parseTrustProxy("")).toBe(false);
     expect(parseTrustProxy("0")).toBe(false);
@@ -29,7 +30,7 @@ describe("BELAY_TRUST_PROXY", () => {
 
 describe("clientAddress", () => {
   const app = new Hono<{ Bindings: Bindings }>();
-  const modes: Record<string, TrustProxy> = { xff: "x-forwarded-for", real: "x-real-ip", none: false };
+  const modes: Record<string, TrustProxy> = { xff: "x-forwarded-for", real: "x-real-ip", fly: "fly-client-ip", none: false };
   app.get("/:mode", (c) => c.text(clientAddress(c, modes[c.req.param("mode")] ?? false)));
   const ask = async (mode: string, headers: Record<string, string>) => (await app.request(`/${mode}`, { headers })).text();
 
@@ -39,6 +40,10 @@ describe("clientAddress", () => {
 
   it("behind Railway, takes X-Real-IP, whatever X-Forwarded-For says", async () => {
     expect(await ask("real", { "x-real-ip": "203.0.113.9", "x-forwarded-for": "192.0.2.1" })).toBe("203.0.113.9");
+  });
+
+  it("behind Fly.io, takes Fly-Client-IP: Fly's last X-Forwarded-For entry is the app's own address", async () => {
+    expect(await ask("fly", { "fly-client-ip": "203.0.113.9", "x-forwarded-for": "203.0.113.9, 66.241.124.1" })).toBe("203.0.113.9");
   });
 
   it("reads only its own header: the other one, which a client could send itself, is ignored", async () => {

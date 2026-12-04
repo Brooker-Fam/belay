@@ -34,19 +34,20 @@ export class ConfigError extends Error {
 }
 
 /** Which header the one reverse proxy in front writes the client's address to (BELAY_TRUST_PROXY). */
-export type TrustProxy = false | "x-forwarded-for" | "x-real-ip";
+export type TrustProxy = false | "x-forwarded-for" | "x-real-ip" | "fly-client-ip";
 
 /**
  * BELAY_TRUST_PROXY: `1` or `true` (the last X-Forwarded-For entry, as Caddy and the tunnels
- * write it), `x-real-ip` (Railway), or unset, `0` or `false` (no proxy). Anything else stops the
- * server, since a mistyped value would quietly give every client one shared rate limit.
+ * write it), `x-real-ip` (Railway), `fly-client-ip` (Fly.io, whose last X-Forwarded-For entry is
+ * the app's own address), or unset, `0` or `false` (no proxy). Anything else stops the server,
+ * since a mistyped value would quietly give every client one shared rate limit.
  */
 export function parseTrustProxy(value: string | undefined): TrustProxy {
   const v = value?.trim().toLowerCase() ?? "";
   if (v === "" || v === "0" || v === "false") return false;
   if (v === "1" || v === "true" || v === "x-forwarded-for") return "x-forwarded-for";
-  if (v === "x-real-ip") return "x-real-ip";
-  throw new ConfigError(`BELAY_TRUST_PROXY must be 1, x-real-ip or unset, not: ${value}`);
+  if (v === "x-real-ip" || v === "fly-client-ip") return v;
+  throw new ConfigError(`BELAY_TRUST_PROXY must be 1, x-real-ip, fly-client-ip or unset, not: ${value}`);
 }
 
 const PRIVATE_V4 = [/^127\./, /^10\./, /^192\.168\./, /^172\.(1[6-9]|2\d|3[01])\./];

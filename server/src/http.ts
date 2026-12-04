@@ -8,8 +8,8 @@ export type Bindings = Partial<HttpBindings>;
 
 /**
  * The client's address, for rate limits. Behind one reverse proxy (BELAY_TRUST_PROXY) it is
- * the last X-Forwarded-For entry, the one the proxy added, or X-Real-IP, which Railway's edge
- * sets. Never stored.
+ * the last X-Forwarded-For entry, the one the proxy added, X-Real-IP, which Railway's edge sets,
+ * or Fly-Client-IP, which Fly's proxy sets. Never stored.
  */
 export function clientAddress<E extends { Bindings: Bindings }>(c: Context<E>, trustProxy: TrustProxy): string {
   if (trustProxy) {

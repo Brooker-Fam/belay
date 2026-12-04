@@ -14,7 +14,7 @@ COPY scripts ./scripts
 COPY src ./src
 RUN npm run build && npm prune --omit=dev --ignore-scripts
 
-FROM ${NODE_IMAGE}
+FROM ${NODE_IMAGE} AS runtime
 ENV NODE_ENV=production \
     BELAY_DATA_DIR=/data \
     BELAY_HOST=0.0.0.0 \
@@ -37,3 +37,12 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1
 ENTRYPOINT ["belay-entrypoint"]
 CMD ["node", "dist/index.js"]
+
+# For a host whose disks come owned by root and that can't choose which user the image starts
+# as (Fly.io: docs/server.md, "Option 4: Fly.io"): start as root, and the entrypoint gives /data
+# to node and runs the server as node. Built only when asked for: --target start-as-root.
+FROM runtime AS start-as-root
+USER root
+
+# The image everywhere else: the server runs as node from the start.
+FROM runtime

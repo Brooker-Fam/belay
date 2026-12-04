@@ -1,0 +1,117 @@
+name: Fly.io
+
+# Deploys the server to the family's Fly.io app (docs/server.md, "Option 4: Fly.io"), with the
+# FLY_API_TOKEN repository secret, on every change to server/ on main, or by hand. It keeps the
+# app inside Fly's free $5 a month: one shared-cpu-1x Machine with 512 MB ($3.69), one 1 GB volume
+# ($0.15), a shared IPv4 address (a dedicated one is $2 a month), and the image built here, on
+# GitHub's runner, not on Fly's builders. A step after the deploy fails if anything costs more.
+#
+# This repository's Actions logs are public: the server's own log (with its one-time setup link)
+# is never printed here, and any setup link in flyctl's output is hidden.
+on:
+  push:
+    branches: [main]
+    paths: ["server/**", ".github/workflows/fly.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fly-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy the server to Fly.io
+    if: github.repository == 'brooker-fam/belay'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      # The app's name, and so its address: https://belay-<this repository's id>.fly.dev.
+      APP: belay-${{ github.repository_id }}
+      REGION: iad
+      FLYCTL_VERSION: 0.5.26
+    steps:
+      - name: Stop here without a Fly token
+        id: token
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo "No FLY_API_TOKEN secret, so nothing to deploy (docs/server.md, Option 4)."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.token.outputs.go == 'true'
+
+      - name: Install flyctl ${{ env.FLYCTL_VERSION }}, checked against its release's checksums
+        if: steps.token.outputs.go == 'true'
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/flyctl"; mkdir -p "$dir"; cd "$dir"
+          name="flyctl_${FLYCTL_VERSION}_Linux_x86_64.tar.gz"
+          base="https://github.com/superfly/flyctl/releases/download/v${FLYCTL_VERSION}"
+          curl -fsSL -o "$name" "$base/$name"
+          curl -fsSL -o checksums.txt "$base/checksums.txt"
+          grep " ${name}\$" checksums.txt | sha256sum -c -
+          tar -xzf "$name" flyctl
+          echo "$dir" >> "$GITHUB_PATH"
+
+      - name: The app, its disk and its address, made once
+        if: steps.token.outputs.go == 'true'
+        run: |
+          set -euo pipefail
+          if ! flyctl status --app "$APP" >/dev/null 2>&1; then
+            flyctl apps create "$APP" --org personal
+          fi
+          if [ "$(flyctl volumes list --app "$APP" --json | jq 'length')" = 0 ]; then
+            flyctl volumes create belay_data --app "$APP" --region "$REGION" --size 1 --yes
+          fi
+          # A shared IPv4 address and an IPv6 one, both free; never a dedicated IPv4 ($2 a month).
+          ips=$(flyctl ips list --app "$APP" --json)
+          jq -e 'any(.[]; .Type == "shared_v4")' <<<"$ips" >/dev/null || flyctl ips allocate-v4 --shared --app "$APP" || echo "(a shared IPv4 address may be there already)"
+          jq -e 'any(.[]; .Type == "v6")' <<<"$ips" >/dev/null || flyctl ips allocate-v6 --app "$APP" || echo "(an IPv6 address may be there already)"
+          flyctl secrets set --app "$APP" --stage BELAY_PUBLIC_URL="https://$APP.fly.dev"
+
+      - name: Deploy, with the image built on this runner
+        if: steps.token.outputs.go == 'true'
+        working-directory: server
+        run: |
+          set -euo pipefail
+          # One Machine only (--ha=false: Fly would start two, past the free $5). Any setup link
+          # in flyctl's output (it can show the server's log when a deploy fails) is hidden.
+          flyctl deploy --app "$APP" --ha=false --local-only --yes 2>&1 |
+            sed -E 's#(/setup\?token=)[A-Za-z0-9_-]+#\1[hidden: see the log in Fly'"'"'s dashboard]#g'
+
+      - name: Stay inside Fly's free $5 a month
+        if: steps.token.outputs.go == 'true'
+        run: |
+          set -euo pipefail
+          machines=$(flyctl machines list --app "$APP" --json)
+          if [ "$(jq 'length' <<<"$machines")" -gt 1 ]; then
+            echo "More than one Machine: scaling back to one."
+            flyctl scale count 1 --app "$APP" --yes
+            machines=$(flyctl machines list --app "$APP" --json)
+          fi
+          test "$(jq 'length' <<<"$machines")" = 1
+          jq -e '.[0].config.guest | .cpu_kind == "shared" and .cpus == 1 and .memory_mb == 512' <<<"$machines"
+          flyctl volumes list --app "$APP" --json | jq -e 'length == 1 and ((.[0].size_gb // 1) <= 1)' >/dev/null
+          for ip in $(flyctl ips list --app "$APP" --json | jq -r '.[] | select(.Type == "v4") | .Address'); do
+            echo "A dedicated IPv4 address ($ip) costs \$2 a month: releasing it."
+            flyctl ips release "$ip" --app "$APP"
+          done
+          echo "One shared-cpu-1x Machine with 512 MB, one 1 GB volume, shared IPv4: about \$3.84 of the free \$5."
+
+      - name: It answers at its address
+        if: steps.token.outputs.go == 'true'
+        run: |
+          for _ in $(seq 30); do
+            if curl -fsS -o /dev/null "https://$APP.fly.dev/healthz"; then
+              echo "Belay's server is at https://$APP.fly.dev"; exit 0
+            fi
+            sleep 10
+          done
+          echo "https://$APP.fly.dev/healthz never answered"; exit 1

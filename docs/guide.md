@@ -136,6 +136,9 @@ The server keeps the family's data, talks to the phone and serves the parent pag
 Docker image with its database in one folder; 1 GB of memory is plenty
 ([server.md](server.md)). It can run:
 
+- on **Fly.io**, deployed from GitHub, free within Fly's $5 a month once a card is on file:
+  no server to look after and no domain needed, though Fly runs the disk and sees the traffic
+  ([server.md, Option 4](server.md#option-4-flyio-deployed-from-github-free));
 - on **Railway**, which builds and runs it from GitHub with a disk and HTTPS of its own, for $5
   a month: no server to look after, and no domain needed, though Railway runs the disk and
   sees the traffic ([server.md, Option 3](server.md#option-3-railway-no-server-to-look-after));
