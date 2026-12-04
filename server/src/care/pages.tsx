@@ -13,7 +13,7 @@ import { formatAgo, formatDateTime, offsetLabel } from "../time.js";
 import { Mark } from "../web/art/phone.js";
 import { Icon } from "../web/icons.js";
 import { FixLine, type Where } from "../web/pages/help.js";
-import { Csrf, DemoBanner, LegalLinks, Notice, Time, type View, pageTitle } from "../web/ui.js";
+import { Csrf, DemoBanner, DoorMark, LegalLinks, Notice, Time, type View, pageTitle } from "../web/ui.js";
 
 /** What every caregiver page knows: a View (the parent pages' components take it), and who's signed in. */
 export interface CareView extends View {
@@ -43,7 +43,7 @@ export const CareLayout: FC<PropsWithChildren<{ view: CareView; title: string }>
       <link rel="stylesheet" href={view.assets.css} />
       <script src={view.assets.js} defer></script>
     </head>
-    <body>
+    <body class={view.caregiverName === null ? "door" : undefined}>
       <DemoBanner view={view} />
       {view.caregiverName !== null && (
         <header class="top">
@@ -63,9 +63,10 @@ export const CareLayout: FC<PropsWithChildren<{ view: CareView; title: string }>
         </header>
       )}
       <main id="main" class="narrow">
+        {view.caregiverName === null && <DoorMark />}
         {children}
       </main>
-      <footer>
+      <footer class="narrow">
         {view.endsAt !== null && <>Your access ends {formatDateTime(view.endsAt, view.tz)}. </>}
         Times are in {view.tz} ({offsetLabel(view.now, view.tz)}). A parent chose what you can see and do here.
         <LegalLinks view={view} />
@@ -89,7 +90,7 @@ export const CareLoginPage: FC<{ view: CareView; error?: string; username?: stri
     <h1>Sign in to look after a phone</h1>
     <p>For a caregiver a parent added in Belay. A parent's own sign-in is <a href="/login">here</a>.</p>
     {error && <Notice kind="error">{error}</Notice>}
-    <form class="stack" method="post" action="/care/login">
+    <form class="stack card" method="post" action="/care/login">
       <input type="hidden" name="next" value={next ?? "/care"} />
       <label for="username">Username</label>
       <input id="username" type="text" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck={false} required value={username} />
@@ -122,17 +123,19 @@ export const CareJoinPage: FC<{ view: CareView; token: string; caregiver: Caregi
 }) => (
   <CareLayout view={view} title="Join as a caregiver">
     <h1>Hello, {caregiver.name}</h1>
-    <p>
-      {caregiver.createdBy ?? "A parent"} gave you some access to {phones.join(", ") || "a phone"} in their family's Belay, until{" "}
-      <Time ms={caregiver.endsAt} tz={view.tz} />. You'll be able to:
-    </p>
-    <CanList caregiver={caregiver} />
-    <p class="muted small">
-      Nothing more: not the apps, screen time, calls, websites or where the phone has been, and nothing that gives the kid more. The kid's phone shows
-      your name, what you can see and do, and until when.
-    </p>
+    <div class="card">
+      <p>
+        {caregiver.createdBy ?? "A parent"} gave you some access to {phones.join(", ") || "a phone"} in their family's Belay, until{" "}
+        <Time ms={caregiver.endsAt} tz={view.tz} />. You'll be able to:
+      </p>
+      <CanList caregiver={caregiver} />
+      <p class="muted small">
+        Nothing more: not the apps, screen time, calls, websites or where the phone has been, and nothing that gives the kid more. The kid's phone
+        shows your name, what you can see and do, and until when.
+      </p>
+    </div>
     {error && <Notice kind="error">{error}</Notice>}
-    <form class="stack" method="post" action={`/care/join/${token}`}>
+    <form class="stack card" method="post" action={`/care/join/${token}`}>
       <label for="username">{caregiver.joined ? "Your username" : "Choose a username, for signing in"}</label>
       <input
         id="username"

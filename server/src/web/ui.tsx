@@ -148,6 +148,21 @@ export const DemoBanner: FC<{ view: View }> = ({ view }) =>
     </div>
   ) : null;
 
+/**
+ * Belay's mark above a page's title before anyone's signed in (sign-in, setup, an invite, sign-up,
+ * connecting an AI app, a caregiver's sign-in): the page's way in. Decoration: the title says
+ * which page it is.
+ */
+export const DoorMark: FC = () => (
+  <div class="door-mark">
+    <Mark size={56} />
+  </div>
+);
+
+/**
+ * A page. Signed in (`view.parentName`): the menu and the page in the shell. Signed out: the
+ * `door`, Belay's mark and the page, `narrow` for a form on its own.
+ */
 export const Layout: FC<PropsWithChildren<{ view: View; title: string; narrow?: boolean; script?: string }>> = ({ view, title, narrow, script, children }) => (
   <html lang="en">
     <head>
@@ -166,7 +181,7 @@ export const Layout: FC<PropsWithChildren<{ view: View; title: string; narrow?: 
       <script src={view.assets.js} defer></script>
       {script && <script src={script} defer></script>}
     </head>
-    <body class={view.parentName !== null ? "shell" : undefined}>
+    <body class={view.parentName !== null ? "shell" : "door"}>
       <DemoBanner view={view} />
       {view.parentName !== null && (
         <a class="skip" href="#main">
@@ -185,9 +200,10 @@ export const Layout: FC<PropsWithChildren<{ view: View; title: string; narrow?: 
         </header>
       )}
       <main id="main" class={narrow ? "narrow" : undefined}>
+        {view.parentName === null && <DoorMark />}
         {children}
       </main>
-      <footer>
+      <footer class={narrow ? "narrow" : undefined}>
         Times are in {view.tz} ({offsetLabel(view.now, view.tz)}). Belay keeps this family's data on this server only.
         <LegalLinks view={view} />
       </footer>

@@ -238,7 +238,8 @@ describe("dynamic client registration", () => {
     // Any loopback port, same path.
     const params = authorizeParams({ client_id: client.client_id, redirect_uri: "http://localhost:51234/oauth/callback" });
     const page = await t.app.request(`/oauth/authorize?${new URLSearchParams(params).toString()}`, { headers: { cookie } });
-    expect(await page.text()).toContain("an app that calls itself");
+    // Signed in, the consent page: the sentence starts with which app it is.
+    expect(await page.text()).toContain("An app that calls itself <strong>“Inspector”</strong>");
     const back = await approve(t, cookie, csrf, params);
     const exchanged = await token(t, { grant_type: "authorization_code", code: back.searchParams.get("code") ?? "", redirect_uri: params.redirect_uri ?? "", client_id: client.client_id, code_verifier: VERIFIER });
     const tokens = (await exchanged.json()) as { refresh_token?: string };

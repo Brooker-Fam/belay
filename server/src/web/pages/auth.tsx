@@ -93,7 +93,7 @@ export const SetupPage: FC<{ view: View; token: string; error?: string; values?:
   passwordForm = false,
 }) => {
   const withPassword = (prefix: string) => (
-    <form class="stack" method="post" action="/setup">
+    <form class="stack card" method="post" action="/setup">
       <input type="hidden" name="token" value={token} />
       <NameField id={`${prefix}name`} value={values.name} placeholder="Sam" />
       <UsernameField value={values.username} />
@@ -109,7 +109,7 @@ export const SetupPage: FC<{ view: View; token: string; error?: string; values?:
       {error && <Notice kind="error">{error}</Notice>}
       {google ? (
         <>
-          <form class="stack" method="post" action="/setup/google">
+          <form class="stack card" method="post" action="/setup/google">
             <input type="hidden" name="token" value={token} />
             <NameField id="name" value={values.name} placeholder="Sam" />
             <TimeZoneField id="timezone" value={values.timezone} />
@@ -144,23 +144,25 @@ export const LoginPage: FC<{ view: View; error?: string; username?: string; next
   <Layout view={view} title="Sign in" narrow>
     <h1>Sign in to Belay</h1>
     {error && <Notice kind="error">{error}</Notice>}
-    {google && (
-      <>
-        <form class="google-way" method="post" action="/login/google">
-          <input type="hidden" name="next" value={next ?? "/"} />
-          <GoogleButton label="Sign in with Google" />
-        </form>
-        <Or words="or with your username and password" />
-      </>
-    )}
-    <form class="stack" method="post" action="/login">
-      <input type="hidden" name="next" value={next ?? "/"} />
-      <label for="username">Username</label>
-      <input id="username" type="text" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck={false} required value={username} />
-      <label for="password">Password</label>
-      <input id="password" type="password" name="password" autocomplete="current-password" required />
-      <button type="submit">Sign in</button>
-    </form>
+    <div class="card">
+      {google && (
+        <>
+          <form class="google-way" method="post" action="/login/google">
+            <input type="hidden" name="next" value={next ?? "/"} />
+            <GoogleButton label="Sign in with Google" />
+          </form>
+          <Or words="or with your username and password" />
+        </>
+      )}
+      <form class="stack" method="post" action="/login">
+        <input type="hidden" name="next" value={next ?? "/"} />
+        <label for="username">Username</label>
+        <input id="username" type="text" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck={false} required value={username} />
+        <label for="password">Password</label>
+        <input id="password" type="password" name="password" autocomplete="current-password" required />
+        <button type="submit">Sign in</button>
+      </form>
+    </div>
     {signup && (
       <p class="small">
         New here? <a href={signup}>Start your family's Belay</a>.
@@ -185,6 +187,9 @@ export interface SignUpOffer {
   /** Sign up with Google's form: only where sign-up is open, on a server with a Google client. */
   google: boolean;
 }
+
+/** BELAY_OPERATOR as it's written ("the Quill family"), with a capital to start a sentence, as on the page about Belay. */
+const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
 /** Why a visitor can't sign up now, by the landing page's state. */
 const NO_SIGNUP: Record<Exclude<SignupState, "open" | "closed">, (operator: string) => string> = {
@@ -214,9 +219,9 @@ export const SignUpPage: FC<{ view: View; offer: SignUpOffer; error?: string; va
       <h2>Who runs this server</h2>
       <div class="card">
         <p>
-          <strong>{operator}</strong> runs this server, and holds every family's data on it: your kid's phone and its apps, what your kid asks you
-          for, and, if you turn them on, where the phone is, its calls, its screen time and the websites its apps look up. {operator} can read it
-          all, as whoever runs a server can.
+          <strong>{capital(operator)}</strong> runs this server, and holds every family's data on it: your kid's phone and its apps, what your kid
+          asks you for, and, if you turn them on, where the phone is, its calls, its screen time and the websites its apps look up.{" "}
+          {capital(operator)} can read it all, as whoever runs a server can.
         </p>
         <p>
           Belay keeps each family's data apart from every other family's, and the server sends it to no one else in a form they can read: notices
@@ -287,7 +292,7 @@ export const InvitePage: FC<{ view: View; token: string; error?: string; values?
   passwordForm = false,
 }) => {
   const withPassword = (prefix: string) => (
-    <form class="stack" method="post" action={`/invite/${token}`}>
+    <form class="stack card" method="post" action={`/invite/${token}`}>
       <NameField id={`${prefix}name`} value={values.name} />
       <UsernameField value={values.username} />
       <PasswordFields />
@@ -301,7 +306,7 @@ export const InvitePage: FC<{ view: View; token: string; error?: string; values?
       {error && <Notice kind="error">{error}</Notice>}
       {google ? (
         <>
-          <form class="stack" method="post" action={`/invite/${token}/google`}>
+          <form class="stack card" method="post" action={`/invite/${token}/google`}>
             <NameField id="name" value={values.name} />
             <GoogleButton label="Sign up with Google" />
             <p class="muted small">
