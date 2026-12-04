@@ -1469,6 +1469,7 @@ server" on the parent page's Phones page, through MCP (`get_server_health`), and
 | The last backup failed | The daily backup's last try failed; it tries again an hour later. | |
 | The last backup check failed | The last `verify-backup` found that a backup doesn't restore. | |
 | The server's clock is off | Two or more phones that checked in within a day all report a clock more than 5 minutes off in the same direction. One phone alone could be wrong itself: that's on its own page. | |
+| The hourly clean-up failed | Its last run failed for a family (that family's part rolls back; the other families' go ahead) or for the server's own part, so what's past the time it's kept may not have been deleted. The log names each family by its id (the `families` command lists them); the next run that works clears it. | |
 | The database can't be opened | See below. | Urgent |
 
 Urgent problems reach every parent's browser where [notifications](#notifications) are on,

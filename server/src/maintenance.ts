@@ -28,20 +28,83 @@ const DAY = 24 * 3_600_000;
  * each phone's long-poll), and their expired sessions and links go. Run hourly; safe to run any time.
  *
  * Each family by itself, with its own settings (hosted-belay.md), then the server's own part:
- * registered AI clients that never completed a connection, in any family.
+ * registered AI clients that never completed a connection, in any family. One family's failure
+ * (its part rolls back) stops neither the other families' nor the server's part, and nothing here
+ * throws: it runs from a timer, where a throw would end the server. A failure goes to the log, by
+ * family id, and onto the operator's Server card until a run works (ops/health.ts).
  */
-export function cleanUp(server: ServerDb, now: number, changed?: (deviceId: string) => void): void {
-  for (const { db } of eachFamily(server)) cleanUpFamily(db, now, changed);
-  // Registered clients that never completed a connection, and sign-ins with Google that never came
-  // back from Google (auth/google.ts: 10 minutes each). Both the server's, from before a family is known.
-  server.prepare("DELETE FROM oauth_clients WHERE created_at <= ? AND client_id NOT IN (SELECT client_id FROM oauth_grants WHERE client_id IS NOT NULL)").run(now - DAY);
-  server.prepare("DELETE FROM google_flows WHERE expires_at <= ?").run(now);
-  server.pragma("optimize");
+export function cleanUp(server: ServerDb, now: number, changed?: (deviceId: string) => void, log: (message: string) => void = console.error): CleanUpRecord {
+  let families = 0;
+  let failed = 0;
+  let serverPart = false;
+  try {
+    const all = eachFamily(server);
+    families = all.length;
+    for (const { family, db } of all) {
+      try {
+        cleanUpFamily(db, now, changed);
+      } catch (error) {
+        failed++;
+        log(`The hourly clean-up failed for family ${family.id}, and went on with the others: ${reason(error)}`);
+      }
+    }
+  } catch (error) {
+    serverPart = true;
+    log(`The hourly clean-up couldn't list the families: ${reason(error)}`);
+  }
+  try {
+    // Registered clients that never completed a connection, and sign-ins with Google that never came
+    // back from Google (auth/google.ts: 10 minutes each). Both the server's, from before a family is known.
+    server.prepare("DELETE FROM oauth_clients WHERE created_at <= ? AND client_id NOT IN (SELECT client_id FROM oauth_grants WHERE client_id IS NOT NULL)").run(now - DAY);
+    server.prepare("DELETE FROM google_flows WHERE expires_at <= ?").run(now);
+    server.pragma("optimize");
+  } catch (error) {
+    serverPart = true;
+    log(`The hourly clean-up's server part failed: ${reason(error)}`);
+  }
+  const record: CleanUpRecord = { at: now, families, failed, serverPart };
+  lastRuns.set(server, record);
+  return record;
 }
 
-/** One family's part of the hourly clean-up (above), by its own settings. */
+/** How the last hourly clean-up went: the operator's Server card shows a failure (ops/health.ts). */
+export interface CleanUpRecord {
+  at: number;
+  /** The families it cleaned up, and how many of them failed (each rolled back). */
+  families: number;
+  failed: number;
+  /** Listing the families, or the server's own part, failed. */
+  serverPart: boolean;
+}
+
+/** Each server's last run: in memory, since the run that comes after a restart says the same. */
+const lastRuns = new WeakMap<ServerDb, CleanUpRecord>();
+
+export function lastCleanUp(server: ServerDb): CleanUpRecord | null {
+  return lastRuns.get(server) ?? null;
+}
+
+/** An error's message for the log: SQLite's and ours name tables and rules, never a row's values. */
+function reason(error: unknown): string {
+  return error instanceof Error ? error.message : "error";
+}
+
+/**
+ * One family's part of the hourly clean-up (above), by its own settings. Ending caregivers' access
+ * and the deleting each go on if the other fails; then the first failure is thrown.
+ */
 export function cleanUpFamily(db: DB, now: number, changed?: (deviceId: string) => void): void {
-  endExpiredCaregivers({ db, now, ...(changed ? { changed } : {}) });
+  let failure: { error: unknown } | null = null;
+  try {
+    endExpiredCaregivers({ db, now, ...(changed ? { changed } : {}) });
+  } catch (error) {
+    failure = { error };
+  }
+  deleteExpired(db, now);
+  if (failure) throw failure.error;
+}
+
+function deleteExpired(db: DB, now: number): void {
   db.transaction(() => {
     db.prepare("DELETE FROM sessions WHERE sessions.family_id = @family AND expires_at <= ?").run(now);
     db.prepare("DELETE FROM oauth_codes WHERE oauth_codes.family_id = @family AND expires_at <= ?").run(now - DAY);

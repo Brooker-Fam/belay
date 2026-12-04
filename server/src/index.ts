@@ -72,14 +72,22 @@ function main(): void {
   const changed = (deviceId: string) => {
     deps.waiters.changed(deviceId);
   };
-  cleanUp(db, Date.now(), changed);
+  // The hourly clean-up never throws (maintenance.ts): a throw from a timer would end the server.
+  const cleanTemp = () => {
+    try {
+      cleanAgentTemp(config.agentsDir, Date.now());
+    } catch (error) {
+      deps.log(`Clearing unfinished uploads of Belay's versions failed: ${error instanceof Error ? error.message : "error"}`);
+    }
+  };
+  cleanUp(db, Date.now(), changed, deps.log);
   // A server from before families kept its versions of Belay in agents/: they're its family's.
   const first = operatorFamily(db);
   if (first) adoptAgentFiles(config.agentsDir, first.id);
-  cleanAgentTemp(config.agentsDir, Date.now());
+  cleanTemp();
   const timer = setInterval(() => {
-    cleanUp(db, Date.now(), changed);
-    cleanAgentTemp(config.agentsDir, Date.now());
+    cleanUp(db, Date.now(), changed, deps.log);
+    cleanTemp();
   }, 3_600_000);
   timer.unref();
   // Daily backups, the server's own health, and telling the parents about it (ops/jobs.ts).

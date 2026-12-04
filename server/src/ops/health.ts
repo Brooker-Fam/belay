@@ -11,6 +11,8 @@
  * - The server's clock is off: two or more phones that checked in within a day all report a
  *   clock more than 5 minutes off in the same direction (one phone could be wrong itself).
  * - The database couldn't be opened or upgraded (urgent; see ./degraded.ts).
+ * - The last hourly clean-up failed, for some families or for the server's own part: what's past
+ *   the time it's kept may not have been deleted (../maintenance.ts).
  *
  * Urgent problems reach the parents by push at once (./notify.ts) and make
  * /healthz?strict=1 answer 503. Nothing here names a phone, an app or anything the kid wrote.
@@ -21,6 +23,8 @@ import type { Deps } from "../deps.js";
 import type { Device } from "../device/schemas.js";
 import { durations, formatDuration } from "../time.js";
 import { type BackupRecord, type CheckRecord, type DiskSpace, databaseBytes, diskSpace, formatBytes, latestBackup, latestCheck } from "./backups.js";
+import type { CleanUpRecord } from "../maintenance.js";
+import { lastCleanUp } from "../maintenance.js";
 import { serverTimezone } from "../tenancy.js";
 import { opsOptions } from "./options.js";
 import { drillCopy } from "./verify.js";
@@ -45,7 +49,7 @@ export const LIMITS = {
   samplesKeptMs: 8 * DAY,
 } as const;
 
-export type ServerProblemCode = "database" | "disk_low" | "backup_old" | "backup_failed" | "backup_check_failed" | "db_growing" | "clock_off";
+export type ServerProblemCode = "database" | "disk_low" | "backup_old" | "backup_failed" | "backup_check_failed" | "db_growing" | "clock_off" | "cleanup_failed";
 
 export interface ServerProblem {
   code: ServerProblemCode;
@@ -77,6 +81,8 @@ export interface HealthFacts {
   phoneSkews: number[];
   /** Why the database couldn't be opened or upgraded, in a sentence; null when it's fine. */
   database: string | null;
+  /** How the last hourly clean-up went; null (or left out) before the first. */
+  cleanUp?: CleanUpRecord | null;
 }
 
 /** The server's clock against the phones': its offset (server minus phones) when 2 or more phones agree it's off. */
@@ -199,6 +205,17 @@ export function serverProblems(f: HealthFacts): ServerProblem[] {
       short: "the server's clock is off",
     });
   }
+  const cleaned = f.cleanUp;
+  if (cleaned && (cleaned.failed > 0 || cleaned.serverPart)) {
+    const which = cleaned.failed > 0 ? (cleaned.families === 1 ? "" : ` for ${cleaned.failed} of ${plural(cleaned.families, "family", "families")}`) : "";
+    const part = cleaned.failed > 0 ? "" : "'s own part (AI apps that never finished connecting, sign-ins with Google that never came back)";
+    problems.push({
+      code: "cleanup_failed",
+      urgent: false,
+      text: `The hourly clean-up${part} failed${which} (${dayAndTime(cleaned.at, f.now, f.tz)}): what's past the time it's kept may not have been deleted. It tries again every hour; the server's log says why.`,
+      short: "the hourly clean-up failed",
+    });
+  }
   return [...problems.filter((p) => p.urgent), ...problems.filter((p) => !p.urgent)];
 }
 
@@ -254,6 +271,7 @@ export function healthFacts(deps: Deps): HealthFacts {
     },
     phoneSkews: phoneSkews(db, now),
     database: null,
+    cleanUp: lastCleanUp(db),
   };
 }
 
