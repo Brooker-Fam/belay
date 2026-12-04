@@ -191,6 +191,7 @@ export const SettingsPage: FC<{
           ["#ai", "AI access"],
           ["#parents", "Parents"],
           ["#account", "Your account"],
+          ["#leave", "Delete our family's Belay"],
         ]}
       />
 
@@ -392,9 +393,106 @@ export const SettingsPage: FC<{
           Sign out everywhere
         </PostButton>
       </div>
+
+      <h2 id="leave">Delete our family's Belay</h2>
+      <div class="card">
+        <p>
+          Done with Belay? This deletes everything this server keeps about your family, for every parent, at once. The next page says what goes and
+          what doesn't, and asks you to confirm.
+        </p>
+        <a class="button quiet" href="/settings/delete-family">
+          Delete our family's Belay…
+        </a>
+      </div>
     </Layout>
   );
 };
+
+/** What "Delete our family's Belay" types to confirm (web/routes.tsx checks it as sameName does). */
+export const DELETE_WORDS = "delete our family";
+
+/** A connected phone, on the page that deletes the family: hand it over first. */
+export interface PhoneToHandOver {
+  id: string;
+  name: string;
+  /** Handed over already (family/offbelay): its locks are lifted once it gets it. */
+  handedOver: boolean;
+}
+
+/**
+ * Settings → Delete our family's Belay (docs/design/hosted-belay.md, "Disabling and deleting a
+ * family"): what goes, what doesn't (a phone keeps its last rules), the phones to hand over first,
+ * and the typed confirmation. `serverFamily`: this family gets the server's own notices (its
+ * operator's, tenancy.ts).
+ */
+export const DeleteFamilyPage: FC<{ view: View; phones: PhoneToHandOver[]; serverFamily: boolean; backupDays: number; error?: string }> = ({
+  view,
+  phones,
+  serverFamily,
+  backupDays,
+  error,
+}) => (
+  <Layout view={view} title="Delete our family's Belay">
+    <h1>Delete our family's Belay</h1>
+    {error && <Notice kind="error">{error}</Notice>}
+    <p>This deletes everything this server keeps about your family, for every parent, at once. It can't be undone.</p>
+    <h2>What goes</h2>
+    <ul>
+      <li>Every phone's records: its apps and rules, what your kid asked for, screen time, where it was, calls, network and mobile data use, and the versions of Belay you added.</li>
+      <li>Every parent's account, yours too. Everyone is signed out.</li>
+      <li>Caregivers and their access.</li>
+      <li>AI apps' connections and personal access tokens: they stop working.</li>
+      <li>Stages, settings and the activity log.</li>
+    </ul>
+    <h2>What doesn't</h2>
+    <ul>
+      <li>
+        <strong>Each phone keeps the last rules it got, locks included,</strong> until it's reset or handed over. Belay stays on it, but can't reach
+        this server any more, so no one can change those rules from here. Hand each phone over first, and wait until it has the hand-over.
+      </li>
+      <li>
+        The server's daily backups keep a copy of everything until they age out, in {backupDays} days. Whoever runs the server may keep copies
+        elsewhere too: their privacy policy says for how long.
+      </li>
+    </ul>
+    {phones.length > 0 && (
+      <Notice kind="warn">
+        <p>{phones.length === 1 ? "A phone is still connected:" : `${phones.length} phones are still connected:`}</p>
+        <ul>
+          {phones.map((p) => (
+            <li>
+              <a href={`/devices/${p.id}#handover`}>{p.name}</a>
+              {p.handedOver ? ": handed over" : ": not handed over yet"}
+            </li>
+          ))}
+        </ul>
+      </Notice>
+    )}
+    {serverFamily && (
+      <Notice kind="warn">
+        This family gets the server's own notices: its backups, its disk and its health. Deleting it stops them until whoever runs the server sets it up
+        again, with a new setup link.
+      </Notice>
+    )}
+    <form class="stack card danger-zone" method="post" action="/settings/delete-family">
+      <Csrf view={view} />
+      <label for="confirm">
+        To delete it, type: <strong>{DELETE_WORDS}</strong>
+      </label>
+      <input id="confirm" type="text" name="confirm" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck={false} inputmode="text" maxlength={60} />
+      <div>
+        <button type="submit" class="danger">
+          Delete our family's Belay
+        </button>
+      </div>
+    </form>
+    <p>
+      <a class="go" href="/settings">
+        Back to Settings
+      </a>
+    </p>
+  </Layout>
+);
 
 /** For a secret shown once: an invite link or a personal access token. */
 export const ShownOncePage: FC<{ view: View; title: string; intro: string; secret: string; after?: string; command?: string }> = ({

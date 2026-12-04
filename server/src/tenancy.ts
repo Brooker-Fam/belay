@@ -179,9 +179,48 @@ export function caregiverUsernameTaken(server: ServerDb, username: string, excep
   return !!server.prepare("SELECT 1 FROM caregivers WHERE username = ? COLLATE NOCASE AND id != ?").get(username.trim(), exceptId);
 }
 
-/** How many parents the server has, in every family: the setup link works while there are none. */
+/** How many parents the server has, in every family. */
 export function serverParentCount(server: ServerDb): number {
   return (server.prepare("SELECT COUNT(*) AS n FROM parents").get() as { n: number }).n;
+}
+
+/**
+ * Whether the setup link is for now: until the operator's own family has a parent. On a server for
+ * one family that's until anyone has signed in (a server from before families has its family, and
+ * a new one none yet); on a hosted server, sign-up waits for it too, since the server's own notices
+ * (its backups, its health) go to its operator's family.
+ */
+export function needsSetup(server: ServerDb): boolean {
+  const family = operatorFamily(server);
+  return !family || !server.prepare("SELECT 1 FROM parents WHERE family_id = ? LIMIT 1").get(family.id);
+}
+
+/** What the operator's families command shows of a family: how many of each, never a name or anything a family wrote. */
+export interface FamilyCounts {
+  parents: number;
+  /** Connected: a disconnected phone's rows stay until a parent deletes it. */
+  phones: number;
+  /** Whose access hasn't ended. */
+  caregivers: number;
+  aiConnections: number;
+  /** Rows in every table: the family's size in the database. */
+  rows: number;
+}
+
+export function familyCounts(server: ServerDb, id: string): FamilyCounts {
+  const count = (sql: string): number => server.prepare<[string], { n: number }>(sql).get(id)?.n ?? 0;
+  const tables = server
+    .prepare<[], { name: string }>(
+      "SELECT m.name FROM sqlite_master m WHERE m.type = 'table' AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) c WHERE c.name = 'family_id') ORDER BY m.name",
+    )
+    .all();
+  return {
+    parents: count("SELECT COUNT(*) AS n FROM parents WHERE family_id = ?"),
+    phones: count("SELECT COUNT(*) AS n FROM devices WHERE family_id = ? AND revoked_at IS NULL"),
+    caregivers: count("SELECT COUNT(*) AS n FROM caregivers WHERE family_id = ? AND ended_at IS NULL"),
+    aiConnections: count("SELECT COUNT(*) AS n FROM oauth_grants WHERE family_id = ? AND revoked_at IS NULL"),
+    rows: tables.reduce((sum, t) => sum + count(`SELECT COUNT(*) AS n FROM "${t.name}" WHERE family_id = ?`), 0),
+  };
 }
 
 /** How many parents, in every family, sign in only with Google (no password of their own): for the operator's warning when Google is off. */

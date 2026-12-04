@@ -4,9 +4,9 @@
 -- table, `NOT NULL REFERENCES families(id) ON DELETE CASCADE`: deleting a family's row deletes everything it
 -- owns. The operator's tables keep none: the server's own settings, the AI clients that registered,
 -- sign-ins with Google under way (019's google_flows: each is made before anyone knows which family it's
--- for, and lasts 10 minutes), backups, backup checks and the database's sizes. Today's family, if the
--- database has one, becomes the first family, and the operator's own. Times are integers: milliseconds
--- since the epoch, UTC.
+-- for, and lasts 10 minutes), sign-up links, backups, backup checks and the database's sizes. Today's
+-- family, if the database has one, becomes the first family, and the operator's own. Times are integers:
+-- milliseconds since the epoch, UTC.
 --
 -- Some tables are made again, for uniqueness that becomes per family (a stage's number, a caregiver's
 -- name, a browser's push address, a version of Belay), so this runs with foreign keys off, as SQLite's own
@@ -335,6 +335,28 @@ DROP TABLE agent_offers;
 DROP TABLE agent_files;
 ALTER TABLE agent_files_v20 RENAME TO agent_files;
 ALTER TABLE agent_offers_v20 RENAME TO agent_offers;
+
+-- Sign-up (BELAY_SIGNUP, docs/server.md), the operator's: one-time links that each start a new family,
+-- for a server where sign-up is by invitation (the signup-link command), and Google's sign-in, which
+-- starts a family too where sign-up is open (auth/google.ts's 'signup').
+CREATE TABLE signup_links (
+  token_hash TEXT PRIMARY KEY,              -- SHA-256 of the link's token
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL               -- 7 days on; used, it's deleted
+) STRICT;
+CREATE TABLE google_flows_v20 (
+  state_hash TEXT PRIMARY KEY,              -- SHA-256 of the state
+  nonce_hash TEXT NOT NULL,                 -- SHA-256 of the nonce
+  purpose TEXT NOT NULL CHECK (purpose IN ('sign_in', 'ai_app', 'setup', 'invite', 'connect', 'signup')),
+  parent_id TEXT REFERENCES parents(id) ON DELETE CASCADE,  -- connect: the parent who asked; NULL otherwise
+  detail TEXT NOT NULL,                     -- JSON: what the purpose carries back (auth/google.ts)
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+) STRICT;
+INSERT INTO google_flows_v20 (state_hash, nonce_hash, purpose, parent_id, detail, created_at, expires_at)
+  SELECT state_hash, nonce_hash, purpose, parent_id, detail, created_at, expires_at FROM google_flows ORDER BY rowid;
+DROP TABLE google_flows;
+ALTER TABLE google_flows_v20 RENAME TO google_flows;
 
 -- What lists a family's rows without a phone finds them by.
 CREATE INDEX devices_family ON devices(family_id);

@@ -10,7 +10,7 @@ import { adoptAgentFiles, cleanAgentTemp } from "./family/agent.js";
 import { cleanUp } from "./maintenance.js";
 import { serveDegraded } from "./ops/degraded.js";
 import { startOps } from "./ops/jobs.js";
-import { googleOnlyParentCount, operatorFamily, serverParentCount } from "./tenancy.js";
+import { familyCount, googleOnlyParentCount, needsSetup, operatorFamily } from "./tenancy.js";
 
 function main(): void {
   let config;
@@ -37,9 +37,14 @@ function main(): void {
   const deps = makeDeps(config, db);
   const app = createApp(deps);
 
-  if (serverParentCount(db) === 0) {
+  // Until the server's own family has a parent: on a server that hosts families, sign-up waits for it.
+  if (needsSetup(db)) {
     const token = newSetupToken(db, Date.now());
     console.log(`No parent account yet. Open this link within 24 hours to create the first one:\n\n  ${config.publicUrl}/setup?token=${token}\n`);
+  }
+  if (config.signup !== "closed") {
+    const cap = config.maxFamilies === null ? "no cap on families" : `at most ${config.maxFamilies} families`;
+    console.log(`This server hosts families: sign-up is ${config.signup === "open" ? "open to anyone" : "by invitation (the signup-link command)"}, ${cap}; ${familyCount(db)} now.`);
   }
   if (config.publicUrl.startsWith("http:")) {
     console.warn("BELAY_PUBLIC_URL is plain http: fine for testing on your own network, but phones and claude.ai need https.");

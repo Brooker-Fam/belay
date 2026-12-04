@@ -3,7 +3,7 @@ import { hash, verify } from "@node-rs/argon2";
 import { newId, randomToken, safeEqual, sha256 } from "../crypto.js";
 import type { DB, ServerDb } from "../db.js";
 import { serverSetting, setServerSetting } from "../settings.js";
-import { parentUsernameTaken, serverParentCount } from "../tenancy.js";
+import { needsSetup, parentUsernameTaken } from "../tenancy.js";
 
 /** OWASP's argon2id baseline: 19 MiB, 2 passes, 1 lane. (`algorithm: 2` is Algorithm.Argon2id, a const enum.) */
 const ARGON2 = { algorithm: 2, memoryCost: 19_456, timeCost: 2, parallelism: 1 } as const;
@@ -174,9 +174,9 @@ export function removeParent(db: DB, parentId: string): boolean {
 // ── First-run setup ─────────────────────────────────────────────────────
 
 /**
- * While there is no parent, the first one is created with a one-time link printed in the
- * server's log (or by `belay-server setup-link`). There is no default password, and someone
- * who finds a new server on the internet can't claim it.
+ * Until the server's own family has a parent (tenancy.ts's needsSetup), the first one is created
+ * with a one-time link printed in the server's log (or by `belay-server setup-link`). There is no
+ * default password, and someone who finds a new server on the internet can't claim it.
  */
 export function newSetupToken(server: ServerDb, now: number): string {
   const token = randomToken(32);
@@ -184,14 +184,14 @@ export function newSetupToken(server: ServerDb, now: number): string {
   return token;
 }
 
-/** The setup link works while the server has no parent at all, in any family (hosted-belay.md: it makes the first family). */
+/** The setup link works until the server's own family, its operator's, has a parent (hosted-belay.md: it makes that family). */
 export function setupTokenValid(server: ServerDb, token: string, now: number): boolean {
   return !!token && setupTokenHashValid(server, sha256(token), now);
 }
 
 /** The same, by the token's hash: what a setup with Google keeps while the browser is at Google (auth/google.ts). */
 export function setupTokenHashValid(server: ServerDb, tokenHash: string, now: number): boolean {
-  if (serverParentCount(server) > 0 || !tokenHash) return false;
+  if (!needsSetup(server) || !tokenHash) return false;
   const saved = serverSetting(server, "setup_token") as { hash?: unknown; expires_at?: unknown } | undefined;
   if (typeof saved?.hash !== "string" || typeof saved.expires_at !== "number") return false;
   return saved.expires_at > now && safeEqual(saved.hash, tokenHash);

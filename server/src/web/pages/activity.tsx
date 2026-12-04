@@ -82,6 +82,10 @@ function what(e: AuditEntry, tz: string): string {
       return `disconnected the Google account ${str(d.email) || "(no address)"}: it no longer signs in`;
     case "parent.password_reset":
       return `reset the password of ${str(d.username) || "a parent"} (from the command line)`;
+    case "family.disabled":
+      return "turned this family's Belay off (from the command line): no one could sign in, and the phones waited, keeping their rules";
+    case "family.enabled":
+      return "turned this family's Belay back on (from the command line)";
     case "parent.invited":
       return "invited another parent";
     case "parent.joined":

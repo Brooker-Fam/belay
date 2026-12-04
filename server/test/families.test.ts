@@ -31,7 +31,7 @@ import { createEnrollmentCode } from "../src/device/enroll.js";
 import { saveContact, setCalls } from "../src/family/calls/changes.js";
 import { addCaregiver } from "../src/family/caregivers/changes.js";
 import { savePlace, setLocation } from "../src/family/location/changes.js";
-import { lockPhone } from "../src/family/policy.js";
+import { lockPhone, policyVersion } from "../src/family/policy.js";
 import { createProposal } from "../src/family/proposals.js";
 import { saveStage, setPhoneRules } from "../src/family/screentime/changes.js";
 import { NO_RULES } from "../src/family/screentime/rules.js";
@@ -50,7 +50,7 @@ const VERIFIER = "v".repeat(50);
 const ALL_SCOPES = Object.fromEntries(Object.keys(AI_SCOPES).map((key) => [key, true])) as Record<AiScope, boolean>;
 
 /** The operator's tables: the server's own, holding no family's rows (docs/design/hosted-belay.md). */
-const OPERATOR_TABLES = ["backup_checks", "backups", "chat_spend", "db_sizes", "families", "google_flows", "oauth_clients", "settings"];
+const OPERATOR_TABLES = ["backup_checks", "backups", "chat_spend", "db_sizes", "families", "google_flows", "oauth_clients", "settings", "signup_links"];
 
 const tablesOf = (server: ServerDb) =>
   server
@@ -876,5 +876,27 @@ describe("a family deleted", () => {
     expect((await submit(t, "/login", { username: "kestrelparent", password: PASSWORD })).status).toBe(401);
     expect((await deviceCall(t, kestrel.token, "checkin", { status: device() })).status).toBe(401);
     expect((await listTools(t, kestrel.aiToken)).status).toBe(401);
+  });
+
+  it("answers its phone waiting on the long-poll as disconnected, never with a policy built from nothing", async () => {
+    const { t, quill, kestrel } = await twoFamilies();
+    const poll = (family: Family) =>
+      t.app.request(`/api/v1/policy?have=${policyVersion(family.db, family.ids.device)}&wait=30`, { headers: { authorization: `Bearer ${family.token}` } });
+    expect(policyVersion(kestrel.db, kestrel.ids.device)).toBeGreaterThan(0);
+    const waiting = poll(kestrel);
+    const theirs = poll(quill);
+    await vi.waitFor(() => {
+      expect(t.deps.waiters.size).toBe(2);
+    });
+    expect(deleteFamily(t.deps.server, kestrel.db.familyId)).toBe(true);
+    // The check on waiting phones each second (for changes made elsewhere, like the command line)
+    // finds its version gone: a phone takes any other version, so rules from nothing would lift its own.
+    const answered = await waiting;
+    expect(answered.status).toBe(401);
+    expect(await answered.json()).toMatchObject({ error: "invalid_token" });
+    // The other family's phone waits on.
+    expect(t.deps.waiters.size).toBe(1);
+    t.deps.waiters.close();
+    expect((await theirs).status).toBe(204);
   });
 });

@@ -36,13 +36,15 @@ import {
 } from "../auth/parents.js";
 import { browserKind } from "../auth/browsers.js";
 import { signedIn } from "../auth/signins.js";
+import { familiesNow, logFull, signUp, signupLinkValid, signupState, signupWait, signupWaitWords } from "../auth/signup.js";
 import { newId } from "../crypto.js";
 import { type DB, familyDb } from "../db.js";
 import type { Deps } from "../deps.js";
 import { cancelCode, createEnrollmentCode, pendingCodes } from "../device/enroll.js";
 import { LIMITS as DEVICE_LIMITS, packageName } from "../device/schemas.js";
 import { type App, getApp, listApps, listChanges, markReviewed, reviewHistory, appCounts } from "../family/apps.js";
-import { AgentFileError, addAgentFile, getAgentFile, listAgentFiles, offerAgent, withdrawOffer } from "../family/agent.js";
+import { AgentFileError, addAgentFile, getAgentFile, listAgentFiles, offerAgent, removeFamilyAgentFiles, withdrawOffer } from "../family/agent.js";
+import { handoverOf } from "../family/offbelay/store.js";
 import { makePhoneRecoveryKey, recoveryState, usableKey } from "../family/recovery.js";
 import { issueCommand, listCommands } from "../family/commands.js";
 import { type DeviceView, deleteDevice, getDevice, listDevices, nameTaken, renameDevice, revokeDevice } from "../family/devices.js";
@@ -87,6 +89,7 @@ import { phoneLabels, phoneRules as screenRules } from "../family/screentime/rul
 import { clientAddress, type Bindings } from "../http.js";
 import { notTheChat } from "../oauth/clients.js";
 import { createPersonalToken, getGrant, listGrants, revokeAllGrants, revokeGrant } from "../oauth/store.js";
+import { BACKUPS_KEPT } from "../ops/backups.js";
 import { serverHealth } from "../ops/health.js";
 import { getDigest } from "../ops/notify.js";
 import { opsWebRoutes } from "../ops/web.js";
@@ -108,7 +111,7 @@ import {
   isDemoDatabase,
   updateSettings,
 } from "../settings.js";
-import { FAMILY_OFF, createFamily, familyOf, operatorFamily, serverParentCount, serverTimezone } from "../tenancy.js";
+import { FAMILY_OFF, createFamily, deleteFamily, familyOf, getFamily, needsSetup, operatorFamily, serverParentCount, serverTimezone } from "../tenancy.js";
 import { sameName } from "../text.js";
 import { isValidTimeZone } from "../time.js";
 import type { Assets } from "./assets.js";
@@ -125,14 +128,14 @@ import { OffBelaySection } from "./pages/offbelay.js";
 import { screenTimeWebRoutes } from "./screentime.js";
 import { ActivityPage } from "./pages/activity.js";
 import { AddPage, CodePage } from "./pages/add.js";
-import { InvitePage, LoginPage, MessagePage, SetupPage } from "./pages/auth.js";
+import { InvitePage, LoginPage, MessagePage, SetupPage, SignUpPage } from "./pages/auth.js";
 import { RecoveryKeyPage, VersionPage } from "./pages/belay.js";
 import { type AppRule, AppPage, DevicePage, DevicesPage, type PhoneRules } from "./pages/devices.js";
 import { ProposalsPage, RequestsPage } from "./pages/requests.js";
 import { AskAgainPage, MAINTENANCE_HOURS, PAUSE_MINUTES } from "./pages/rules.js";
 import { DigestCard, ServerCard } from "./pages/server.js";
 import { HelpBanner } from "./pages/help.js";
-import { SettingsPage, ShownOncePage } from "./pages/settings.js";
+import { DELETE_WORDS, DeleteFamilyPage, SettingsPage, ShownOncePage } from "./pages/settings.js";
 import { GettingStartedCard, StartHiddenCard } from "./pages/start.js";
 import { TimelinePage } from "./pages/timeline.js";
 import { startWebRoutes } from "./start.js";
@@ -342,6 +345,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
       assets: assets.urls,
       waiting: session && db ? { requests: pendingRequestCount(db), proposals: pendingProposalCount(db) } : undefined,
       demo: config.demoBanner && isDemoDatabase(deps.server),
+      legal: { privacy: config.privacyUrl, terms: config.termsUrl },
       chat: config.chat !== null,
     };
   };
@@ -384,7 +388,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   };
 
   app.get("/setup", (c) => {
-    if (serverParentCount(deps.server) > 0) return c.redirect("/login");
+    if (!needsSetup(deps.server)) return c.redirect("/login");
     const token = c.req.query("token") ?? "";
     if (!setupTokenValid(deps.server, token, deps.now())) {
       return message(c, "This setup link doesn't work", "It may have expired. Restart the server, or run the setup-link command (docs/server.md), for a new one.", 400);
@@ -428,10 +432,13 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     return c.redirect("/");
   });
 
+  /** Whether the landing page has sign-up (BELAY_SIGNUP open or invite): the sign-in page links it. */
+  const hosting = config.signup !== "closed";
+
   app.get("/login", (c) => {
     if (c.var.session) return c.redirect(safeNext(c.req.query("next")));
     if (serverParentCount(deps.server) === 0) return message(c, "Belay isn't set up yet", "Open the setup link from the server's log to create the first parent account.");
-    return render(googlePage(c), <LoginPage view={view(c)} next={safeNext(c.req.query("next"))} google={google} />);
+    return render(googlePage(c), <LoginPage view={view(c)} next={safeNext(c.req.query("next"))} google={google} signup={hosting} />);
   });
 
   app.post("/login", async (c) => {
@@ -445,7 +452,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     );
     if (limited) {
       c.header("Retry-After", String(limited.retryAfterSeconds));
-      return render(googlePage(c), <LoginPage view={view(c)} username={username} next={next} google={google} error="Too many tries. Wait 15 minutes, then try again." />, 429);
+      return render(googlePage(c), <LoginPage view={view(c)} username={username} next={next} google={google} signup={hosting} error="Too many tries. Wait 15 minutes, then try again." />, 429);
     }
     // The username's family (usernames are the whole server's, tenancy.ts), and the password
     // checked within it. An unknown username takes as long as a wrong password.
@@ -455,7 +462,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     if (!parent || !db) {
       deps.limits.loginPerClient.hit(client);
       deps.limits.loginPerUser.hit(username.toLowerCase());
-      return render(googlePage(c), <LoginPage view={view(c)} username={username} next={next} google={google} error="That username and password don't match." />, 401);
+      return render(googlePage(c), <LoginPage view={view(c)} username={username} next={next} google={google} signup={hosting} error="That username and password don't match." />, 401);
     }
     // Only someone who knows the password learns that the operator turned the family off.
     if (family?.disabled) return message(c, "Belay is turned off", FAMILY_OFF, 403);
@@ -504,9 +511,100 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     return c.redirect("/");
   });
 
+  /**
+   * The landing page, on a server that hosts families (auth/signup.ts): who runs the server, and
+   * sign-up as it stands now (open, by invitation, full, or not set up yet), with its forms; again
+   * with a problem, or with an operator's sign-up link.
+   */
+  const signupPage = (c: WebContext, opts: { link?: string; error?: string; values?: Record<string, string>; status?: ContentfulStatusCode } = {}) => {
+    const state = signupState(deps.server, config);
+    if (state === "full") logFull(deps, config.maxFamilies);
+    const offer = { state, operator: config.operator ?? "", privacy: config.privacyUrl, terms: config.termsUrl, link: opts.link ?? null, google: google && config.signup === "open" };
+    return render(googlePage(c), <SignUpPage view={view(c)} offer={offer} error={opts.error} values={opts.values} />, opts.status ?? 200);
+  };
+
   // Sign in with Google: the buttons on the pages above, and Google's way back (web/google.tsx).
   // Without a Google client the paths don't exist, as before.
-  if (google) app.route("/", googleWebRoutes(deps, { view, message }));
+  if (google) app.route("/", googleWebRoutes(deps, { view, message, signup: signupPage }));
+
+  // ── Sign-up (BELAY_SIGNUP open or invite; auth/signup.ts) ──────────────
+  // On a server for one family (closed, the default) none of these paths exist, as before. After
+  // Google's routes, so /signup/google is theirs, not a sign-up link's.
+
+  if (hosting) {
+    // The landing page is `/` for someone not signed in; a parent signed in gets their Phones page.
+    app.get(
+      "/",
+      createMiddleware<WebEnv>(async (c, next) => {
+        if (c.var.session) {
+          await next();
+          return;
+        }
+        return signupPage(c);
+      }),
+    );
+    app.get("/signup", (c) => c.redirect("/"));
+
+    const linkGone = (c: WebContext) =>
+      message(c, "This sign-up link doesn't work", "It was used already, or it expired. Ask whoever runs this server for a new one.", 400, { href: "/login", label: "Sign in" });
+
+    /**
+     * Signing up with a username and password: a new family, its first parent and a session, then
+     * the Phones page, where Getting started takes over. `link`: an operator's sign-up link, used up.
+     */
+    const signUpWithPassword = async (c: WebContext, link: string | null): Promise<Response> => {
+      const form = await c.req.parseBody({ all: true });
+      const values = { name: first(form, "name"), username: first(form, "username"), timezone: first(form, "timezone") };
+      const password = typeof form.password === "string" ? form.password : "";
+      const again = (error: string, status: ContentfulStatusCode) => signupPage(c, { link: link ?? undefined, error, values, status });
+      const problem =
+        (!values.name || values.name.length > NAME_MAX ? "Enter your name." : null) ??
+        usernameProblem(values.username) ??
+        (usernameTaken(deps.server, values.username) ? "That username is taken. Choose another." : null) ??
+        passwordProblem(password, typeof form.repeat === "string" ? form.repeat : "") ??
+        (isValidTimeZone(values.timezone) ? null : "Pick a timezone from the list, like America/New_York.");
+      if (problem) return again(problem, 400);
+      // Counted before the password is hashed: a few an hour from one address, and on the whole server.
+      const wait = signupWait(deps.limits, clientAddress(c, config.trustProxy), true);
+      if (wait !== null) {
+        c.header("Retry-After", String(wait));
+        return again(signupWaitWords(wait), 429);
+      }
+      const passwordHash = await hashPassword(password);
+      const now = deps.now();
+      const made = signUp(deps.server, now, { name: values.name, username: values.username, passwordHash, timezone: values.timezone, link }, config.maxFamilies);
+      // Full: the page says so, and the server's log.
+      if (made === "full") return signupPage(c, { status: 503 });
+      if (made === "taken") return again("That username is taken. Choose another.", 400);
+      if (made === "link") return linkGone(c);
+      const browser = browserKind(c.req.header("user-agent"));
+      const session = createSession(made.db, now, made.parentId, browser);
+      cookie.set(c, session.cookie);
+      signedIn(deps, made.db, { kind: "parent", parent: { id: made.parentId, name: values.name }, how: "setup", sessionId: session.id }, browser);
+      deps.log(`A family signed up${link ? ", with a sign-up link" : ""}: ${familiesNow(deps.server)}.`);
+      return c.redirect("/");
+    };
+
+    app.post("/signup", (c) => {
+      const state = signupState(deps.server, config);
+      if (state !== "open") return signupPage(c, { status: state === "invite" ? 403 : 503 });
+      return signUpWithPassword(c, null);
+    });
+
+    app.get("/signup/:token", (c) => {
+      const token = c.req.param("token");
+      if (!signupLinkValid(deps.server, token, deps.now())) return linkGone(c);
+      return signupPage(c, { link: token });
+    });
+
+    app.post("/signup/:token", (c) => {
+      const token = c.req.param("token");
+      const state = signupState(deps.server, config);
+      if (state !== "open" && state !== "invite") return signupPage(c, { link: token, status: 503 });
+      if (!signupLinkValid(deps.server, token, deps.now())) return linkGone(c);
+      return signUpWithPassword(c, token);
+    });
+  }
 
   // ── Everything below needs a signed-in parent ─────────────────────────
 
@@ -1400,6 +1498,48 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     revokeAllGrants(db, target.id, now);
     if (removeParent(db, target.id)) audit(db, now, { kind: "parent", parentId: session.parent.id }, "parent.removed", { detail: { name: target.name } });
     return c.redirect("/settings?saved=removed");
+  });
+
+  // ── Delete our family's Belay (hosted-belay.md, "Disabling and deleting a family") ──
+
+  const deleteFamilyPage = (c: WebContext, error?: string, status: ContentfulStatusCode = 200) => {
+    const db = fam(c);
+    const phones = listDevices(db, getSettings(db), deps.now())
+      .filter((d) => d.revokedAt === null)
+      .map((d) => ({ id: d.id, name: d.name, handedOver: handoverOf(db, d.id) !== null }));
+    const serverFamily = getFamily(deps.server, db.familyId)?.operator === true;
+    return render(c, <DeleteFamilyPage view={view(c)} phones={phones} serverFamily={serverFamily} backupDays={BACKUPS_KEPT} error={error} />, status);
+  };
+
+  app.get("/settings/delete-family", (c) => deleteFamilyPage(c));
+
+  /**
+   * Deletes the family and every row it owns, at once (tenancy.ts's deleteFamily), for the parent
+   * who typed the words: its phones' tokens stop working with it, so a phone waiting on its
+   * long-poll is answered now (device/routes.ts), and its versions of Belay go from the disk. The
+   * activity log goes with the family; the server's log says only that a family was deleted.
+   */
+  app.post("/settings/delete-family", async (c) => {
+    const db = fam(c);
+    if (!sameName(first(await form(c), "confirm"), DELETE_WORDS)) return deleteFamilyPage(c, `To delete it, type: ${DELETE_WORDS}`, 400);
+    const familyId = db.familyId;
+    const phones = db.prepare<[], { id: string }>("SELECT id FROM devices WHERE devices.family_id = @family").all();
+    if (deleteFamily(deps.server, familyId)) {
+      for (const phone of phones) deps.waiters.changed(phone.id);
+      removeFamilyAgentFiles(config.agentsDir, familyId);
+      deps.log(`A family deleted its Belay: ${familiesNow(deps.server)}.`);
+    }
+    cookie.clear(c);
+    // Signed out with it: the page that says so has no family behind it.
+    c.set("session", null);
+    c.set("db", null);
+    return message(
+      c,
+      "Your family's Belay is deleted",
+      `Everything this server kept about your family is gone, and everyone is signed out. The server's daily backups keep a copy until they age out, in ${BACKUPS_KEPT} days. Each phone keeps the last rules it got until it's reset.`,
+      200,
+      hosting ? { href: "/", label: "Back to the start" } : undefined,
+    );
   });
 
   app.post("/settings/tokens", async (c) => {

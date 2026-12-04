@@ -69,6 +69,8 @@ type ErrorCode = "invalid_request" | "invalid_code" | "invalid_token" | "not_fou
  * meant to be undone.
  */
 const FAMILY_OFF_RETRY_SECONDS = 3600;
+const FAMILY_OFF_WORDS = "This family's Belay is turned off by the server's operator. The phone keeps its rules and tries again later.";
+const NOT_CONNECTED = "This phone isn't connected to Belay. A parent can reconnect it from the parent page.";
 
 function fail(status: 400 | 401 | 404 | 413 | 429 | 503, error: ErrorCode, description: string, retryAfter?: number): Response {
   const headers = new Headers({ "content-type": "application/json", "cache-control": "no-store" });
@@ -148,15 +150,13 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
     const token = bearerToken(c.req.header("authorization"));
     // The token's family (tenancy.ts), then the phone within that family only.
     const family = familyOf.phone(deps.server, token);
-    if (family?.disabled) {
-      return fail(503, "unavailable", "This family's Belay is turned off by the server's operator. The phone keeps its rules and tries again later.", FAMILY_OFF_RETRY_SECONDS);
-    }
+    if (family?.disabled) return fail(503, "unavailable", FAMILY_OFF_WORDS, FAMILY_OFF_RETRY_SECONDS);
     const db = family ? familyDb(deps.server, family.id) : null;
     const phone =
       token && db
         ? db.prepare<[string], PhoneRow>("SELECT id, name FROM devices WHERE devices.family_id = @family AND token_hash = ? AND revoked_at IS NULL").get(sha256(token))
         : undefined;
-    if (!phone || !db) return fail(401, "invalid_token", "This phone isn't connected to Belay. A parent can reconnect it from the parent page.");
+    if (!phone || !db) return fail(401, "invalid_token", NOT_CONNECTED);
     const limiter = isPolicyPoll(c.req.method, c.req.path)
       ? limits.policyPerPhone
       : isDownload(c.req.path)
@@ -239,7 +239,17 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
       return c.json({ server_time: at, policy: buildPolicy(db, phone.id, at) });
     };
     if (policyVersion(db, phone.id) !== have) return answer();
-    if (wait > 0 && (await deps.waiters.wait(phone.id, have, wait * 1000, c.req.raw.signal))) return answer();
+    if (wait > 0 && (await deps.waiters.wait(phone.id, have, wait * 1000, c.req.raw.signal))) {
+      // The phone as its token finds it now: one disconnected, or whose family was deleted or turned
+      // off, while it waited is answered as its next request would be. Never with a policy built
+      // from nothing, which would lift its rules (a phone takes any other version).
+      const still = familyOf.phone(deps.server, bearerToken(c.req.header("authorization")));
+      if (still?.disabled) return fail(503, "unavailable", FAMILY_OFF_WORDS, FAMILY_OFF_RETRY_SECONDS);
+      if (!still || !db.prepare("SELECT 1 FROM devices WHERE devices.family_id = @family AND id = ? AND revoked_at IS NULL").get(phone.id)) {
+        return fail(401, "invalid_token", NOT_CONNECTED);
+      }
+      return answer();
+    }
     return c.body(null, 204);
   });
 

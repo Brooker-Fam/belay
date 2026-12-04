@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createInvite, newSetupToken } from "../src/auth/parents.js";
+import { newSignupLink } from "../src/auth/signup.js";
 import { addCaregiver } from "../src/family/caregivers/changes.js";
 import { createProposal } from "../src/family/proposals.js";
 import { listStages, phoneRules } from "../src/family/screentime/rules.js";
@@ -210,6 +211,28 @@ const PAGES: [string, () => Promise<string>][] = [
       return setup;
     },
   ],
+  // A server that hosts families (auth/signup.ts): its landing page, as sign-up stands.
+  ["Sign up, open, with Google", async () => (await get(await hostingFamilies("open", true), "/")).text()],
+  [
+    "Sign up, with a problem",
+    async () => {
+      const fresh = await hostingFamilies("open", false);
+      const res = await postForm(fresh, "/signup", { name: "Robin", username: "robin", password: "short", repeat: "short", timezone: "UTC" });
+      expect(res.status).toBe(400);
+      return res.text();
+    },
+  ],
+  ["Sign up, by invitation", async () => (await get(await hostingFamilies("invite", true), "/")).text()],
+  [
+    "Sign up, with a sign-up link",
+    async () => {
+      const fresh = await hostingFamilies("invite", false);
+      return (await get(fresh, `/signup/${newSignupLink(fresh.deps.server, fresh.now())}`)).text();
+    },
+  ],
+  ["Sign in, where sign-up is open", async () => (await get(await hostingFamilies("open", false), "/login")).text()],
+  ["Delete our family's Belay", () => page("/settings/delete-family")],
+  ["Delete our family's Belay, with a problem", () => after("/settings/delete-family", { confirm: "no" })],
   // Sign in with Google's buttons, on a server with a Google client (web/google.tsx).
   ["Sign in, with Google", async () => (await get(await withGoogle(), "/login")).text()],
   [
@@ -285,6 +308,21 @@ const PAGES: [string, () => Promise<string>][] = [
     },
   ],
 ];
+
+/** A server that hosts families, its operator's set up, with a Google client (made up) or without. */
+async function hostingFamilies(signup: "open" | "invite", google: boolean): Promise<TestServer> {
+  const fresh = testServer({
+    config: {
+      signup,
+      operator: "the Quill family",
+      privacyUrl: "https://example.org/belay/privacy",
+      termsUrl: "https://example.org/belay/terms",
+      google: google ? { clientId: "100000000001-madeup.apps.googleusercontent.com", clientSecret: "made-up-secret" } : null,
+    },
+  });
+  await signIn(fresh, "wren", "Wren");
+  return fresh;
+}
 
 /** A server with a Google client (made up), and a parent unless `withParent` is false. */
 function withGoogle(withParent?: true): Promise<TestServer>;

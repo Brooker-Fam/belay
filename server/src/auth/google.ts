@@ -39,9 +39,11 @@ import type { GoogleConfig } from "../config.js";
 import { newId, pkceChallenge, randomToken, safeEqual, sha256 } from "../crypto.js";
 import { type DB, type ServerDb, familyDb } from "../db.js";
 import type { Deps } from "../deps.js";
+import { updateSettings } from "../settings.js";
 import { createFamily, familyOf, operatorFamily } from "../tenancy.js";
 import { isValidTimeZone } from "../time.js";
 import { type Parent, clearSetupToken, getParent, hasPassword, setupTokenHashValid, unusablePasswordHash, useInviteHash, usernameTaken } from "./parents.js";
+import { isFull } from "./signup.js";
 
 export const GOOGLE_AUTHORIZE = "https://accounts.google.com/o/oauth2/v2/auth";
 export const GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";
@@ -79,13 +81,15 @@ const NAME = z.string().min(1).max(60);
  * What a sign-in with Google is for, and what it carries from the page that started it to the
  * callback: the sign-in page (where to go next), the sign-in screen an AI app opens (its whole
  * request, to come back to its consent screen), the setup link and an invite (by their hashes,
- * with the name and timezone the parent typed), or Connect Google (whose account).
+ * with the name and timezone the parent typed), open sign-up (the name and timezone), or Connect
+ * Google (whose account).
  */
 const FLOW = z.discriminatedUnion("purpose", [
   z.object({ purpose: z.literal("sign_in"), next: z.string().max(2048) }),
   z.object({ purpose: z.literal("ai_app"), params: z.record(z.string().max(64), z.string().max(2000)) }),
   z.object({ purpose: z.literal("setup"), tokenHash: HASH, name: NAME, timezone: z.string().max(64).refine(isValidTimeZone) }),
   z.object({ purpose: z.literal("invite"), tokenHash: HASH, name: NAME }),
+  z.object({ purpose: z.literal("signup"), name: NAME, timezone: z.string().max(64).refine(isValidTimeZone) }),
   z.object({ purpose: z.literal("connect"), parentId: z.string().min(1).max(64) }),
 ]);
 export type FlowStart = z.infer<typeof FLOW>;
@@ -399,6 +403,31 @@ export async function setUpWithGoogle(
     const db = first ? familyDb(server, first.id) : createFamily(server, now, "setup", { operator: true });
     const parent = insertGoogleParent(server, db, now, setup.name, account, passwordHash);
     clearSetupToken(server);
+    return { db, parent };
+  }).immediate();
+}
+
+/**
+ * Open sign-up with Google (auth/signup.ts): a new family, its first parent with this Google
+ * account and no password, and its timezone, in one transaction. The one place Google makes an
+ * account by itself, and only where the caller checked sign-up is open. Refused, with nothing made:
+ * the account is a parent's already, in any family (`linked`: one family per Google account), or
+ * the server is `full`. The hash is made before the transaction.
+ */
+export async function signUpWithGoogle(
+  server: ServerDb,
+  now: number,
+  signup: Extract<FlowStart, { purpose: "signup" }>,
+  account: GoogleIdentity,
+  maxFamilies: number | null,
+): Promise<{ db: DB; parent: Parent } | "linked" | "full"> {
+  const passwordHash = await unusablePasswordHash();
+  return server.transaction((): { db: DB; parent: Parent } | "linked" | "full" => {
+    if (familyOf.googleAccount(server, account.sub)) return "linked";
+    if (isFull(server, maxFamilies)) return "full";
+    const db = createFamily(server, now, "signup");
+    const parent = insertGoogleParent(server, db, now, signup.name, account, passwordHash);
+    updateSettings(db, { timezone: signup.timezone });
     return { db, parent };
   }).immediate();
 }

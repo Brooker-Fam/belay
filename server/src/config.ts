@@ -40,6 +40,21 @@ export interface Config {
    */
   google: GoogleConfig | null;
   /**
+   * Who may start a family on this server (BELAY_SIGNUP; docs/server.md, "Hosting families"):
+   * `closed`, the default, is a server for one family, made with the setup link; `invite`, a
+   * one-time sign-up link from the command line starts each new family; `open`, anyone can, on the
+   * landing page. Open or invite only with `operator`, `privacyUrl` and `termsUrl` set.
+   */
+  signup: Signup;
+  /** BELAY_MAX_FAMILIES: sign-up stops at this many families, the operator's own counted. Null: no cap. */
+  maxFamilies: number | null;
+  /** BELAY_OPERATOR: who runs the server, in the words families see at sign-up, like "the Brooker family". */
+  operator: string | null;
+  /** BELAY_PRIVACY_URL: the operator's privacy policy, at sign-up and in every page's footer. */
+  privacyUrl: string | null;
+  /** BELAY_TERMS_URL: the operator's terms, alike. */
+  termsUrl: string | null;
+  /**
    * The chat on the parent pages (chat/): an AI model through Vercel's AI Gateway, with the
    * server's own key. Null without one: no Chat tab, no chat route, nothing sent anywhere.
    */
@@ -55,6 +70,9 @@ export interface ChatConfig {
   /** In micro-dollars: each family's per day and per month (in its timezone), and the whole server's per calendar month (UTC). */
   budgets: { familyDaily: bigint; familyMonthly: bigint; serverMonthly: bigint };
 }
+
+/** BELAY_SIGNUP's choices. */
+export type Signup = "closed" | "invite" | "open";
 
 /** BELAY_GOOGLE_CLIENT_ID and BELAY_GOOGLE_CLIENT_SECRET (or _SECRET_FILE). */
 export interface GoogleConfig {
@@ -236,6 +254,60 @@ export function parseChat(env: NodeJS.ProcessEnv, warn: (message: string) => voi
   };
 }
 
+/** A name on one line, as families see it: no control characters. */
+const OPERATOR_NAME = /^\P{Cc}{1,80}$/u;
+
+type Hosting = Pick<Config, "signup" | "maxFamilies" | "operator" | "privacyUrl" | "termsUrl">;
+
+/**
+ * Hosting families (docs/server.md): BELAY_SIGNUP, BELAY_MAX_FAMILIES, BELAY_OPERATOR,
+ * BELAY_PRIVACY_URL and BELAY_TERMS_URL. Sign-up opens only when BELAY_SIGNUP says so, and only
+ * with who runs the server, its privacy policy and its terms, which families read before they sign
+ * up. Anything set wrong keeps sign-up closed and `warn` says why: the server still runs for the
+ * families it has, where stopping it would take their Belay down over a setting for new ones.
+ */
+export function parseHosting(env: NodeJS.ProcessEnv, warn: (message: string) => void = () => undefined): Hosting {
+  const problems: string[] = [];
+  const address = (name: "BELAY_PRIVACY_URL" | "BELAY_TERMS_URL"): string | null => {
+    const value = env[name]?.trim() ?? "";
+    if (!value) return null;
+    try {
+      const url = new URL(value);
+      if (url.protocol === "https:" && !url.username && !url.password) return url.href;
+    } catch {
+      // Said below.
+    }
+    problems.push(`${name} must be an https address, like https://example.org/${name === "BELAY_PRIVACY_URL" ? "privacy" : "terms"}`);
+    return null;
+  };
+  const privacyUrl = address("BELAY_PRIVACY_URL");
+  const termsUrl = address("BELAY_TERMS_URL");
+  const name = env.BELAY_OPERATOR?.trim() ?? "";
+  const operator = OPERATOR_NAME.test(name) ? name : null;
+  if (name && !operator) problems.push("BELAY_OPERATOR must be a name on one line, at most 80 characters, like: the Brooker family");
+  const cap = env.BELAY_MAX_FAMILIES?.trim() ?? "";
+  const capNumber = Number(cap);
+  const maxFamilies = cap && Number.isInteger(capNumber) && capNumber >= 1 && capNumber <= 1_000_000 ? capNumber : null;
+  if (cap && maxFamilies === null) problems.push(`BELAY_MAX_FAMILIES must be a whole number of families, like 10, not: ${cap}`);
+
+  const asked = env.BELAY_SIGNUP?.trim().toLowerCase() ?? "";
+  const settings = { maxFamilies, operator, privacyUrl, termsUrl };
+  if (asked !== "open" && asked !== "invite") {
+    if (asked && asked !== "closed") problems.unshift(`BELAY_SIGNUP must be open, invite or closed, not: ${env.BELAY_SIGNUP?.trim() ?? ""}`);
+    if (problems.length) warn(`Sign-up is closed. ${problems.join(". ")}.`);
+    return { signup: "closed", ...settings };
+  }
+  const missing = [operator ? null : "BELAY_OPERATOR", privacyUrl ? null : "BELAY_PRIVACY_URL", termsUrl ? null : "BELAY_TERMS_URL"].filter((m) => m !== null);
+  if (missing.length && !problems.length) {
+    problems.push(`BELAY_SIGNUP=${asked} needs ${missing.join(", ")} too: families read who runs the server, its privacy policy and its terms before they sign up`);
+  }
+  if (problems.length) {
+    warn(`Sign-up stays closed. ${problems.join(". ")}.`);
+    return { signup: "closed", ...settings };
+  }
+  return { signup: asked, ...settings };
+}
+
 function parsePort(value: string | undefined): number {
   if (!value) return 8080;
   const port = Number(value);
@@ -243,7 +315,7 @@ function parsePort(value: string | undefined): number {
   return port;
 }
 
-/** The settings from the environment. `warn` hears of a setting that's off because it's set wrong (Sign in with Google's, the chat's). */
+/** The settings from the environment. `warn` hears of a setting that's off because it's set wrong (Sign in with Google's, sign-up's, the chat's). */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, warn: (message: string) => void = () => undefined): Config {
   const publicUrl = parsePublicUrl(env.BELAY_PUBLIC_URL);
   const dataDir = env.BELAY_DATA_DIR?.trim() || "./data";
@@ -259,6 +331,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, warn: (message:
     secureCookies: publicUrl.startsWith("https:"),
     demoBanner: env.BELAY_DEMO_BANNER === "1",
     google: parseGoogle(env, warn),
+    ...parseHosting(env, warn),
     chat: parseChat(env, warn),
   };
 }
@@ -277,6 +350,11 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     secureCookies: true,
     demoBanner: false,
     google: null,
+    signup: "closed",
+    maxFamilies: null,
+    operator: null,
+    privacyUrl: null,
+    termsUrl: null,
     chat: null,
     ...overrides,
   };

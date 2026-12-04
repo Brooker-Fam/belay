@@ -18,9 +18,30 @@ export interface View {
   waiting?: { requests: number; proposals: number };
   /** `npm run demo`'s server (config's demoBanner): every page says it's a made-up family. */
   demo?: boolean;
+  /** The server operator's privacy policy and terms (BELAY_PRIVACY_URL, BELAY_TERMS_URL), for every page's footer. */
+  legal?: { privacy: string | null; terms: string | null };
   /** The server has an AI Gateway key, so the menu has Chat (web/chat.tsx). */
   chat?: boolean;
 }
+
+/** The footer's links to the operator's privacy policy and terms, when the server has them. */
+export const LegalLinks: FC<{ view: View }> = ({ view }) =>
+  view.legal?.privacy || view.legal?.terms ? (
+    <span class="legal">
+      {view.legal.privacy && (
+        <>
+          {" "}
+          <a href={view.legal.privacy}>Privacy policy</a>
+        </>
+      )}
+      {view.legal.terms && (
+        <>
+          {" "}
+          <a href={view.legal.terms}>Terms</a>
+        </>
+      )}
+    </span>
+  ) : null;
 
 const NAV = [
   ["/", "Phones", null],
@@ -108,6 +129,7 @@ export const Layout: FC<PropsWithChildren<{ view: View; title: string; narrow?: 
       </main>
       <footer>
         Times are in {view.tz} ({offsetLabel(view.now, view.tz)}). Belay keeps this family's data on this server only.
+        <LegalLinks view={view} />
       </footer>
     </body>
   </html>
