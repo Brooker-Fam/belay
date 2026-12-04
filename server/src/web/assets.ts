@@ -7,6 +7,12 @@ const FILES = {
   "app.css": "text/css; charset=utf-8",
   "app.js": "text/javascript; charset=utf-8",
   "icon.svg": "image/svg+xml",
+  // Belay's visual language (tokens, type, motion, components) and its drawings, for any page.
+  "brand.css": "text/css; charset=utf-8",
+  "art.css": "text/css; charset=utf-8",
+  // The page about Belay at / (BELAY_LANDING, web/landing.tsx) and its game.
+  "landing.css": "text/css; charset=utf-8",
+  "landing.js": "text/javascript; charset=utf-8",
 } as const;
 
 /**
@@ -22,7 +28,7 @@ const ROOT_FILES = {
 
 export interface Assets {
   /** URLs with a content hash, so browsers can cache them. */
-  urls: { css: string; js: string; icon: string };
+  urls: { css: string; js: string; icon: string; landing: { brand: string; art: string; css: string; js: string } };
   mount<E extends Env>(app: Hono<E>): void;
 }
 
@@ -38,7 +44,12 @@ export function loadAssets(): Assets {
   const rootFiles = Object.entries(ROOT_FILES).map(([name, type]) => ({ name, type, body: read(name) }));
   const url = (name: string) => `/static/${name}?v=${files.find((f) => f.name === name)?.version ?? "0"}`;
   return {
-    urls: { css: url("app.css"), js: url("app.js"), icon: url("icon.svg") },
+    urls: {
+      css: url("app.css"),
+      js: url("app.js"),
+      icon: url("icon.svg"),
+      landing: { brand: url("brand.css"), art: url("art.css"), css: url("landing.css"), js: url("landing.js") },
+    },
     mount(app) {
       for (const f of files) {
         app.get(`/static/${f.name}`, (c) => {

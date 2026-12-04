@@ -34,6 +34,12 @@ export interface Config {
    */
   demoBanner: boolean;
   /**
+   * A page about Belay at `/` for a visitor without a parent's session cookie (BELAY_LANDING=1,
+   * web/landing.tsx), as belaykids.com shows it. Off by default: a family's own server sends that
+   * visitor on to sign in, as before.
+   */
+  landing: boolean;
+  /**
    * Sign in with Google for parents (auth/google.ts): the family's own OAuth client, a "Web
    * application" in Google Cloud Console (docs/server.md). Null without one: no page shows it.
    */
@@ -196,6 +202,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, warn: (message:
     redirectFrom: parseRedirectFrom(env.BELAY_REDIRECT_FROM, publicUrl),
     secureCookies: publicUrl.startsWith("https:"),
     demoBanner: env.BELAY_DEMO_BANNER === "1",
+    landing: env.BELAY_LANDING === "1",
     google: parseGoogle(env, warn),
   };
 }
@@ -213,6 +220,7 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     redirectFrom: [],
     secureCookies: true,
     demoBanner: false,
+    landing: false,
     google: null,
     ...overrides,
   };

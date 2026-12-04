@@ -9,6 +9,7 @@ import { mcpRoutes } from "./mcp/routes.js";
 import { oauthRoutes } from "./oauth/routes.js";
 import { healthz } from "./ops/health.js";
 import { loadAssets } from "./web/assets.js";
+import { landingRoutes } from "./web/landing.js";
 import { webRoutes } from "./web/routes.js";
 
 export function createApp(deps: Deps): Hono<{ Bindings: Bindings }> {
@@ -30,6 +31,8 @@ export function createApp(deps: Deps): Hono<{ Bindings: Bindings }> {
   app.route("/", mcpRoutes(deps));
   // Phase 12: a caregiver's own pages. Their catch-all answers every /care path, so none reaches a parent page.
   app.route("/care", careRoutes(deps, assets));
+  // BELAY_LANDING: the page about Belay at / for a visitor without a session cookie (web/landing.tsx).
+  if (deps.config.landing) app.route("/", landingRoutes(deps, assets));
   // The parent pages last: their middleware covers every path the routes above don't answer.
   app.route("/", webRoutes(deps, assets));
 
