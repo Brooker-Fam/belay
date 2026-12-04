@@ -14,8 +14,8 @@ export interface View {
   tz: string;
   now: number;
   path: string;
-  /** `chat`: the chat page's own script (web/chat.tsx), on that page alone. `brand`: brand.css, under app.css. */
-  assets: { css: string; js: string; icon: string; brand: string; chat?: string };
+  /** `chat`: the chat page's own script (web/chat.tsx), on that page alone. `brand` and `art`: brand.css and art.css, under app.css. */
+  assets: { css: string; js: string; icon: string; brand: string; art: string; chat?: string };
   /** What waits for a parent, for the menu: the kid's requests and AI apps' proposals. */
   waiting?: { requests: number; proposals: number };
   /** `npm run demo`'s server (config's demoBanner): every page says it's a made-up family. */
@@ -160,6 +160,7 @@ export const Layout: FC<PropsWithChildren<{ view: View; title: string; narrow?: 
       <link rel="manifest" href="/manifest.webmanifest" />
       <link rel="icon" href={view.assets.icon} type="image/svg+xml" />
       <link rel="stylesheet" href={view.assets.brand} />
+      <link rel="stylesheet" href={view.assets.art} />
       <link rel="stylesheet" href={view.assets.css} />
       <script src={view.assets.js} defer></script>
       {script && <script src={script} defer></script>}

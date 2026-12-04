@@ -1,14 +1,16 @@
 /**
  * The Phones page's Getting started card (family/start.ts): the steps of setting Belay up, as a
- * list with each step's state in words (the ring or tick beside it only decorates them), a few
- * plain words on why it matters while it isn't done, and a link to where it's done; then the
- * optional parts, "When you're ready", with their pages and the guide's sections. And, in
- * Settings, bringing it back once a parent hid it. Hono's JSX escapes every name in it.
+ * list with each step's state in words (the hold beside it, coloured in once it's done, a route up
+ * the card, only decorates them), a few plain words on why it matters while it isn't done, and a
+ * link to where it's done; then the optional parts, "When you're ready", with their pages and the
+ * guide's sections. And, in Settings, bringing it back once a parent hid it. Hono's JSX escapes
+ * every name in it.
  */
 import type { Child, FC, PropsWithChildren } from "hono/jsx";
 import type { GettingStarted, StartPhone, StartStep, StepState } from "../../family/start.js";
 import { AI_SCOPES, type AiScope } from "../../settings.js";
 import { formatDuration } from "../../time.js";
+import { Hold, type HoldShape } from "../art/holds.js";
 import { Csrf, PostButton, type View } from "../ui.js";
 import { DOCS } from "./add.js";
 
@@ -44,9 +46,31 @@ function progress({ done, of }: GettingStarted["essential"]): string {
 /** A category's name in a sentence: "device status". */
 const category = (key: AiScope): string => (AI_SCOPES[key].split(":")[0] ?? key).toLowerCase();
 
+/** Each step's hold: one route's, in its colour, each a shape and a turn of its own, as a setter bolts them on. */
+const HOLDS: Record<StartStep["id"], { shape: HoldShape; turn: number }> = {
+  phone: { shape: "jug", turn: -8 },
+  rules: { shape: "pocket", turn: 12 },
+  look: { shape: "sloper", turn: -6 },
+  notifications: { shape: "pinch", turn: 64 },
+  ai_reads: { shape: "jug", turn: 10 },
+  claude: { shape: "pocket", turn: -14 },
+  backups: { shape: "sloper", turn: 8 },
+};
+
 /** One step: its title, its state in words, what Belay sees now, why it matters until it's done, and where it's done. */
-const Step: FC<PropsWithChildren<{ title: string; state: StepState; optional?: boolean; why: Child; links: Child }>> = ({ title, state, optional, why, links, children }) => (
+const Step: FC<PropsWithChildren<{ id: StartStep["id"]; title: string; state: StepState; optional?: boolean; why: Child; links: Child }>> = ({
+  id,
+  title,
+  state,
+  optional,
+  why,
+  links,
+  children,
+}) => (
   <li class={`step ${state}`}>
+    <svg class="bl-art step-hold" viewBox="-18 -18 36 36" width="28" height="28" aria-hidden="true" focusable="false">
+      <Hold x={0} y={0} shape={HOLDS[id].shape} tape="teal" turn={HOLDS[id].turn} />
+    </svg>
     <p class="step-title">
       <strong>{title}</strong>
       <span class="sr-only">: </span> <span class={`chip state ${state}`}>{STATE_WORDS[state]}</span>
@@ -80,6 +104,7 @@ const StepItem: FC<{ view: View; step: StartStep }> = ({ view, step }) => {
     case "phone":
       return (
         <Step
+          id="phone"
           title="Add the kid's phone"
           state={step.state}
           why={
@@ -109,6 +134,7 @@ const StepItem: FC<{ view: View; step: StartStep }> = ({ view, step }) => {
     case "rules":
       return (
         <Step
+          id="rules"
           title="The phone applies its first rules"
           state={step.state}
           why="The phone enforces its rules by itself, offline too. Turning protection on, in one step, makes new apps wait for you, filters the web and locks the settings that would undo Belay."
@@ -132,6 +158,7 @@ const StepItem: FC<{ view: View; step: StartStep }> = ({ view, step }) => {
     case "look":
       return (
         <Step
+          id="look"
           title="Look over the phone's rules and its stage"
           state={step.state}
           why="Belay's defaults are a starting point: screen time, schedules and stages are off until you set them, and each piece can loosen as your kid shows they can handle more."
@@ -153,6 +180,7 @@ const StepItem: FC<{ view: View; step: StartStep }> = ({ view, step }) => {
     case "notifications":
       return (
         <Step
+          id="notifications"
           title="Turn on notifications"
           state={step.state}
           why="So you hear at once when your kid asks for an app or needs help, an AI app proposes a change, or anyone signs in to Belay. Each parent turns them on in their own browsers; on an iPhone, add Belay to the Home Screen first."
@@ -165,6 +193,7 @@ const StepItem: FC<{ view: View; step: StartStep }> = ({ view, step }) => {
       const on = step.on.length ? `AI apps may read: ${list(step.on.map(category))}.` : "AI apps may read none of the categories.";
       return (
         <Step
+          id="ai_reads"
           title="Decide what AI apps may read"
           state={step.state}
           optional
@@ -184,6 +213,7 @@ const StepItem: FC<{ view: View; step: StartStep }> = ({ view, step }) => {
     case "claude":
       return (
         <Step
+          id="claude"
           title="Connect Claude"
           state={step.state}
           optional
@@ -201,6 +231,7 @@ const StepItem: FC<{ view: View; step: StartStep }> = ({ view, step }) => {
     case "backups":
       return (
         <Step
+          id="backups"
           title="Backups with a passphrase"
           state={step.state}
           why="Belay backs itself up every day. Encrypted, a copy is safe to keep off the server, on a USB stick or in a cloud drive: without the passphrase, nobody can read it. It's set where the server runs, not on this page."

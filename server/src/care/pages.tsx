@@ -39,6 +39,7 @@ export const CareLayout: FC<PropsWithChildren<{ view: CareView; title: string }>
       <link rel="manifest" href="/care.webmanifest" />
       <link rel="icon" href={view.assets.icon} type="image/svg+xml" />
       <link rel="stylesheet" href={view.assets.brand} />
+      <link rel="stylesheet" href={view.assets.art} />
       <link rel="stylesheet" href={view.assets.css} />
       <script src={view.assets.js} defer></script>
     </head>

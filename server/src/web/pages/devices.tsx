@@ -9,6 +9,8 @@ import { type DeviceView, patchAgeDays } from "../../family/devices.js";
 import { type AskAgain, type Decision, LIMITS, type Rules } from "../../family/policy.js";
 import type { AppRequestView as RequestView } from "../../family/requests.js";
 import { formatAgo, formatDate, formatDuration } from "../../time.js";
+import { Hold } from "../art/holds.js";
+import { Icon, type IconName } from "../icons.js";
 import { Csrf, Layout, Notice, OnThisPage, PermissionChips, PostButton, Problems, StatusBadge, Time, type View } from "../ui.js";
 import {
   HardeningCard,
@@ -206,9 +208,99 @@ const Facts: FC<{ device: DeviceView; view: View }> = ({ device, view }) => {
   );
 };
 
+/** "Sam's phone", "Sam's phone and Robin's phone", "a, b and c". */
+const andList = (items: string[]): string => (items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")} and ${items.at(-1) ?? ""}`);
+
 /**
- * The Phones page: help no parent has seen first, then the phones, then Getting started while this
- * parent has it (web/pages/start.tsx: for a new family, all there is), then the server's health.
+ * What needs a parent, before the phones: the kid's requests and AI apps' proposals (the counts
+ * the menu's badges show), and apps to review on each phone. Each row is a link to where it's
+ * done; with nothing waiting, there's no list.
+ */
+const WaitingForYou: FC<{ view: View; devices: DeviceSummary[] }> = ({ view, devices }) => {
+  const rows: { href: string; icon: IconName; what: string; from: string }[] = [];
+  const requests = view.waiting?.requests ?? 0;
+  const proposals = view.waiting?.proposals ?? 0;
+  if (requests > 0) {
+    const phones = devices.filter((d) => d.requests > 0).map((d) => d.device.name);
+    rows.push({ href: "/requests", icon: "inbox", what: requests === 1 ? "1 request" : `${requests} requests`, from: phones.length ? `from ${andList(phones)}` : "from the kid" });
+  }
+  if (proposals > 0) {
+    rows.push({ href: "/proposals", icon: "proposal", what: proposals === 1 ? "1 proposal" : `${proposals} proposals`, from: proposals === 1 ? "from an AI app" : "from AI apps" });
+  }
+  for (const { device, unreviewed } of devices) {
+    if (unreviewed > 0) rows.push({ href: `/devices/${device.id}#apps`, icon: "phone", what: `${unreviewed} ${unreviewed === 1 ? "app" : "apps"} to review`, from: `on ${device.name}` });
+  }
+  if (rows.length === 0) return null;
+  return (
+    <section class="waiting">
+      <h2 class="bl-eyebrow">Waiting for you</h2>
+      <ul class="list-card" role="list">
+        {rows.map((r) => (
+          <li>
+            <a href={r.href}>
+              <span class="list-icon">
+                <Icon name={r.icon} />
+              </span>
+              <span class="list-words">
+                <strong>{r.what}</strong> <span class="small muted">{r.from}</span>
+              </span>
+              <Icon name="chevron" class="list-go" />
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+};
+
+/** A phone's card: its name (the link to its page, though the whole card can be tapped), its state, and anything wrong. */
+const PhoneCard: FC<{ view: View; phone: DeviceSummary }> = ({ view, phone: { device, userApps, protectedOn } }) => (
+  <div class="card phone-card">
+    <div class="phone-head">
+      <span class="list-icon">
+        <Icon name="phone" />
+      </span>
+      <div>
+        <h2>
+          <a href={`/devices/${device.id}`}>{device.name}</a>
+        </h2>
+        {device.facts && (
+          <p class="muted small">
+            {device.facts.model}, Android {device.facts.android_release}
+          </p>
+        )}
+      </div>
+    </div>
+    <p class="phone-state">
+      <StatusBadge status={device.status} /> <span class="small muted">Last heard from {device.lastSeenAt ? formatAgo(device.lastSeenAt, view.now) : "never"}</span>
+    </p>
+    <p class="small">
+      {userApps} apps <span class={protectedOn ? "chip protected" : "chip"}>{protectedOn ? "Protected" : "Monitoring only"}</span>
+    </p>
+    <Problems problems={device.problems.filter((p) => p.code !== "disconnected")} />
+  </div>
+);
+
+/** No phone, no code waiting, and Getting started hidden: a bare wall, and the way to the first phone. */
+const NoPhones: FC = () => (
+  <div class="card empty">
+    <svg class="bl-art empty-art" viewBox="0 0 176 80" width="176" height="80" aria-hidden="true" focusable="false">
+      <Hold x={30} y={50} shape="jug" tape="teal" turn={-8} scale={1.3} />
+      <Hold x={88} y={24} shape="crimp" tape="yellow" turn={10} scale={1.3} />
+      <Hold x={146} y={48} shape="pinch" tape="pink" turn={24} scale={1.3} />
+    </svg>
+    <p class="empty-title">No phones yet.</p>
+    <p>Add the kid's phone to start. Setting it up takes a computer, a USB cable and a freshly reset phone, once.</p>
+    <a class="button" href="/add">
+      Add a phone
+    </a>
+  </div>
+);
+
+/**
+ * The Phones page: help no parent has seen first, then what's waiting for a parent, then the
+ * phones, then Getting started while this parent has it (web/pages/start.tsx: for a new family,
+ * all there is), then the server's health.
  */
 export const DevicesPage: FC<{ view: View; devices: DeviceSummary[]; pending: PendingCode[]; server?: Child; help?: Child; start?: Child }> = ({
   view,
@@ -221,42 +313,35 @@ export const DevicesPage: FC<{ view: View; devices: DeviceSummary[]; pending: Pe
   <Layout view={view} title="Phones">
     <h1>Phones</h1>
     {help}
-    {devices.length === 0 && pending.length === 0 && !start && (
-      <Notice>
-        No phones yet. <a href="/add">Add a phone</a> to start.
-      </Notice>
-    )}
-    <div class="cards">
-      {devices.map(({ device, userApps, unreviewed, requests, protectedOn }) => (
-        <a class="card" href={`/devices/${device.id}`}>
-          <div class="row spread">
-            <strong>{device.name}</strong>
-            <StatusBadge status={device.status} />
-          </div>
-          {device.facts && (
-            <p class="muted small">
-              {device.facts.model}, Android {device.facts.android_release}
+    <WaitingForYou view={view} devices={devices} />
+    {devices.length === 0 && pending.length === 0 && !start && <NoPhones />}
+    {(devices.length > 0 || pending.length > 0) && (
+      <div class="cards phones">
+        {devices.map((phone) => (
+          <PhoneCard view={view} phone={phone} />
+        ))}
+        {pending.map((code) => (
+          <div class="card phone-card">
+            <div class="phone-head">
+              <span class="list-icon">
+                <Icon name="phone" />
+              </span>
+              <h2>{code.deviceName}</h2>
+            </div>
+            <p class="phone-state">
+              <StatusBadge status="waiting" />
             </p>
-          )}
-          <p class="small">
-            {userApps} apps {unreviewed > 0 && <span class="chip new">{unreviewed} to review</span>}
-            {requests > 0 && <span class="chip waiting">{requests === 1 ? "1 request" : `${requests} requests`} waiting</span>}
-            <span class="chip">{protectedOn ? "Protected" : "Monitoring only"}</span>
-          </p>
-          <p class="small muted">Last heard from {device.lastSeenAt ? formatAgo(device.lastSeenAt, view.now) : "never"}</p>
-          <Problems problems={device.problems.filter((p) => p.code !== "disconnected")} />
-        </a>
-      ))}
-      {pending.map((code) => (
-        <div class="card">
-          <div class="row spread">
-            <strong>{code.deviceName}</strong>
-            <StatusBadge status="waiting" />
+            <p class="small muted">The enrollment code expires in {formatDuration(code.expiresAt - view.now)}.</p>
           </div>
-          <p class="small muted">The enrollment code expires in {formatDuration(code.expiresAt - view.now)}.</p>
-        </div>
-      ))}
-    </div>
+        ))}
+        {devices.length > 0 && (
+          <a class="card add-tile" href="/add">
+            <Icon name="add" />
+            Add a phone
+          </a>
+        )}
+      </div>
+    )}
     {start}
     {server}
   </Layout>

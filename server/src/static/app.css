@@ -1,6 +1,6 @@
-/* Belay parent pages, on brand.css's tokens (loaded first): its warm chalk and teal, light and dark.
-   No web fonts, no CDNs: system fonts and these files. Each name here is a brand token, so the
-   pages keep one set of colours with the page about Belay. */
+/* Belay parent pages, on brand.css's tokens (loaded first, then art.css for the drawings): its warm
+   chalk and teal, light and dark. No web fonts, no CDNs: system fonts and these files. Each name
+   here is a brand token, so the pages keep one set of colours with the page about Belay. */
 :root {
   color-scheme: light dark;
   --bg: var(--bl-bg);
@@ -52,10 +52,8 @@ a:hover { text-decoration-thickness: 2px; }
 /* The menu's icons (web/icons.tsx): lines in the words' colour. */
 svg.icon { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 svg.icon .icon-fill { fill: currentColor; stroke: none; }
-/* Belay's mark (web/art/phone.tsx), as on the page about Belay. */
+/* Belay's mark (web/art/phone.tsx, coloured by art.css), as on the page about Belay. */
 .bl-mark { display: block; flex: none; }
-.bl-mark-tile { fill: var(--accent); }
-.bl-mark-b { fill: none; stroke: var(--accent-text); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
 /* The top of a page: Belay's name, and on a caregiver's page their Sign out. */
 header.top { background: var(--bg); }
 header.top .bar { max-width: 52rem; margin: 0 auto; padding: 8px 16px 0; display: flex; align-items: center; justify-content: space-between; gap: 0 18px; }
@@ -401,21 +399,75 @@ a.button.call { background: var(--bad-fill); border-color: var(--bad-fill); colo
 .numbers .row input[type=text] { min-width: 0; flex: 1 1 10rem; }
 /* npm run demo (docs/demo.md): on every page, so a screenshot can't pass for a real family's. The same colors in the dark. */
 .demo-banner { background: #ffe08a; color: #1d2521; border-bottom: 2px solid #a35d00; padding: 8px 16px; text-align: center; font-weight: 700; }
-/* The Phones page's Getting started card. Each step's state is in words, in a chip; the ring beside
-   it, with a tick once it's done, only decorates them, drawn with borders so nothing reads it out.
-   role="list" keeps the list a list for VoiceOver, which drops it without list-style. */
+/* A section's label over what it names, as a heading: brand.css's eyebrow (small capitals). */
+h2.bl-eyebrow { margin: 4px 4px 8px; font-family: var(--bl-font); }
+/* A card of rows, each a link to where something's done: an icon in a soft tile, the words, a
+   chevron, and hairlines between. Each row is 64px tall, all of it the target. */
+.list-card { list-style: none; margin: 0 0 24px; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--shadow); overflow: hidden; }
+.list-card > li + li { border-top: 1px solid var(--line); }
+.list-card a { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 10px 14px 10px 12px; color: var(--text); text-decoration: none; transition: background-color 0.15s ease; }
+.list-card a:hover { background: var(--chip); }
+.list-card a:focus-visible { outline-offset: -3px; }
+.list-words { flex: 1; min-width: 0; }
+.list-words > * { display: block; }
+.list-words strong { font-weight: 650; }
+.list-go { width: 20px; height: 20px; color: var(--muted); }
+/* An icon in a soft tile, beside a row's words or a card's name. */
+.list-icon { flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--accent-soft); color: var(--link); }
+.list-icon .icon { width: 22px; height: 22px; }
+/* The Phones page: a card for each phone, its name the link (the whole card can be tapped, and
+   shows the focus); then a dashed space to add another. */
+.cards.phones { margin-bottom: 8px; }
+.phone-card { position: relative; display: flex; flex-direction: column; gap: 10px; transition: transform 0.45s var(--bl-spring-pop), border-color 0.2s ease; }
+.phone-card p, .phone-card ul.problems { margin: 0; }
+.phone-head { display: flex; align-items: center; gap: 12px; }
+.phone-head > div { min-width: 0; }
+.phone-card h2 { font-size: 1.1875rem; margin: 0; }
+.phone-card h2 a { color: var(--text); text-decoration: none; }
+.phone-card h2 a::after { content: ""; position: absolute; inset: 0; border-radius: 20px; }
+.phone-card h2 a:focus-visible { outline: none; }
+.phone-card h2 a:focus-visible::after { outline: 3px solid var(--focus); outline-offset: 2px; }
+.phone-card:has(h2 a):hover { border-color: var(--accent); transform: translateY(-2px); }
+.phone-card:has(h2 a):active { transform: scale(0.99); transition-duration: 0.1s; }
+.phone-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.chip.protected { background: var(--tint-ok); }
+a.card.add-tile { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 64px; border: 2px dashed var(--line-strong); background: transparent; box-shadow: none; color: var(--link); font-weight: 650; }
+a.card.add-tile:hover { border-color: var(--accent); background: var(--accent-soft); }
+/* Nothing here yet: a bare wall's holds (art.css), a line, and the way on. */
+.empty { text-align: center; padding: 24px 20px; }
+.empty-art { display: block; width: 176px; height: auto; margin: 0 auto 10px; }
+.empty-title { font-family: var(--bl-font-display); font-size: 1.25rem; font-weight: 750; margin: 0 0 4px; }
+.empty p { max-width: 28rem; margin-inline: auto; }
+@media (prefers-reduced-motion: reduce) {
+  .phone-card, .list-card a { transition: none; }
+  .phone-card:has(h2 a):hover, .phone-card:has(h2 a):active { transform: none; }
+}
+/* The Phones page's Getting started card. Each step's state is in words, in a chip; the hold
+   beside it (art.css's, hidden from screen readers) only decorates them: in the route's colour with
+   a tick once the step's done, bare while it isn't, amber while it waits for the phone, a dotted
+   edge while it's up to you; a rope runs from the first hold to the last. role="list" keeps the
+   list a list for VoiceOver, which drops it without list-style. */
 .card.start { margin-top: 12px; }
 .start h2.in-card + p { margin-top: 6px; }
-.start-steps { list-style: none; margin: 12px 0 0; padding: 0; }
-.start-steps > li.step { position: relative; padding: 0 0 10px 2.1rem; margin: 0 0 10px; border-bottom: 1px solid var(--line); }
-.start-steps > li.step:last-child { border-bottom: none; margin-bottom: 0; }
+.start-steps { list-style: none; margin: 18px 0 0; padding: 0; }
+/* The rope, twisted: two of its colours in short slants, a strip down each step from hold to hold. */
+.start-steps > li.step {
+  --rope-twist: repeating-linear-gradient(-55deg, var(--bl-rope) 0 3px, color-mix(in srgb, var(--bl-rope) 55%, var(--card)) 3px 5.5px);
+  position: relative; padding: 0 0 22px 50px; margin: 0;
+  background: var(--rope-twist) 15px 0 / 4px 100% no-repeat;
+}
+.start-steps > li.step:first-child { background-position: 15px 16px; }
+.start-steps > li.step:last-child { padding-bottom: 0; background-size: 4px 16px; }
 .start-steps li p { margin: 0 0 4px; }
 .start-steps ul { margin: 2px 0 4px; padding-left: 18px; }
-.step::before { content: ""; position: absolute; left: 0; top: 0.1rem; width: 1.35rem; height: 1.35rem; border: 2px solid var(--field); border-radius: 50%; }
-.step.done::before { background: var(--ok); border-color: var(--ok); }
-.step.done::after { content: ""; position: absolute; left: 0.5rem; top: 0.33rem; width: 0.36rem; height: 0.7rem; border: solid var(--card); border-width: 0 0.16rem 0.16rem 0; transform: rotate(45deg); }
-.step.waiting::before { border-color: var(--warn); border-style: dashed; }
-.step.open::before { border-style: dotted; }
+.step-hold { position: absolute; left: 0; top: -1px; width: 34px; height: 34px; overflow: visible; }
+.step:not(.done) .hold-shape { fill: var(--chip); stroke: var(--field); stroke-width: 2; }
+.step:not(.done) :is(.hold-lip, .hold-shine, .hold-hole) { display: none; }
+.step:not(.done) .hold-bolt { fill: var(--field); }
+.step.waiting .hold-shape { fill: var(--tint-warn); stroke: var(--warn); }
+.step.open .hold-shape { fill: var(--card); stroke-dasharray: 0.1 4.2; stroke-linecap: round; stroke-width: 2.8; }
+.step.done::after { content: ""; position: absolute; z-index: 1; left: 22px; top: 16px; width: 17px; height: 17px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px var(--card); }
+.step.done::before { content: ""; position: absolute; z-index: 2; left: 28px; top: 18.5px; width: 5px; height: 9px; border: solid var(--card); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .chip.state.done { background: var(--tint-ok); }
 .chip.state.waiting { background: var(--tint-warn); }
 /* A step's links, each 44px tall, in a row that wraps on a phone. */

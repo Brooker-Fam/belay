@@ -345,13 +345,15 @@ describe("every parent page's structure", () => {
     expect(all.indexOf(skip ?? all[0]!)).toBeLessThan(all.findIndex((e) => e.tag === "header"));
   });
 
-  it("loads brand.css's tokens before app.css, which is built on them, signed in or not, and on a caregiver's page", async () => {
+  it("loads brand.css's tokens and art.css's drawings before app.css, which is built on them, signed in or not, and on a caregiver's page", async () => {
     for (const html of [await page("/requests"), await page("/login", false), await (await get(t, "/care", careCookie)).text()]) {
       const sheets = elements(parseHtml(html))
         .filter((e) => e.tag === "link" && e.attrs.get("rel") === "stylesheet")
         .map((e) => (e.attrs.get("href") ?? "").replace(/\?.*$/, ""));
-      expect(sheets).toEqual(["/static/brand.css", "/static/app.css"]);
+      expect(sheets).toEqual(["/static/brand.css", "/static/art.css", "/static/app.css"]);
     }
+    // The page about Belay's own stylesheet stays its own.
+    expect(await page("/")).not.toContain("/static/landing.css");
   });
 
   it("has one menu, with every page in it once, and More that works without app.js", async () => {
@@ -375,6 +377,32 @@ describe("every parent page's structure", () => {
     const signOut = elements(sheet!).find((e) => e.tag === "form" && e.attrs.get("action") === "/logout");
     expect(signOut?.attrs.get("method")).toBe("post");
     expect(elements(signOut!).some((e) => e.attrs.get("name") === "_csrf")).toBe(true);
+  });
+
+  it("the Phones page starts with what waits for a parent, each a link to where it's done, then a card for each phone, its name the link", async () => {
+    const all = elements(parseHtml(await page("/")));
+    const words = (e: (typeof all)[number]) => textOf(e).replace(/\s+/g, " ").trim();
+    const waiting = all.find((e) => e.tag === "ul" && e.attrs.get("class") === "list-card");
+    expect(words(all.find((e) => e.tag === "h2" && e.attrs.get("class") === "bl-eyebrow")!)).toBe("Waiting for you");
+    expect(elements(waiting!).filter((e) => e.tag === "a").map((a) => [a.attrs.get("href"), words(a)])).toEqual([
+      ["/requests", "6 requests from Alex's phone"],
+      ["/proposals", "1 proposal from an AI app"],
+      [`${base}#apps`, "4 apps to review on Alex's phone"],
+    ]);
+    const card = all.find((e) => e.attrs.get("class") === "card phone-card");
+    const links = elements(card!).filter((e) => e.tag === "a");
+    expect(links.map((a) => [a.attrs.get("href"), words(a)])).toEqual([[base, "Alex's phone"]]);
+    expect(elements(card!).find((e) => e.tag === "h2")?.children).toContain(links[0]);
+    expect(all.indexOf(waiting!)).toBeLessThan(all.indexOf(card!));
+    // The icons and the drawings only decorate the words: a screen reader skips them.
+    for (const svg of all.filter((e) => e.tag === "svg")) expect(svg.attrs.get("aria-hidden"), words(svg)).toBe("true");
+
+    // A family with nothing waiting has no list.
+    const fresh = testServer();
+    const parent = await signIn(fresh);
+    const empty = await (await get(fresh, "/", parent.cookie)).text();
+    expect(structureProblems(empty)).toEqual([]);
+    expect(empty).not.toContain("Waiting for you");
   });
 
   it("typing the phone's name to confirm gets no capitals or corrections from a phone's keyboard", async () => {
