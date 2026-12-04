@@ -660,6 +660,9 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     const pending = pendingCodes(db, now).filter((p) => !p.deviceId);
     // A new family's first page: Getting started, its first step adding the phone.
     const start = gettingStarted(deps, db, me(c).parent.id);
+    // The server's backups and health are its operator's, shown to their own family only (tenancy.ts),
+    // as their notices and the ops pages are: another family's can't act on them.
+    const operator = getFamily(deps.server, db.familyId)?.operator === true;
     return render(
       c,
       <DevicesPage
@@ -668,7 +671,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
         pending={pending}
         help={<HelpBanner requests={unseenHelp(db)} showDevice={true} />}
         start={start.shown ? <GettingStartedCard view={view(c)} start={start} /> : undefined}
-        server={<ServerCard view={view(c)} health={serverHealth(deps)} />}
+        server={operator ? <ServerCard view={view(c)} health={serverHealth(deps)} /> : undefined}
       />,
     );
   });

@@ -225,6 +225,9 @@ describe("open sign-up", () => {
     expect(phones).toContain("Getting started");
     expect(phones).toContain("Sign out Robin");
     expect(phones).not.toContain("Wren");
+    // The server's backups and health are the operator's: on their family's Phones page only.
+    expect(phones).not.toContain("This server");
+    expect(await words(await get(t, "/", wren?.cookie))).toContain("<h2>This server</h2>");
     expect(listAudit(db, { limit: 5, includeReads: false })).toMatchObject([{ action: "parent.setup", detail: { browser: "Chrome on Linux" } }]);
     expect(t.logs).toContain("A family signed up: 2 families now.");
     // Robin's password signs in, into Robin's family only.
