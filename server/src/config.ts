@@ -54,6 +54,12 @@ export interface Config {
   signup: Signup;
   /** BELAY_MAX_FAMILIES: sign-up stops at this many families, the operator's own counted. Null: no cap. */
   maxFamilies: number | null;
+  /**
+   * BELAY_FAMILY_VERSIONS_MB, in bytes: the most each family's versions of Belay take on the
+   * server's disk together (family/agent.ts). Adding one removes the oldest to make room, never
+   * one offered to a phone that hasn't installed it yet.
+   */
+  familyVersionsBytes: number;
   /** BELAY_OPERATOR: who runs the server, in the words families see at sign-up, like "the Brooker family". */
   operator: string | null;
   /** BELAY_PRIVACY_URL: the operator's privacy policy, at sign-up and in every page's footer. */
@@ -273,6 +279,20 @@ export function parseChat(env: NodeJS.ProcessEnv, warn: (message: string) => voi
 /** A name on one line, as families see it: no control characters. */
 const OPERATOR_NAME = /^\P{Cc}{1,80}$/u;
 
+/** How much each family's versions of Belay may take on the disk, in MB, unless BELAY_FAMILY_VERSIONS_MB says. */
+export const FAMILY_VERSIONS_MB = 300;
+
+/**
+ * BELAY_FAMILY_VERSIONS_MB: a whole number of MB, 10 or more. Anything else keeps the default,
+ * and the log says why: a quota is never off by mistake.
+ */
+function parseFamilyVersions(env: NodeJS.ProcessEnv, warn: (message: string) => void): number {
+  const asked = env.BELAY_FAMILY_VERSIONS_MB?.trim() ?? "";
+  if (/^[0-9]{1,7}$/.test(asked) && Number(asked) >= 10) return Number(asked) * 1024 * 1024;
+  if (asked) warn(`BELAY_FAMILY_VERSIONS_MB must be a whole number of MB, 10 or more, like 150, not: ${asked}. Each family keeps up to ${FAMILY_VERSIONS_MB} MB.`);
+  return FAMILY_VERSIONS_MB * 1024 * 1024;
+}
+
 type Hosting = Pick<Config, "signup" | "maxFamilies" | "operator" | "privacyUrl" | "termsUrl">;
 
 /**
@@ -349,6 +369,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, warn: (message:
     landing: env.BELAY_LANDING === "1",
     google: parseGoogle(env, warn),
     ...parseHosting(env, warn),
+    familyVersionsBytes: parseFamilyVersions(env, warn),
     chat: parseChat(env, warn),
   };
 }
@@ -370,6 +391,7 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     google: null,
     signup: "closed",
     maxFamilies: null,
+    familyVersionsBytes: FAMILY_VERSIONS_MB * 1024 * 1024,
     operator: null,
     privacyUrl: null,
     termsUrl: null,

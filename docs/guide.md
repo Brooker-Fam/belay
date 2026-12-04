@@ -483,8 +483,8 @@ with their own account, and the activity log shows whose connection did what. Cl
 other MCP apps connect too ([mcp.md](mcp.md#connect-claude-code)). **Settings → AI access**
 lists every connection, and **Disconnect** ends one at once.
 
-**What Claude may read** is up to you, in **Settings → What AI apps may read**. Whatever Belay
-gives Claude goes to its provider, Anthropic, under its terms
+**What Claude may read** is up to you, in **Settings → Family → What AI apps may read**. Whatever
+Belay gives Claude goes to its provider, Anthropic, under its terms
 ([mcp.md](mcp.md#what-reaches-the-ai-provider)).
 
 | Category | Starts | What it is |
@@ -708,9 +708,9 @@ used. Measuring is off until a parent turns it on; without it the phone still ke
 and sends no minutes. The **Screen time** tab shows the days hour by hour, **Lock now**, and the
 kid's requests for more time: 15, 30 or 60 minutes, **Let's talk** or **No**.
 
-**Stages** (in the menu) bundle rules into steps the kid works toward. The phone shows the
-kid's stage, what the next one changes and how to get there, in your words. You move a phone on
-its Screen-time rules tab; Claude can only propose a move.
+**Stages** (in the menu, under More on a phone) bundle rules into steps the kid works toward. The
+phone shows the kid's stage, what the next one changes and how to get there, in your words. You
+move a phone on its Screen-time rules tab; Claude can only propose a move.
 
 **Not yet checked on a Pixel:** counting against a stopwatch, a night in Doze, the battery, and
 the one restart Lock now needs after an update ([phase3-checklist.md](phase3-checklist.md)).
@@ -844,13 +844,13 @@ largest font ([phase7-checklist.md](phase7-checklist.md)).
 
 ### Someone else looking after the kid
 
-When a grandparent, a babysitter, a coach on a trip or the kid's other household looks after
-your kid for a while, give them their own sign-in on **Caregivers** (in the menu), never your
-password ([server.md](server.md#caregivers-phase-12)). Choose their name (your kid sees it), the
-phones, what they may do, and when their access ends: at most 30 days ahead (the form suggests
-three days), and you can renew it. Belay shows a link to send them, once: with it they choose a
-username and a password, and afterwards they sign in at your server's `/care`. What they may do,
-each your choice (the recommended ones are ticked):
+When a grandparent, a babysitter, a coach on a trip or the kid's other household looks after your
+kid for a while, give them their own sign-in on **Caregivers** (in the menu, under More on a
+phone), never your password ([server.md](server.md#caregivers-phase-12)). Choose their name (your
+kid sees it), the phones, what they may do, and when their access ends: at most 30 days ahead (the
+form suggests three days), and you can renew it. Belay shows a link to send them, once: with it
+they choose a username and a password, and afterwards they sign in at your server's `/care`. What
+they may do, each your choice (the recommended ones are ticked):
 
 - **See whether the phone is on** (ticked): online or when it was last heard from, its battery,
   whether it's paused, and the schedule on now.

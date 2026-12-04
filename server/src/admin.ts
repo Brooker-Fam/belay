@@ -871,7 +871,7 @@ async function run(argv: string[], io: CliIO): Promise<void> {
       if (!source) throw new CliError("There's no stdin to read the APK from here. Give the file's path instead.");
       let added: Awaited<ReturnType<typeof addAgentFile>>;
       try {
-        added = await addAgentFile(db, config.agentsDir, now, source, { code, name: name ?? null }, { parentId: null });
+        added = await addAgentFile(db, config.agentsDir, now, source, { code, name: name ?? null }, { parentId: null }, undefined, config.familyVersionsBytes);
       } catch (error) {
         if (error instanceof AgentFileError) throw new CliError(error.message);
         throw error;

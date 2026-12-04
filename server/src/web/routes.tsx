@@ -43,7 +43,7 @@ import type { Deps } from "../deps.js";
 import { cancelCode, createEnrollmentCode, pendingCodes } from "../device/enroll.js";
 import { LIMITS as DEVICE_LIMITS, packageName } from "../device/schemas.js";
 import { type App, getApp, listApps, listChanges, markReviewed, reviewHistory, appCounts } from "../family/apps.js";
-import { AgentFileError, addAgentFile, getAgentFile, listAgentFiles, offerAgent, removeFamilyAgentFiles, withdrawOffer } from "../family/agent.js";
+import { AgentFileError, AgentQuotaError, addAgentFile, getAgentFile, listAgentFiles, offerAgent, removeFamilyAgentFiles, withdrawOffer } from "../family/agent.js";
 import { handoverOf } from "../family/offbelay/store.js";
 import { makePhoneRecoveryKey, recoveryState, usableKey } from "../family/recovery.js";
 import { issueCommand, listCommands } from "../family/commands.js";
@@ -741,6 +741,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
       beforeInstall: preDecisions(db, deviceId),
       askAgain: askAgainSummary(db, deviceId),
       agentFiles: listAgentFiles(db),
+      versionsRoom: config.familyVersionsBytes,
       recovery: recoveryState(db, deviceId),
       commands: listCommands(db, deviceId, deps.now(), { kind: "remove_other_users" }),
     };
@@ -885,7 +886,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
       if (part?.name !== "apk" || part.filename === "") return await refuse("Choose Belay's APK file, then add it.", 400);
       const now = deps.now();
       const version = { code: Number(code), name: fields.get("version_name") || null };
-      const { file, existed } = await addAgentFile(db, config.agentsDir, now, form.file(), version, { parentId: session.parent.id });
+      const { file, existed } = await addAgentFile(db, config.agentsDir, now, form.file(), version, { parentId: session.parent.id }, DEVICE_LIMITS.maxAgentBytes, config.familyVersionsBytes);
       if (!existed) {
         audit(db, now, asParent(c), "agent.added", { detail: { version_code: file.versionCode, version_name: file.versionName ?? undefined, sha256: file.sha256, size: file.size } });
       }
@@ -893,6 +894,9 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
       return c.redirect(`/devices/${device.id}/versions/${file.sha256}?saved=${existed ? "already" : "added"}`);
     } catch (error) {
       if (error instanceof UploadError) return refuse(ADD_VERSION_WORDS[error.problem], error.problem === "too_large" ? 413 : 400);
+      // No room beside the versions offered to phones (507), or a file larger than the family's
+      // whole room (413): BELAY_FAMILY_VERSIONS_MB.
+      if (error instanceof AgentQuotaError) return refuse(error.message, form.partBytes > config.familyVersionsBytes ? 413 : 507);
       // Not a version name, not an APK, larger than the most the server keeps (the file alone),
       // or a file added before with another version code.
       if (error instanceof AgentFileError) return refuse(error.message, form.partBytes > DEVICE_LIMITS.maxAgentBytes ? 413 : 400);

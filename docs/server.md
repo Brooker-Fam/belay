@@ -230,6 +230,7 @@ HTTPS ends at Fly's proxy, so Fly can see the traffic as well as the disk.
 | `BELAY_PRIVACY_URL` | none | Your privacy policy, an `https` address. When it's set, every page's footer links it. |
 | `BELAY_TERMS_URL` | none | Your terms, an `https` address, linked like the privacy policy. |
 | `BELAY_MAX_FAMILIES` | no limit | The most families the server takes, your own counted, like `5`: then sign-up says the server is full. |
+| `BELAY_FAMILY_VERSIONS_MB` | `300` | The most each family's [versions of Belay](#updating-belay) take on the server's disk together, in MB, like `150`. Adding one removes the oldest to make room, never one offered to a phone that hasn't installed it yet; one that doesn't fit beside those isn't kept, and the page says why. A whole number, 10 or more: anything else keeps 300, and the log says why. |
 | `BELAY_AI_GATEWAY_API_KEY` | none | Turns on [Belay's chat](#belays-chat): an API key for Vercel's AI Gateway. Without it there's no chat: no Chat tab, nothing sent. Prefer the `_FILE` form. With spaces in it, or both forms set, the chat stays off and the server's log says why when it starts. |
 | `BELAY_AI_GATEWAY_API_KEY_FILE` | none | A file that holds the key instead, like a Docker secret (`/run/secrets/belay_ai_gateway`); a final new line is ignored. Set one of the two, not both. |
 | `BELAY_CHAT_MODEL` | `anthropic/claude-haiku-5.5` | The chat's model, by the AI Gateway's name for it. Only a model Belay has a price for (in `server/src/chat/prices.ts`): with any other, the chat stays off, since its budgets couldn't count what it costs. |
@@ -482,21 +483,21 @@ times a family's monthly budget (with `BELAY_MAX_FAMILIES` set, that's a number 
 
 ### Turning it off
 
-Remove the key (on Fly.io, delete the repository secret, then
-`fly secrets unset BELAY_AI_GATEWAY_API_KEY --app belay-<id>`, or in Fly's dashboard > the app >
-Secrets) and restart: the Chat tab goes, and nothing more is sent. To stop it for a while
-without removing the key, set `BELAY_CHAT_FAMILY_DAILY_BUDGET_MICRO=0`. Each parent's
-conversations stay until they're 90 days old or the parent deletes them, in Settings → Belay's
-chat. To stop the key itself, delete it in Vercel's dashboard.
+Remove the key (on Fly.io, delete the repository secret, then `fly secrets unset
+BELAY_AI_GATEWAY_API_KEY --app belay-<id>`, or in Fly's dashboard > the app > Secrets) and
+restart: the Chat tab goes, and nothing more is sent. To stop it for a while without removing the
+key, set `BELAY_CHAT_FAMILY_DAILY_BUDGET_MICRO=0`. Each parent's conversations stay until they're
+90 days old or the parent deletes them, in Settings → AI access → Belay's chat. To stop the key
+itself, delete it in Vercel's dashboard.
 
 ### What it keeps
 
 On the family's server, for each parent: that they accepted the card, and which version; their
 conversations, what they typed and the chat's answers with their cards, for 90 days, when the
-hourly clean-up deletes them; and what each message cost (the model, the token counts, the
-money: never its words), 90 days too, for the budgets. Never a tool's result: the chat looks
-things up again when it needs them. A parent deletes their own conversations in the chat or in
-Settings → Belay's chat, which also shows what the family's chat cost this month. The server keeps
+hourly clean-up deletes them; and what each message cost (the model, the token counts, the money:
+never its words), 90 days too, for the budgets. Never a tool's result: the chat looks things up
+again when it needs them. A parent deletes their own conversations in the chat or in Settings → AI
+access → Belay's chat, which also shows what the family's chat cost this month. The server keeps
 one total a month of what the chat cost, every family's together, for its own budget.
 
 ## Hosting families
@@ -595,8 +596,10 @@ volume 1 GB, and the $5 covers about 58 GB of data transfer a month.
   passwords (at most 4 at once, each needing 19 MiB for a moment).
 - **The disk** is. The volume holds the database, its 14 daily backups (each one the whole
   database, every family's), room for the next while it's made, and each family's versions of
-  Belay (a family keeps the 10 it added last, up to 100 MB each). So the database has to stay
-  under about 50 MB, less if families keep many versions. A family with one phone adds very
+  Belay (a family keeps the 10 it added last, as many as fit in `BELAY_FAMILY_VERSIONS_MB`,
+  which `fly.toml` sets to 150 MB a family). The database is there about 16 times over, so it
+  has to stay under about 50 MB, and less as families keep more versions: five families at
+  their 150 MB each leave it about 15 MB. A family with one phone adds very
   roughly 10 MB a year (mostly screen time and the activity log, kept 13 months and 400 days by
   default; network activity, if a parent turns it on, a few MB more). So `BELAY_MAX_FAMILIES=5`
   should last about a year, and 10 about half that. Your Phones page warns when the disk is
@@ -893,9 +896,12 @@ doesn't need a computer and maintenance mode for each new version.
    version given. It doesn't parse the APK beyond checking that it starts like a zip file. The
    page reads its upload as it arrives, with a limit of its own (100 MB and 64 KB) where the
    other parent pages take 64 KB, so a proxy in front must let a request that large through
-   (Caddy does). The server keeps the 10 versions added last, and any version offered to a
-   phone however old: adding an eleventh deletes the oldest of the rest, file and all, so the
-   versions never take more than about a gigabyte. Versions are added one at a time (a second
+   (Caddy does). The server keeps the 10 versions added last, as many of them as fit in the
+   family's room (`BELAY_FAMILY_VERSIONS_MB`, 300 MB unless you set it), and any version offered
+   to a phone that hasn't installed it yet, however old: adding one deletes the oldest of the
+   rest, file and all (with its finished offer, if a phone runs it), to stay inside both. A
+   version that doesn't fit beside the ones still on their way to phones isn't kept: the page
+   says so (507), and **Stop offering it** on a phone's page makes room. Versions are added one at a time (a second
    upload waits its turn), an upload has the server's 5 minutes to arrive (over a slow link, use
    the command line), and what an interrupted upload left behind is removed within an hour.
 3. Offer it to a phone: the button after adding it, the phone's page (Updating Belay), or

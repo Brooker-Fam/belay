@@ -290,8 +290,8 @@ Windows (and Windows' USB driver).
 - **Built:** a server for many families who trust its operator, every query scoped to one family,
   with sign-up by invitation or open, off unless the operator turns it on
   ([design](docs/design/hosted-belay.md), [server.md](docs/server.md#hosting-families)). **Still
-  open:** a per-family export, so a family can move to its own server; a quota for each family's
-  versions of Belay on a shared disk; and the phone saying whose server it reports to.
+  open:** a per-family export, so a family can move to its own server; and the phone saying whose
+  server it reports to. Each family's versions of Belay have a quota on a shared disk.
 
 ### Phase 10: living with Android's own parental controls ([design](docs/design/phase10-android-parental-controls.md)) (built)
 
