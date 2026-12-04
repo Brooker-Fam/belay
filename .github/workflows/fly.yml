@@ -16,7 +16,8 @@ name: Fly.io
 #
 # With the BELAY_GOOGLE_CLIENT_ID and BELAY_GOOGLE_CLIENT_SECRET repository secrets (docs/server.md,
 # "Sign in with Google"), it sets them as the app's Fly secrets before it deploys, from the
-# environment, never printed. Without them, Fly's secrets are left as they are.
+# environment, never printed. Without them, Fly's secrets are left as they are. The same goes for
+# the BELAY_AI_GATEWAY_API_KEY repository secret (docs/server.md, "Belay's chat").
 on:
   push:
     branches: [main]
@@ -147,6 +148,22 @@ jobs:
             echo "::warning::Only one of the BELAY_GOOGLE_CLIENT_ID and BELAY_GOOGLE_CLIENT_SECRET secrets is set, so Fly's are left as they are. Add both (docs/server.md, Sign in with Google)."
           else
             echo "No BELAY_GOOGLE_CLIENT_ID and BELAY_GOOGLE_CLIENT_SECRET secrets: Fly's are left as they are."
+          fi
+
+      - name: Belay's chat's AI Gateway key, from the repository's secrets
+        if: steps.token.outputs.go == 'true'
+        env:
+          BELAY_AI_GATEWAY_API_KEY: ${{ secrets.BELAY_AI_GATEWAY_API_KEY }}
+        run: |
+          set -euo pipefail
+          # The value reaches flyctl from the environment and is never echoed; the next step's
+          # deploy picks it up.
+          if [ -n "$BELAY_AI_GATEWAY_API_KEY" ]; then
+            flyctl secrets set --app "$APP" --stage \
+              BELAY_AI_GATEWAY_API_KEY="$BELAY_AI_GATEWAY_API_KEY"
+            echo "Belay's chat's AI Gateway key is set for this deploy."
+          else
+            echo "No BELAY_AI_GATEWAY_API_KEY secret: Fly's is left as it is."
           fi
 
       - name: Deploy, with the image built on this runner
