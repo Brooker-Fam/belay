@@ -45,8 +45,10 @@ Privacy, in the project's own words (principle 5, [CLAUDE.md](../CLAUDE.md)):
 Your own choices can send some things elsewhere, and this guide says so where you make them:
 what Claude reads goes to its provider (Anthropic), for the categories you allow; the web
 filter sees the names of the sites the phone looks up; Cloudflare, if you use its tunnel,
-sees the traffic to your server; and Google's location service answers if you pick Android's
-combined location provider. [privacy.md](privacy.md) has every detail.
+sees the traffic to your server; Google's location service answers if you pick Android's
+combined location provider; and if you turn on Sign in with Google, the server asks Google to
+confirm each sign-in with it, so Google learns which of its accounts signed in to your server,
+and when, never anything about your family. [privacy.md](privacy.md) has every detail.
 
 **What Belay isn't:**
 
@@ -216,6 +218,27 @@ about each new sign-in, on the browsers with notifications on (Settings → Noti
 when and on what kind of browser: one you didn't make means someone has your password. Sign that
 browser out in Settings → Your account, and change your password.
 
+### Signing in with Google, if you'd like
+
+A parent can sign in with their own Google account instead of a Belay password, once whoever
+runs the server makes the family a Google client (free, in Google Cloud Console) and gives the
+server its two settings ([server.md](server.md#sign-in-with-google)): before the setup link, if
+you'd like to set Belay up with Google. Then:
+
+- **Use your own Google account,** with 2-Step Verification on, never the parent-owned one made
+  for the phone: that one is on your kid's phone, where whoever holds it can sign in to Google
+  with it. Belay refuses an account listed for the phone's Play Store (section 6), but can't know
+  about one that isn't.
+- **Stay signed out of it on anything your kid uses,** like a family computer or tablet, or keep
+  a browser profile of your own there. A browser already signed in to your Google account gets
+  no password question from Google, so your kid could sign in to Belay as you. As with a password,
+  every sign-in tells every parent at once, saying "with Google".
+- **Choose a Belay password as well,** in Settings → Your account: a second way in if you lose
+  that Google account or Sign in with Google is turned off. Without one, whoever runs the server
+  gives you one with `reset-password` (section 3).
+
+Caregivers (section 7) always sign in with a password of their own.
+
 ## 3. Set up the server
 
 The shortest path is a small VPS with Docker, and Caddy for the certificate
@@ -256,7 +279,9 @@ carry on from step 6. There, the commands below run as `railway ssh -- belay set
    one", then the link.
 6. Open the link (it works once, for 24 hours). On **Set up Belay**, give your name, a username,
    a password of at least 15 characters, and **your family's timezone**: the page fills in your
-   browser's, so check it. The times Belay shows you, on the parent page and in Claude, are in
+   browser's, so check it. (With [Sign in with Google](#signing-in-with-google-if-youd-like) set
+   up, it's your name, the timezone and **Sign up with Google**; the username and password are
+   folded below.) The times Belay shows you, on the parent page and in Claude, are in
    this timezone, with its offset (Settings changes it later); schedules and screen-time days
    follow the phone's own time zone, unless you pick another for them.
 
@@ -271,8 +296,9 @@ carry on from step 6. There, the commands below run as `railway ssh -- belay set
    backup passphrase) are done, or choose **Hide Getting started**: that's only for you, and
    Settings, under Your account, brings it back.
 7. **The second parent:** in **Settings**, under Parents, choose **Invite another parent**.
-   The link is shown once and works once, for 7 days: send it, and they make their own account.
-   Each parent signs in, connects Claude and gets notifications on their own.
+   The link is shown once and works once, for 7 days: send it, and they make their own account
+   (with Google, if it's set up). Each parent signs in, connects Claude and gets notifications on
+   their own.
 
 If the setup link expires before anyone uses it, `docker compose exec belay node dist/cli.js
 setup-link` prints a new one. A forgotten password: `docker compose exec -it belay node
