@@ -1,0 +1,516 @@
+/*
+ * Colours and small motions for Belay's drawings (web/art/*.tsx): the kid climbing, the grown-up
+ * belaying, holds, the wall, quickdraws, the anchor, the crag dog, Belay's mark and the drawn
+ * phone. Bold, chunky, outlined in one warm near-black, like a cartoon. Pages pick a look with
+ * classes (skin-3, helmet-red, tape-pink, …), never a colour of their own.
+ *
+ * Needs brand.css's tokens for the phone's screen. Everything that moves stops under
+ * prefers-reduced-motion.
+ */
+
+.bl-art {
+  --art-line: #23202b;
+  --rope: #ff5a36;
+  --rope-fleck: #ffd166;
+  --metal: #c5ccd8;
+  --metal-dark: #8a94a6;
+  --sling: #ffcd36;
+  --wall-back: #cfdae6;
+  --wall-0: #e9eff5;
+  --wall-1: #dfe7f0;
+  --wall-2: #e5ecf3;
+  --wall-tnut: #9fb0c2;
+  --mat: #3a6ea8;
+  --mat-seam: #2d5a8c;
+  --ply: #ecc994;
+  --ply-side: #d3a868;
+}
+
+@media (prefers-color-scheme: dark) {
+  .bl-art {
+    /* Lit a little, so the drawings' dark outlines still read. */
+    --wall-back: #232a38;
+    --wall-0: #353e52;
+    --wall-1: #30394c;
+    --wall-2: #39435a;
+    --wall-tnut: #58647e;
+    --mat: #2c5585;
+    --mat-seam: #22466f;
+    --ply: #9c7a4e;
+    --ply-side: #7d5f3a;
+    --metal: #aeb6c4;
+  }
+}
+
+.art-stroke {
+  stroke: var(--art-line);
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+}
+
+.art-outline {
+  fill: none;
+  stroke: var(--art-line);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.art-outline-fill {
+  fill: var(--art-line);
+  opacity: 0.18;
+}
+
+/* ── Looks ───────────────────────────────────────────────────────────── */
+
+.skin-1 { --skin: #fbdcc6; }
+.skin-2 { --skin: #f0bf98; }
+.skin-3 { --skin: #d79a6b; }
+.skin-4 { --skin: #a8683f; }
+.skin-5 { --skin: #70432a; }
+
+.helmet-red { --helmet: #ef4b4b; }
+.helmet-yellow { --helmet: #ffd23f; }
+.helmet-blue { --helmet: #3f8cff; }
+.helmet-purple { --helmet: #9a6cf5; }
+.helmet-green { --helmet: #3fbf6a; }
+.helmet-orange { --helmet: #ff8c3a; }
+
+.shirt-teal { --shirt: #1fb5a3; }
+.shirt-pink { --shirt: #ff6fa8; }
+.shirt-sun { --shirt: #ffc83d; }
+.shirt-sky { --shirt: #5cc8ff; }
+.shirt-grape { --shirt: #8f6cf0; }
+.shirt-lime { --shirt: #9bd14a; }
+
+.pants-navy { --pants: #2f3e6b; }
+.pants-plum { --pants: #6b3f6e; }
+.pants-olive { --pants: #5e6b3a; }
+.pants-denim { --pants: #4a72b5; }
+
+.hair-brown { --hair: #6b4226; }
+.hair-black { --hair: #2a2320; }
+.hair-ginger { --hair: #d2692e; }
+.hair-blond { --hair: #e8c46a; }
+
+.top-coral { --top: #ff7f66; }
+.top-forest { --top: #2f8d63; }
+.top-mustard { --top: #e0a82e; }
+.top-slate { --top: #5b6b86; }
+.top-berry { --top: #b0447a; }
+
+.tape-pink { --hold: #ff5d9e; }
+.tape-yellow { --hold: #ffcd36; }
+.tape-teal { --hold: #22b8a6; }
+.tape-purple { --hold: #8b6cf0; }
+.tape-orange { --hold: #ff8a3d; }
+.tape-lime { --hold: #9bd13f; }
+.tape-blue { --hold: #3f8cff; }
+
+.fur-toast { --fur: #d9a066; }
+.fur-cocoa { --fur: #8a5a3b; }
+.fur-cream { --fur: #f3e3c3; }
+.fur-ink { --fur: #4a4452; }
+
+@media (prefers-color-scheme: dark) {
+  .fur-ink { --fur: #6a6375; }
+}
+
+/* ── The kid ─────────────────────────────────────────────────────────── */
+
+.kid-skin-stroke,
+.kid-pants-stroke,
+.kid-sleeve,
+.adult-top-stroke,
+.adult-pants-stroke {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.kid-skin-stroke { stroke: var(--skin); }
+.kid-pants-stroke { stroke: var(--pants); }
+.kid-sleeve { stroke: var(--shirt); stroke-width: 9.5; }
+.kid-hand { fill: var(--skin); }
+.kid-shoe { fill: #ff5f45; }
+.kid-shirt { fill: var(--shirt); }
+.kid-stripe { stroke: rgb(255 255 255 / 0.55); stroke-width: 3.5; }
+.kid-belt { fill: #2f3445; }
+.kid-bag rect { fill: #4d5bd6; }
+.kid-chalk { fill: #ffffff; }
+.kid-face { fill: var(--skin); }
+.kid-hair { fill: var(--hair); }
+.kid-eyes,
+.adult-eyes { fill: var(--art-line); }
+.kid-cheek { fill: #ff7d8a; opacity: 0.45; }
+.kid-helmet { fill: var(--helmet); }
+.kid-helmet-shine { fill: none; stroke: rgb(255 255 255 / 0.6); stroke-width: 2.5; stroke-linecap: round; }
+.kid-strap { fill: none; stroke: var(--art-line); stroke-width: 1.4; }
+
+.kid-mouth,
+.adult-mouth {
+  fill: none;
+  stroke: var(--art-line);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.m-o,
+.m-grin {
+  display: none;
+}
+
+.m-o { fill: #5a2430; }
+.m-grin { fill: #ffffff; }
+
+.kid.is-scared .m-smile,
+.adult.is-scared .m-smile { display: none; }
+.kid.is-scared .m-o,
+.adult.is-scared .m-o { display: inline; }
+.kid.is-proud .m-smile { display: none; }
+.kid.is-proud .m-grin { display: inline; }
+
+/* ── The grown-up ────────────────────────────────────────────────────── */
+
+.adult-top,
+.adult-hat path,
+.adult-hat rect,
+.adult-hat circle { fill: var(--top); }
+.adult-hat-beanie circle { fill: #ffffff; }
+.adult-hair path,
+.adult-hair circle { fill: #4a3426; }
+.adult-top-stroke { stroke: var(--top); }
+.adult-pants-stroke { stroke: #3a4258; }
+.adult-shoe { fill: #4a4a5a; }
+.adult-pocket { stroke: rgb(0 0 0 / 0.18); stroke-width: 2; stroke-linecap: round; }
+.adult-belt { fill: #2f3445; }
+.adult-device rect { fill: var(--metal); }
+.adult-device circle { fill: var(--metal-dark); }
+.adult-face,
+.adult-hand { fill: var(--skin); }
+.hat-cap .adult-hat path:last-child { fill: color-mix(in srgb, var(--top) 75%, black); }
+
+/* ── Holds, wall, gear ───────────────────────────────────────────────── */
+
+.hold-shape { fill: var(--hold); }
+.hold-lip { fill: none; stroke: rgb(0 0 0 / 0.25); stroke-width: 2; stroke-linecap: round; }
+.hold-hole { fill: rgb(0 0 0 / 0.45); }
+.hold-shine { fill: rgb(255 255 255 / 0.55); }
+.hold-bolt { fill: rgb(0 0 0 / 0.35); }
+
+.wall-back { fill: var(--wall-back); }
+.wall-panel-0 { fill: var(--wall-0); }
+.wall-panel-1 { fill: var(--wall-1); }
+.wall-panel-2 { fill: var(--wall-2); }
+.wall-tnut { fill: var(--wall-tnut); }
+.wall-mat { fill: var(--mat); }
+.wall-mat-seam { stroke: var(--mat-seam); stroke-width: 2.5; }
+.volume-face { fill: var(--ply); }
+.volume-side { fill: var(--ply-side); }
+
+.qd-hanger { fill: var(--metal-dark); }
+.qd-biner { fill: none; stroke: var(--metal); stroke-width: 2.6; }
+.qd-sling { fill: var(--sling); stroke-width: 1.6; }
+.qd-biner.art-stroke { stroke: var(--metal); }
+
+.anchor-chain { fill: none; stroke: var(--metal-dark); stroke-width: 3; stroke-dasharray: 3 2; stroke-linecap: round; }
+.anchor-ring { fill: none; stroke: var(--metal-dark); stroke-width: 3; }
+.anchor-bell-cord { stroke: var(--art-line); stroke-width: 1.6; }
+.anchor-bell-body { fill: #f2c14e; }
+.anchor-bell-clapper { fill: #c98f1c; }
+.anchor-pole { stroke: #6b5a45; stroke-width: 3; stroke-linecap: round; }
+.anchor-pennant { fill: #ff5a5f; }
+.anchor-flag-text { fill: #ffffff; font: 800 7.5px/1 var(--bl-font-display, sans-serif); letter-spacing: 0.04em; }
+
+.rope-coil { fill: none; stroke: var(--rope); stroke-width: 3.6; stroke-linecap: round; }
+
+/* The live rope: an outline under the colour, with flecks woven along it. */
+.rope-out { fill: none; stroke: var(--art-line); stroke-width: 5.6; stroke-linecap: round; stroke-linejoin: round; }
+.rope-main { fill: none; stroke: var(--rope); stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+.rope-fleck { fill: none; stroke: var(--rope-fleck); stroke-width: 1.6; stroke-dasharray: 2 6; stroke-linecap: round; }
+
+/* ── The crag dog ────────────────────────────────────────────────────── */
+
+.dog-body,
+.dog-face,
+.dog-paw { fill: var(--fur); }
+.dog-ear { fill: color-mix(in srgb, var(--fur) 70%, black); }
+.dog-snout { fill: color-mix(in srgb, var(--fur) 45%, white); }
+.dog-nose,
+.dog-eye { fill: var(--art-line); }
+.dog-tongue { fill: #ff7a8a; stroke-width: 1.4; }
+.dog-collar { fill: #3f8cff; }
+.dog-tail {
+  fill: none;
+  stroke: var(--fur);
+  stroke-width: 6;
+  stroke-linecap: round;
+  transform-box: fill-box;
+  transform-origin: 0% 100%;
+  animation: art-wag 0.9s ease-in-out infinite;
+}
+
+/* ── Belay's mark ────────────────────────────────────────────────────── */
+
+.bl-mark-tile { fill: var(--bl-accent, #1f6f5c); }
+.bl-mark-b { fill: none; stroke: var(--bl-on-accent, #ffffff); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ── The drawn phone ─────────────────────────────────────────────────── */
+
+.bl-phone {
+  --screen: #fbf8f3;
+  --screen-ink: #1f2532;
+  --screen-ink-2: #555c69;
+  --screen-card: #ffffff;
+  --screen-line: rgb(31 37 50 / 0.1);
+  --screen-accent: #1f6f5c;
+  width: min(100%, 272px);
+  aspect-ratio: 9 / 18.5;
+  padding: 9px;
+  border-radius: 44px;
+  background: linear-gradient(160deg, #3a4152, #1b2030 60%);
+  box-shadow: 0 40px 80px -40px rgb(28 34 48 / 0.55), inset 0 0 0 1px rgb(255 255 255 / 0.08), inset 0 0 0 3px #11151f;
+}
+
+@media (prefers-color-scheme: dark) {
+  .bl-phone {
+    --screen: #10141c;
+    --screen-ink: #eee8dc;
+    --screen-ink-2: #b4afa5;
+    --screen-card: #1a202b;
+    --screen-line: rgb(238 232 220 / 0.1);
+    --screen-accent: #7fd1b6;
+    box-shadow: 0 40px 80px -40px rgb(0 0 0 / 0.9), inset 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 0 0 3px #0a0d14;
+  }
+}
+
+.bl-phone-screen {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 36px;
+  background: var(--screen);
+  color: var(--screen-ink);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.bl-phone-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px 6px;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.bl-phone-icons {
+  display: flex;
+  gap: 4px;
+}
+
+.bl-phone-icons i {
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.75;
+}
+
+.bl-phone-icons i:first-child { border-radius: 50%; }
+
+.bl-phone-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 8px 14px 14px;
+  overflow: hidden;
+}
+
+.bl-phone-home {
+  display: block;
+  width: 96px;
+  height: 4px;
+  margin: 0 auto 8px;
+  border-radius: 4px;
+  background: var(--screen-ink);
+  opacity: 0.35;
+}
+
+/* Pieces of the kid's screens, drawn small. */
+.ks-title {
+  font-weight: 750;
+  font-size: 16px;
+  line-height: 1.2;
+}
+
+.ks-note {
+  color: var(--screen-ink-2);
+}
+
+.ks-card {
+  padding: 10px 11px;
+  border-radius: 14px;
+  background: var(--screen-card);
+  box-shadow: 0 0 0 1px var(--screen-line);
+}
+
+.ks-card b {
+  display: block;
+  font-weight: 700;
+}
+
+.ks-app {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.ks-icon {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(140deg, #9bd13f, #22b8a6);
+  box-shadow: inset 0 -3px 0 rgb(0 0 0 / 0.15);
+}
+
+.ks-icon-moon {
+  background: radial-gradient(circle at 65% 35%, transparent 9px, #ffd166 10px);
+  box-shadow: none;
+}
+
+.ks-quote {
+  padding: 8px 10px;
+  border-radius: 12px 12px 12px 4px;
+  background: color-mix(in srgb, var(--screen-accent) 12%, var(--screen-card));
+}
+
+.ks-label {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--screen-ink-2);
+}
+
+.ks-button {
+  display: block;
+  padding: 9px;
+  border-radius: 999px;
+  background: var(--screen-accent);
+  color: var(--screen);
+  font-weight: 700;
+  text-align: center;
+}
+
+.ks-button-quiet {
+  background: transparent;
+  color: var(--screen-ink);
+  box-shadow: inset 0 0 0 1.5px var(--screen-line);
+}
+
+.ks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 0;
+  list-style: none;
+}
+
+.ks-list li {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--screen-card);
+  box-shadow: 0 0 0 1px var(--screen-line);
+}
+
+.ks-ai {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--screen-ink-2);
+}
+
+.ks-night {
+  --screen: #141a33;
+  --screen-ink: #f1ecff;
+  --screen-ink-2: #c4bfdc;
+  --screen-card: #1f2747;
+  --screen-line: rgb(241 236 255 / 0.12);
+  --screen-accent: #ffd166;
+}
+
+.ks-big {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.ks-spacer {
+  flex: 1;
+}
+
+/* ── Motion ──────────────────────────────────────────────────────────── */
+
+.kid-eyes,
+.adult-eyes {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: art-blink 5.5s infinite;
+}
+
+.adult-eyes {
+  animation-delay: 1.7s;
+}
+
+.anchor-pennant {
+  transform-box: fill-box;
+  transform-origin: 0% 50%;
+  animation: art-flutter 1.6s ease-in-out infinite;
+}
+
+.anchor-bell-swing {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+}
+
+.anchor-bell.is-ringing .anchor-bell-swing {
+  animation: art-ring 0.5s ease-in-out 3;
+}
+
+@keyframes art-blink {
+  0%, 91%, 97%, 100% { scale: 1 1; }
+  94% { scale: 1 0.1; }
+}
+
+@keyframes art-wag {
+  0%, 100% { rotate: -14deg; }
+  50% { rotate: 16deg; }
+}
+
+@keyframes art-flutter {
+  0%, 100% { scale: 1 1; }
+  50% { scale: 0.86 1.06; }
+}
+
+@keyframes art-ring {
+  0%, 100% { rotate: 0deg; }
+  25% { rotate: 18deg; }
+  75% { rotate: -18deg; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kid-eyes,
+  .adult-eyes,
+  .dog-tail,
+  .anchor-pennant,
+  .anchor-bell.is-ringing .anchor-bell-swing {
+    animation: none;
+  }
+}
