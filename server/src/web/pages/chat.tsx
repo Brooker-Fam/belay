@@ -9,7 +9,8 @@ import type { Proposal } from "../../family/proposals.js";
 import { changeWords } from "../../family/proposals.js";
 import { CHAT_CONSENT_VERSION, CHAT_KEEP_DAYS, CHAT_TEXT_MAX, type ChatMessage, type ChatThread } from "../../chat/store.js";
 import { formatDateTime } from "../../time.js";
-import { Csrf, Layout, Notice, PostButton, Time, type View } from "../ui.js";
+import { Icon } from "../icons.js";
+import { Csrf, Empty, Layout, Notice, PostButton, Time, type View } from "../ui.js";
 import { PROPOSAL_STATUS, ProposalCard, type ProposalDetails } from "./requests.js";
 
 export interface ChatProposal {
@@ -25,7 +26,7 @@ export const ChatHelpCard: FC = () => (
       <strong>If someone is in danger now, call 911.</strong>
     </p>
     <p>For you or your kid: call or text 988, the Suicide and Crisis Lifeline, any time.</p>
-    <p class="row">
+    <p class="calls">
       <a class="button" href="tel:911">
         Call 911
       </a>
@@ -43,16 +44,22 @@ export const ChatHelpCard: FC = () => (
 export const ChatProposalCard: FC<{ view: View; proposal: ChatProposal; back: string }> = ({ view, proposal, back }) => {
   const { p } = proposal;
   if (p.status === "pending") return <ProposalCard view={view} p={p} stale={proposal.stale} details={proposal.details} back={back} />;
+  // As the card that waited (requests.tsx's ProposalCard), its answer in the chip, as Proposals' Decided lists it.
   return (
     <div class="card" id={`proposal-${p.id}`}>
-      <div class="row spread">
-        <strong>{changeWords(p.change, p.label).title}</strong>
-        <span class="chip">{PROPOSAL_STATUS[p.status]}</span>
+      <div class="ask-head">
+        <span class="list-icon">
+          <Icon name="proposal" />
+        </span>
+        <div>
+          <strong>{changeWords(p.change, p.label).title}</strong>
+          <p class="small muted">
+            {p.deviceName}
+            {p.decidedBy && (p.status === "outdated" ? `; not applied when ${p.decidedBy} approved it` : `; ${p.status} by ${p.decidedBy}`)}
+          </p>
+        </div>
+        <span class={p.status === "approved" ? "chip allowed" : "chip"}>{PROPOSAL_STATUS[p.status]}</span>
       </div>
-      <p class="small muted">
-        {p.deviceName}
-        {p.decidedBy && (p.status === "outdated" ? `; not applied when ${p.decidedBy} approved it` : `; ${p.status} by ${p.decidedBy}`)}
-      </p>
     </div>
   );
 };
@@ -139,8 +146,18 @@ export const ChatPage: FC<{
         {!consent.ok && <ChatConsentCard view={view} model={model} scopes={consent.scopes} again={consent.again} />}
         {consent.ok && (
           <>
-            <div class="row chat-actions">
-              {thread && <a href="/chat?new=1">New conversation</a>}
+            <div class="chat-actions">
+              {thread && (
+                <a class="button quiet" href="/chat?new=1">
+                  <Icon name="add" />
+                  New conversation
+                </a>
+              )}
+              {threads.length > 0 && (
+                <PostButton view={view} action="/chat/delete" kind="link" confirm="Delete all your chat conversations? This can't be undone.">
+                  Delete my chat history
+                </PostButton>
+              )}
               {earlier.length > 0 && (
                 <details class="chat-earlier">
                   <summary>Earlier conversations</summary>
@@ -153,11 +170,6 @@ export const ChatPage: FC<{
                   </ul>
                 </details>
               )}
-              {threads.length > 0 && (
-                <PostButton view={view} action="/chat/delete" kind="quiet" confirm="Delete all your chat conversations? This can't be undone.">
-                  Delete my chat history
-                </PostButton>
-              )}
             </div>
             <ol class="chat-log" id="chat-log" aria-label="Conversation">
               {messages.map((m, i) => (
@@ -165,9 +177,13 @@ export const ChatPage: FC<{
               ))}
             </ol>
             {messages.length === 0 && (
-              <p class="muted chat-empty" id="chat-empty">
-                Try: "What new apps are waiting for me?", "How did screen time go this week?", or "How do I set up bedtime with my kid?"
-              </p>
+              <Empty title="Try asking" id="chat-empty">
+                <ul class="suggestions">
+                  <li>"What new apps are waiting for me?"</li>
+                  <li>"How did screen time go this week?"</li>
+                  <li>"How do I set up bedtime with my kid?"</li>
+                </ul>
+              </Empty>
             )}
             <p class="sr-only" role="status" id="chat-status"></p>
             <form class="composer" id="composer" method="post" action="/chat/send">

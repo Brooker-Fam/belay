@@ -577,6 +577,12 @@ describe("the stylesheet", () => {
     expect(css).toMatch(/\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
   });
 
+  it("keeps the chat's conversation inside the page: a message's column doesn't grow to fit a card", () => {
+    // An `auto` column grew to the help card's three buttons side by side, past a 320px phone's edge.
+    const msg = styleRules(css).find((r) => r.selector === ".msg" && r.media === "");
+    expect(msg?.body).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  });
+
   it("stops everything it animates for a reader who asks for less motion", () => {
     const all = styleRules(css);
     const reduced = (r: { media: string }) => r.media.includes("prefers-reduced-motion: reduce");

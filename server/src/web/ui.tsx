@@ -270,8 +270,8 @@ export const Fold: FC<PropsWithChildren<{ heading: Child; open?: boolean }>> = (
 );
 
 /** Nothing here (yet): a few holds on the wall, the words, and what to do, if anything. */
-export const Empty: FC<PropsWithChildren<{ title: string }>> = ({ title, children }) => (
-  <div class="card empty">
+export const Empty: FC<PropsWithChildren<{ title: string; id?: string }>> = ({ title, id, children }) => (
+  <div class="card empty" id={id}>
     <svg class="bl-art empty-art" viewBox="0 0 176 80" width="176" height="80" aria-hidden="true" focusable="false">
       <Hold x={30} y={50} shape="jug" tape="teal" turn={-8} scale={1.3} />
       <Hold x={88} y={24} shape="crimp" tape="yellow" turn={10} scale={1.3} />
@@ -299,7 +299,7 @@ export const OnThisPage: FC<{ links: (readonly [href: string, label: string])[];
 );
 
 /** A POST button with the CSRF token, optionally asking first. */
-export const PostButton: FC<PropsWithChildren<{ view: View; action: string; confirm?: string; kind?: "quiet" | "danger"; fields?: Record<string, string> }>> = ({
+export const PostButton: FC<PropsWithChildren<{ view: View; action: string; confirm?: string; kind?: "quiet" | "danger" | "link"; fields?: Record<string, string> }>> = ({
   view,
   action,
   confirm,
