@@ -1,5 +1,6 @@
 import type { FC } from "hono/jsx";
 import type { AuditEntry } from "../../audit.js";
+import { CHAT_CLIENT_NAME } from "../../chat/store.js";
 import { AI_MIN_SCHEDULE_MINUTES } from "../../family/screentime/changes.js";
 import { hourLabel } from "../../ops/words.js";
 import { dayKey, formatDateTime, formatDayKey, formatTime } from "../../time.js";
@@ -10,6 +11,8 @@ function who(e: AuditEntry): string {
     case "parent":
       return `${e.parentName ?? "A former parent"} on the web`;
     case "ai":
+      // Belay's own chat (chat/), a parent's on the parent pages; no AI app may take its name (oauth/clients.ts).
+      if (e.clientName === CHAT_CLIENT_NAME) return `${CHAT_CLIENT_NAME}${e.parentName ? `, for ${e.parentName}` : ""}`;
       return `${e.clientName ?? "An AI app"} via MCP${e.parentName ? ` (${e.parentName}'s connection)` : ""}`;
     case "phone":
       return e.deviceName ?? "A phone";
@@ -157,6 +160,10 @@ function what(e: AuditEntry, tz: string): string {
       return `made a personal access token, "${str(d.name)}"`;
     case "token.revoked":
       return `revoked the personal access token "${str(d.name)}"`;
+    case "chat.consented":
+      return "started using Belay's chat, after reading what it sends to the AI model";
+    case "chat.deleted":
+      return `deleted their chat history${typeof d.messages === "number" ? ` (${d.messages === 1 ? "1 message" : `${d.messages} messages`})` : ""}`;
     case "push.subscribed":
       return `turned on notifications on ${str(d.browser) || "a browser"}`;
     case "push.unsubscribed":

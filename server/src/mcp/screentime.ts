@@ -456,6 +456,7 @@ export function registerScreenTimeTools(server: McpServer, deps: Deps, caller: C
           sideOf(p.settings, stage.rules, { number: stage.number, name: stage.name }),
         );
         const made = createProposal(db, now, row.id, { kind: "move_stage", stageId: stage.id, stageName: stage.name }, reason, { parentId: caller.parentId, clientName: caller.clientName });
+        caller.proposed?.(made.proposal);
         const words = changeWords(made.proposal.change, null);
         if (!made.duplicate && deps.limits.noticesPerPhone.hit(row.id).ok) notifyParents(deps, db, proposalNotice(row.name, caller.clientName, words.gerund));
         return result({
@@ -569,6 +570,7 @@ export function registerScreenTimeTools(server: McpServer, deps: Deps, caller: C
       const busy = tooMany();
       if (busy) return busy;
       const made = createProposal(db, now, row.id, { kind: "screen_time", patch: patchOf(p.rules, wanted) }, reason, { parentId: caller.parentId, clientName: caller.clientName });
+      caller.proposed?.(made.proposal);
       const words = changeWords(made.proposal.change, null, label);
       if (!made.duplicate && deps.limits.noticesPerPhone.hit(row.id).ok) notifyParents(deps, db, proposalNotice(row.name, caller.clientName, words.gerund));
       return result({

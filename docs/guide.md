@@ -46,9 +46,12 @@ Your own choices can send some things elsewhere, and this guide says so where yo
 what Claude reads goes to its provider (Anthropic), for the categories you allow; the web
 filter sees the names of the sites the phone looks up; Cloudflare, if you use its tunnel,
 sees the traffic to your server; Google's location service answers if you pick Android's
-combined location provider; and if you turn on Sign in with Google, the server asks Google to
+combined location provider; if you turn on Sign in with Google, the server asks Google to
 confirm each sign-in with it, so Google learns which of its accounts signed in to your server,
-and when, never anything about your family. [privacy.md](privacy.md) has every detail.
+and when, never anything about your family; and if whoever runs your server turns on
+[Belay's chat](server.md#belays-chat) and you accept its card, what you type in it, and what it
+looks up for you, goes to its AI model through Vercel's AI Gateway, which are asked to keep none
+of it. [privacy.md](privacy.md) has every detail.
 
 **What Belay isn't:**
 

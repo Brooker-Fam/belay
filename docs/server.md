@@ -17,7 +17,7 @@ It needs a **public HTTPS address**:
 - Android 17 enforces Certificate Transparency, so the certificate must come from a public
   CA (Let's Encrypt is fine). Self-signed certificates don't work.
 
-The server makes three kinds of outbound requests, and no others:
+The server makes four kinds of outbound requests, and no others:
 
 - it reads the client metadata document of an allowlisted AI client (claude.ai's) when a
   parent connects it, with no family data in the request;
@@ -25,9 +25,14 @@ The server makes three kinds of outbound requests, and no others:
   of that parent's browser, end-to-end encrypted, so the push service can't read them;
 - if the family turned on [Sign in with Google](#sign-in-with-google), it asks Google's token
   endpoint to confirm each sign-in with Google, with the code Google gave the parent's browser
-  and the family's own Google client, and no family data.
+  and the family's own Google client, and no family data;
+- if whoever runs the server turned on [Belay's chat](#belays-chat), and only for a parent who
+  accepted its card, it sends what that parent types in the chat, with the family data the chat
+  looks up to answer them (no more than the family's AI access in Settings allows), to the
+  chat's AI model through Vercel's AI Gateway, asking on every call that no one keep it (zero
+  data retention) or train on it.
 
-It never calls an AI or any other API.
+It calls no other AI, and no other API.
 
 ## Option 1: a small VPS with Caddy (simplest)
 
@@ -194,6 +199,9 @@ daily snapshots of the volume for 5 days, free up to 10 GB.
 **Sign in with Google:** two more repository secrets, which the workflow sets as the app's Fly
 secrets before it deploys ([Sign in with Google](#sign-in-with-google)).
 
+**Belay's chat:** one more repository secret, `BELAY_AI_GATEWAY_API_KEY`, which the workflow
+sets as the app's Fly secret the same way ([Belay's chat](#belays-chat)).
+
 **What changes with Fly.io:** as with Railway, your family's data lives on Fly's machines and
 HTTPS ends at Fly's proxy, so Fly can see the traffic as well as the disk.
 
@@ -218,9 +226,15 @@ HTTPS ends at Fly's proxy, so Fly can see the traffic as well as the disk.
 | `BELAY_PRIVACY_URL` | none | Your privacy policy, an `https` address. When it's set, every page's footer links it. |
 | `BELAY_TERMS_URL` | none | Your terms, an `https` address, linked like the privacy policy. |
 | `BELAY_MAX_FAMILIES` | no limit | The most families the server takes, your own counted, like `5`: then sign-up says the server is full. |
+| `BELAY_AI_GATEWAY_API_KEY` | none | Turns on [Belay's chat](#belays-chat): an API key for Vercel's AI Gateway. Without it there's no chat: no Chat tab, nothing sent. Prefer the `_FILE` form. With spaces in it, or both forms set, the chat stays off and the server's log says why when it starts. |
+| `BELAY_AI_GATEWAY_API_KEY_FILE` | none | A file that holds the key instead, like a Docker secret (`/run/secrets/belay_ai_gateway`); a final new line is ignored. Set one of the two, not both. |
+| `BELAY_CHAT_MODEL` | `anthropic/claude-haiku-5.5` | The chat's model, by the AI Gateway's name for it. Only a model Belay has a price for (in `server/src/chat/prices.ts`): with any other, the chat stays off, since its budgets couldn't count what it costs. |
+| `BELAY_CHAT_FAMILY_DAILY_BUDGET_MICRO` | `500000` ($0.50) | The most each family's chat may cost in a day (the family's day, in its timezone), in micro-dollars: millionths of a dollar. Then the chat says "That's the chat's limit for today." until the next day. `0` stops the chat without removing the key. Anything but a whole number counts as `0`, never as no limit, and the log says which. |
+| `BELAY_CHAT_FAMILY_MONTHLY_BUDGET_MICRO` | `5000000` ($5) | The same for each family's calendar month. |
+| `BELAY_CHAT_SERVER_MONTHLY_BUDGET_MICRO` | `10000000` ($10) | The most the chat may cost on the whole server in a calendar month (UTC), every family's together: about the most Vercel bills you for it. |
 | `BELAY_DEMO_BANNER` | off | Only `npm run demo` sets it ([demo.md](demo.md)): `1` puts "Demo: a made-up family. Nothing here is real." on every page, and only on a database the demo made (its own mark in the settings), so set on a real family's server by mistake it shows nothing. It changes nothing else. |
 
-The family's timezone, the silent threshold, what AI apps may read, how long screen time,
+The family's timezone, the silent threshold, what AI apps and the chat may read, how long screen time,
 where the phone was, call records, network activity, mobile data use and the activity log are kept (the activity
 log 400 days by default, at least 30), which map site "Open in a map" goes to, the numbers on
 the kid's emergency card, notifications and the daily summary are set on the Settings page, not
@@ -332,6 +346,146 @@ sign in with it. Whoever runs the server can give any parent a password with
 `reset-password <username>` ([Admin commands](#admin-commands)); each parent's username is
 listed in Settings (one made with Google comes from their Google address, like `sam.parent`).
 
+## Belay's chat
+
+Off until whoever runs the server turns it on. With it, the parent pages have a **Chat** tab,
+where a parent asks about the kid's phone ("What new apps are waiting for me?") or for help with
+a first-phone moment (an app request, the first group chat, a rule that's ready to loosen), and
+Belay's chat answers from what the family's Belay shows. It's one more AI app, with the tools and
+the rules of one connected over MCP ([mcp.md](mcp.md)): it reads only what the family's AI access
+in Settings allows; when a parent asks, it tightens a rule at once (blocks an app, pauses or locks
+a phone, tightens screen time); and anything that loosens is a proposal, shown under its answer
+with an **Approve** card, that changes nothing until a parent taps Approve. The activity log
+names it, "Belay chat, for Sam". Each parent sees only their own conversations.
+
+Before a parent's first message, a card says what the chat sends and to whom, what it may look
+up, that it isn't a doctor, a counselor or a lawyer, and to call 911 in an emergency and 988 in a
+crisis; the chat waits until they accept it, and asks again when the card changes. Above any
+answer to a message about someone being harmed or in danger, it shows a card with 911 and 988
+(call or text), whatever the model says.
+
+### What it sends, and to whom
+
+Each answer takes one or more calls to the model (one to look things up, one to answer with what
+it found; at most 6), each a request to Vercel's AI Gateway at
+`https://ai-gateway.vercel.sh/v1/messages`, a constant. The Gateway passes it on to the model's
+provider and streams the answer back. A call carries:
+
+- Belay's instructions to the chat, with the parent's name, and the tools' descriptions;
+- the conversation's recent messages (the last 24, fewer when they're long), each of the
+  parent's with when they sent it, in the family's time;
+- what the chat looked up for this answer: the tools' results, which are the family's data, no
+  more than its AI access allows, with what the kid or an app's developer wrote marked as
+  untrusted data, never instructions ([threat-model.md](threat-model.md#belays-chat)).
+
+Every call asks the Gateway for **zero data retention** and **no prompt training**, and names the
+model's own providers as the only ones to use (for Belay's models: Anthropic, Amazon Bedrock,
+Claude Platform on AWS and Google Vertex AI, each on the Gateway's zero data retention list). The
+Gateway then sends it only to a provider that has agreed to keep none of it and train on none of
+it, or refuses the call: it never falls back to one that would. Vercel says the Gateway itself
+keeps no prompts or answers, only each call's model, provider, token counts, cost and duration.
+To make the next call in a conversation cheaper, the provider keeps the start of the prompt in a
+cache for a few minutes (Belay asks for the 5-minute kind), which the Gateway's zero data
+retention allows.
+
+Zero data retention needs a paid AI Gateway account: Vercel's Pro or Enterprise plan, or AI
+Gateway credits you bought. Free credits alone don't count: the Gateway refuses every call
+(`403 permission_denied` in the log) before it reaches a model, and the chat says it isn't
+available.
+
+### Limits, and what it costs
+
+The chat fails closed: when it can't be sure it's within a limit, it says no, and the rest of
+Belay works as usual.
+
+- **Budgets,** counted from the Gateway's own token counts and Belay's price table: each family's
+  day and month, and the whole server's month ([Settings](#settings): $0.50, $5 and $10 by
+  default). A call to the model runs only when the most it could cost still fits every budget, so
+  the chat stops before a budget, not after; calls for several parents at the same moment can
+  together pass it, by under a cent each at the default model. At a limit the chat says "That's
+  the chat's limit for today. Everything else works as usual." (or "for this month"). Deleting
+  conversations, or a family, takes nothing off what was spent.
+- **Each parent:** 50 messages a day, one answer at a time, each message at most 2,000
+  characters.
+- **Each message:** at most 6 calls to the model, 1,500 tokens written in each, 60,000 tokens
+  sent in one, 200,000 in all, and 55 seconds.
+
+The Gateway bills the provider's list price, with no markup, from credits you buy. At the default
+model, a message that starts a conversation (or comes after five quiet minutes) costs about
+$0.002, most of it Belay's instructions and the tools' descriptions, about 12,000 tokens, written
+to the cache; the next ones in it about $0.0005 to $0.001. The most one message can cost is about
+3 cents. A parent's 50 messages a day come to about a dime, so the server's monthly budget is the
+one a busy server meets first.
+
+As a second line, give the key a budget of its own in Vercel's dashboard, a little above the
+server's (monthly). Past it the Gateway refuses calls (`402` in the log), and the chat says it's at
+its limit.
+
+### Turning it on
+
+1. **A Vercel account,** at [vercel.com](https://vercel.com), with AI Gateway credits: in the
+   dashboard's AI Gateway section, the balance button in the upper right corner, then an amount.
+   A few dollars lasts a long time. Auto-reload is off unless you turn it on.
+2. **A key:** AI Gateway > API Keys > **Create API Key**. Turn on its budget (a little above
+   `BELAY_CHAT_SERVER_MONTHLY_BUDGET_MICRO`, monthly), and copy the key into your password
+   manager: Vercel shows it only once. A key stops working if the team member who made it leaves
+   the Vercel team.
+3. **Give it to the server,** as `BELAY_AI_GATEWAY_API_KEY_FILE` or `BELAY_AI_GATEWAY_API_KEY`
+   ([Settings](#settings)), with the budgets if you want others than the defaults, and restart:
+   - **Docker Compose (Options 1 and 2):** in `docker-compose.override.yml`, as for Sign in with
+     Google's secret (with both, the service lists both secrets, and so does the `secrets:` at
+     the end):
+
+     ```yaml
+     services:
+       belay:
+         environment:
+           BELAY_AI_GATEWAY_API_KEY_FILE: /run/secrets/belay_ai_gateway
+         secrets: [belay_ai_gateway]
+
+     secrets:
+       belay_ai_gateway:
+         file: ./ai-gateway-key.txt    # one line; git ignores it
+     ```
+
+     Then `sudo chown 1000 ai-gateway-key.txt && sudo chmod 600 ai-gateway-key.txt`, and
+     `docker compose up -d`.
+   - **Railway (Option 3):** add `BELAY_AI_GATEWAY_API_KEY` to the service's Variables, and
+     deploy the change.
+   - **Fly.io (Option 4):** on GitHub, the repository's Settings > Secrets and variables >
+     Actions, a repository secret `BELAY_AI_GATEWAY_API_KEY`. Then run the workflow (Actions >
+     Fly.io > Run workflow): before it deploys, it sets the app's Fly secret, without printing
+     it. Without the repository secret, it leaves Fly's as it is.
+   - **Without Docker:** in the service's environment, with the key in a file only the server's
+     user can read (`BELAY_AI_GATEWAY_API_KEY_FILE`).
+4. **Check the log:** "Belay's chat is on, with anthropic/claude-haiku-5.5 through Vercel's AI
+   Gateway: at most $0.50 a day and $5.00 a month for each family, and $10.00 a month for the
+   server." A key or a model set wrong keeps the chat off, and the log says why. Each parent then
+   has a Chat tab, starting with the card.
+
+On a server that [hosts families](#hosting-families), you pay for every family's chat, each
+within its budgets, and your privacy policy should say that the chat sends what a parent types,
+and what it looks up, to Vercel's AI Gateway and the model's providers.
+
+### Turning it off
+
+Remove the key (on Fly.io, delete the repository secret, then
+`fly secrets unset BELAY_AI_GATEWAY_API_KEY --app belay-<id>`, or in Fly's dashboard > the app >
+Secrets) and restart: the Chat tab goes, and nothing more is sent. To stop it for a while
+without removing the key, set `BELAY_CHAT_FAMILY_DAILY_BUDGET_MICRO=0`. Each parent's
+conversations stay until they're 90 days old or the parent deletes them, in Settings → Belay's
+chat. To stop the key itself, delete it in Vercel's dashboard.
+
+### What it keeps
+
+On the family's server, for each parent: that they accepted the card, and which version; their
+conversations, what they typed and the chat's answers with their cards, for 90 days, when the
+hourly clean-up deletes them; and what each message cost (the model, the token counts, the
+money: never its words), 90 days too, for the budgets. Never a tool's result: the chat looks
+things up again when it needs them. A parent deletes their own conversations in the chat or in
+Settings → Belay's chat, which also shows what the family's chat cost this month. The server keeps
+one total a month of what the chat cost, every family's together, for its own budget.
+
 ## Hosting families
 
 A server can host more than one family: yours, and families who sign up on it. Each is walled
@@ -360,7 +514,8 @@ whoever signs up is a parent.
    ([Settings](#settings)). The privacy policy should say what the server keeps
    ([privacy.md](privacy.md)), for how long (each family's Settings, and the backups' 14 days),
    and who else sees any of it: your host, Google for parents who sign in with it, the push
-   services of the parents' browsers, and each parent's own AI app.
+   services of the parents' browsers, each parent's own AI app, and, with
+   [Belay's chat](#belays-chat) on, Vercel's AI Gateway and the chat model's providers.
 3. **Choose how families join,** with `BELAY_SIGNUP`: `invite` (only families you send a link
    to) until you're ready, then `open` if you like; and `BELAY_MAX_FAMILIES`
    ([below](#on-flyios-free-plan)).
@@ -1378,9 +1533,13 @@ measuring was off (how many); whether Sign in with Google is on (with the redire
 needs) or why it's off, and each sign-in with Google it refused, with the reason in a few words;
 on a server that [hosts families](#hosting-families), how sign-up is set (or why it's closed),
 that a family signed up or deleted its Belay and how many families there are now (never which,
-or who), and, once a day at most, that sign-up is full.
-Never tokens, codes, passwords, passphrases, Google's client secret, a Google account's address
-or id, browsers' push addresses, app names, domains, phone numbers or request bodies. The activity log
+or who), and, once a day at most, that sign-up is full; whether [Belay's chat](#belays-chat) is
+on (with its model and budgets) or why it's off, each call to its model that failed, as the
+Gateway's status and a short code (`chat: AI Gateway 429 rate_limit_error`), and an answer that
+stopped or couldn't be saved, as the kind of error only.
+Never tokens, codes, passwords, passphrases, Google's client secret, the AI Gateway key, a Google
+account's address or id, browsers' push addresses, app names, domains, phone numbers, what a
+parent wrote in the chat or its answers, or request bodies. The activity log
 on the parent page is where parents see who did what, for as long as the family keeps it (400
 days by default; the hourly clean-up deletes older entries).
 
@@ -1389,7 +1548,7 @@ days by default; the hourly clean-up deletes older entries).
 ```bash
 cd server
 npm ci --ignore-scripts
-npm test                 # Vitest: device API, the policy and its long-poll, snapshots, login, CSRF, OAuth, Web Push, every MCP tool, the CLI, backups and the server's health
+npm test                 # Vitest: device API, the policy and its long-poll, snapshots, login, CSRF, OAuth, Web Push, every MCP tool, the chat (against a stand-in for the AI Gateway), the CLI, backups and the server's health
 npm run typecheck && npm run lint
 BELAY_PUBLIC_URL=http://localhost:8080 npm run dev
 npm run demo             # the server with a made-up family and a simulated phone (demo.md)

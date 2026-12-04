@@ -1,3 +1,4 @@
+import { pruneChat } from "./chat/store.js";
 import type { DB, ServerDb } from "./db.js";
 import { endExpiredCaregivers } from "./family/caregivers/changes.js";
 import { pruneCallRecords } from "./family/calls/records.js";
@@ -18,7 +19,8 @@ const DAY = 24 * 3_600_000;
  * arrivals and departures 90, lost-mode fixes until 7 days after lost mode ends, a help request's
  * fix with its request); call records, as the family keeps them (Phase 5: 90 days by default);
  * network days, as the family keeps them (Phase 3's network logging: 30 days by default); mobile
- * data days, as the family keeps them (Phase 13: 90 days by default);
+ * data days, as the family keeps them (Phase 13: 90 days by default); the chat's messages, and
+ * what each cost, after 90 days;
  * the kid's requests that wait for no one any more a year after they last changed (help
  * requests stay until the phone is deleted); and the activity log's entries older than the family
  * keeps it (400 days by default). Phase 12: a caregiver's access whose time came ends (their
@@ -57,6 +59,8 @@ export function cleanUpFamily(db: DB, now: number, changed?: (deviceId: string) 
     pruneCallRecords(db, now, settings.callDays);
     pruneNetwork(db, now, settings.networkDays);
     pruneMobileData(db, now, settings.mobileDataDays);
+    // The chat's messages, and what each cost, after 90 days (chat/store.ts).
+    pruneChat(db, now);
     db.prepare("DELETE FROM audit_log WHERE audit_log.family_id = @family AND at <= ?").run(now - settings.activityDays * DAY);
   }).immediate();
 }

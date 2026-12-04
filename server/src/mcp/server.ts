@@ -51,7 +51,7 @@ import {
   type PolicyContext,
   type Rules,
 } from "../family/policy.js";
-import { LIFTABLE, MAX_PENDING_PROPOSALS, PROPOSAL_KINDS, changeWords, createProposal, listProposals, nothingToLoosen, type ProposalChange } from "../family/proposals.js";
+import { LIFTABLE, MAX_PENDING_PROPOSALS, PROPOSAL_KINDS, changeWords, createProposal, listProposals, nothingToLoosen, type Proposal, type ProposalChange } from "../family/proposals.js";
 import { recoveryState, usableKey } from "../family/recovery.js";
 import { pendingRequestCount, recentRequests, type StoredRequestStatus, unseenHelp } from "../family/requests.js";
 import { registerScreenTimeTools } from "./screentime.js";
@@ -102,6 +102,8 @@ export interface Caller {
   db: DB;
   /** Whether the family is the server's operator's own, which sees the server's health (hosted-belay.md). */
   operatorFamily: boolean;
+  /** Belay's chat (chat/tools.ts) hears of each proposal a tool makes, or finds already waiting, to show its Approve card. */
+  proposed?: (proposal: Proposal) => void;
 }
 
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
@@ -1010,6 +1012,7 @@ export function buildMcpServer(deps: Deps, caller: Caller): McpServer {
         return refusal(`${MAX_PENDING_PROPOSALS} proposals for ${row.name} are already waiting. Ask the parent to look at them on the Proposals page first.`);
       }
       const made = createProposal(db, now, row.id, proposed, reason, { parentId: caller.parentId, clientName: caller.clientName });
+      caller.proposed?.(made.proposal);
       const words = changeWords(proposed, made.proposal.label);
       if (!made.duplicate && deps.limits.noticesPerPhone.hit(row.id).ok) notifyParents(deps, db, proposalNotice(row.name, caller.clientName, words.gerund));
       return result({

@@ -12,13 +12,16 @@ export interface View {
   tz: string;
   now: number;
   path: string;
-  assets: { css: string; js: string; icon: string };
+  /** `chat`: the chat page's own script (web/chat.tsx), on that page alone. */
+  assets: { css: string; js: string; icon: string; chat?: string };
   /** What waits for a parent, for the menu: the kid's requests and AI apps' proposals. */
   waiting?: { requests: number; proposals: number };
   /** `npm run demo`'s server (config's demoBanner): every page says it's a made-up family. */
   demo?: boolean;
   /** The server operator's privacy policy and terms (BELAY_PRIVACY_URL, BELAY_TERMS_URL), for every page's footer. */
   legal?: { privacy: string | null; terms: string | null };
+  /** The server has an AI Gateway key, so the menu has Chat (web/chat.tsx). */
+  chat?: boolean;
 }
 
 /** The footer's links to the operator's privacy policy and terms, when the server has them. */
@@ -42,6 +45,7 @@ export const LegalLinks: FC<{ view: View }> = ({ view }) =>
 
 const NAV = [
   ["/", "Phones", null],
+  ["/chat", "Chat", null],
   ["/requests", "Requests", "requests"],
   ["/proposals", "Proposals", "proposals"],
   ["/stages", "Stages", null],
@@ -67,7 +71,7 @@ export const DemoBanner: FC<{ view: View }> = ({ view }) =>
     </div>
   ) : null;
 
-export const Layout: FC<PropsWithChildren<{ view: View; title: string; narrow?: boolean }>> = ({ view, title, narrow, children }) => (
+export const Layout: FC<PropsWithChildren<{ view: View; title: string; narrow?: boolean; script?: string }>> = ({ view, title, narrow, script, children }) => (
   <html lang="en">
     <head>
       <meta charset="utf-8" />
@@ -81,6 +85,7 @@ export const Layout: FC<PropsWithChildren<{ view: View; title: string; narrow?: 
       <link rel="icon" href={view.assets.icon} type="image/svg+xml" />
       <link rel="stylesheet" href={view.assets.css} />
       <script src={view.assets.js} defer></script>
+      {script && <script src={script} defer></script>}
     </head>
     <body>
       <DemoBanner view={view} />
@@ -96,7 +101,7 @@ export const Layout: FC<PropsWithChildren<{ view: View; title: string; narrow?: 
               Belay
             </a>
             <nav aria-label="Main">
-              {NAV.map(([href, label, count]) => {
+              {NAV.filter(([href]) => href !== "/chat" || view.chat === true).map(([href, label, count]) => {
                 const n = count ? (view.waiting?.[count] ?? 0) : 0;
                 return (
                   <a href={href} aria-current={current(view.path, href) ? "page" : undefined}>

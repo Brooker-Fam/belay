@@ -323,3 +323,42 @@ a.button.call { background: var(--bad-fill); border-color: var(--bad-fill); colo
 .start .later li { margin: 4px 0; }
 .start .later a { padding: 6px 0; white-space: nowrap; }
 .start form.row { margin-top: 8px; }
+/* Belay's chat (web/pages/chat.tsx). The parent's words on the right, Belay's on the left, each
+   keeping its line breaks; a card that goes with an answer as wide as the column. The composer stays
+   in view at the bottom, and above a phone's keyboard: chat.js sets --keyboard from the visual viewport. */
+.chat-actions { margin-bottom: 12px; }
+.chat-actions > a { display: inline-flex; align-items: center; min-height: var(--tap); }
+.chat-earlier { flex-basis: 100%; }
+.chat-earlier ul { list-style: none; padding: 0; margin: 0 0 8px; }
+.chat-earlier li { padding: 2px 0; border-bottom: 1px solid var(--line); }
+.chat-earlier li > a { display: inline-block; padding: 10px 0; }
+.chat-earlier time { color: var(--muted); font-size: 0.85rem; }
+.chat-consent h2 { margin-top: 4px; }
+.chat-consent ul { padding-left: 20px; }
+.chat-empty { margin: 8px 0 16px; }
+ol.chat-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.msg { display: grid; gap: 6px; justify-items: start; min-width: 0; }
+.msg.parent { justify-items: end; }
+.msg .bubble { max-width: min(88%, 42rem); padding: 9px 13px; border-radius: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.parent .bubble { background: var(--accent); color: var(--accent-text); border-bottom-right-radius: 4px; }
+.msg.belay .bubble { background: var(--card); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+.msg > .card, .msg > .notice { width: min(100%, 42rem); margin: 0; }
+.msg > time { padding: 0 4px; }
+.msg > .notice button { margin-top: 4px; }
+.card.chat-help { border: 2px solid var(--bad); }
+.chat-help strong { color: var(--bad); }
+.chat-help p.row { margin: 0; }
+.working { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 2px 4px; color: var(--muted); font-size: 0.9rem; }
+.working .dots { display: inline-flex; gap: 4px; }
+.working .dots i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.35; animation: chat-dot 1.2s infinite ease-in-out; }
+.working .dots i:nth-child(2) { animation-delay: 0.2s; }
+.working .dots i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes chat-dot { 0%, 80%, 100% { opacity: 0.35; transform: none; } 40% { opacity: 1; transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) { .working .dots i { animation: none; opacity: 0.7; } }
+form.composer {
+  position: sticky; bottom: var(--keyboard, 0px); z-index: 1; display: flex; gap: 8px; align-items: flex-end;
+  margin: 12px -16px 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); background: var(--bg); border-top: 1px solid var(--line);
+}
+form.composer textarea { flex: 1; min-width: 0; min-height: var(--tap); max-height: 40vh; resize: none; }
+form.composer button { flex: none; }
+form.composer button:disabled { opacity: 0.6; cursor: progress; }

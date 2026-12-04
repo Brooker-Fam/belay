@@ -50,7 +50,7 @@ const VERIFIER = "v".repeat(50);
 const ALL_SCOPES = Object.fromEntries(Object.keys(AI_SCOPES).map((key) => [key, true])) as Record<AiScope, boolean>;
 
 /** The operator's tables: the server's own, holding no family's rows (docs/design/hosted-belay.md). */
-const OPERATOR_TABLES = ["backup_checks", "backups", "db_sizes", "families", "google_flows", "oauth_clients", "settings", "signup_links"];
+const OPERATOR_TABLES = ["backup_checks", "backups", "chat_spend", "db_sizes", "families", "google_flows", "oauth_clients", "settings", "signup_links"];
 
 const tablesOf = (server: ServerDb) =>
   server

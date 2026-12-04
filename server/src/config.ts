@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DEFAULT_CHAT_MODEL, priceFor } from "./chat/prices.js";
 
 /** Settings that come from the environment (docs/server.md lists them). */
 export interface Config {
@@ -53,6 +54,21 @@ export interface Config {
   privacyUrl: string | null;
   /** BELAY_TERMS_URL: the operator's terms, alike. */
   termsUrl: string | null;
+  /**
+   * The chat on the parent pages (chat/): an AI model through Vercel's AI Gateway, with the
+   * server's own key. Null without one: no Chat tab, no chat route, nothing sent anywhere.
+   */
+  chat: ChatConfig | null;
+}
+
+/** BELAY_AI_GATEWAY_API_KEY (or _KEY_FILE), BELAY_CHAT_MODEL and the chat's budgets (docs/server.md). */
+export interface ChatConfig {
+  /** Sent only to the AI Gateway (chat/gateway.ts); never logged, never on a page. */
+  apiKey: string;
+  /** Always one with a price (chat/prices.ts), so the budgets can count what it costs. */
+  model: string;
+  /** In micro-dollars: each family's per day and per month (in its timezone), and the whole server's per calendar month (UTC). */
+  budgets: { familyDaily: bigint; familyMonthly: bigint; serverMonthly: bigint };
 }
 
 /** BELAY_SIGNUP's choices. */
@@ -192,6 +208,62 @@ export function parseGoogle(env: NodeJS.ProcessEnv, warn: (message: string) => v
   return { clientId, clientSecret };
 }
 
+/** $0.50 a day and $5 a month for each family; $10 a month for the whole server. */
+export const CHAT_BUDGET_DEFAULTS = { familyDaily: 500_000n, familyMonthly: 5_000_000n, serverMonthly: 10_000_000n } as const;
+
+/** An AI Gateway key: printable ASCII, no spaces. */
+const GATEWAY_KEY = /^[\x21-\x7e]{1,512}$/;
+
+/**
+ * A budget in micro-dollars: unset is the default; anything but a whole number is 0, so a typo
+ * closes the chat rather than leaving it without a limit, and `warn` says which.
+ */
+export function budgetFrom(raw: string | undefined, fallback: bigint, name: string, warn: (message: string) => void = () => undefined): bigint {
+  const value = raw?.trim();
+  if (!value) return fallback;
+  if (/^\d{1,15}$/.test(value)) return BigInt(value);
+  warn(`${name} isn't a whole number of micro-dollars, so that budget is 0 and the chat says no until it's fixed.`);
+  return 0n;
+}
+
+/**
+ * The chat: on only with BELAY_AI_GATEWAY_API_KEY, or the file BELAY_AI_GATEWAY_API_KEY_FILE
+ * names (a Docker secret; one final new line is ignored). Set wrong (both forms, a file that
+ * can't be read, a key with spaces, a model Belay has no price for), it stays off and `warn` says
+ * why, never with the key's value. Its budgets fail closed (budgetFrom).
+ */
+export function parseChat(env: NodeJS.ProcessEnv, warn: (message: string) => void = () => undefined): ChatConfig | null {
+  const off = (why: string): null => {
+    warn(`The chat is off: ${why}`);
+    return null;
+  };
+  const direct = env.BELAY_AI_GATEWAY_API_KEY?.trim() ?? "";
+  const path = env.BELAY_AI_GATEWAY_API_KEY_FILE?.trim() ?? "";
+  if (!direct && !path) return null;
+  if (direct && path) return off("both BELAY_AI_GATEWAY_API_KEY and BELAY_AI_GATEWAY_API_KEY_FILE are set. Keep one.");
+  let apiKey = direct;
+  if (path) {
+    try {
+      apiKey = readFileSync(path, "utf8").replace(/\r?\n$/, "").trim();
+    } catch (error) {
+      return off(`couldn't read BELAY_AI_GATEWAY_API_KEY_FILE (${path}): ${error instanceof Error && "code" in error ? String(error.code) : "error"}.`);
+    }
+    if (!apiKey) return off(`the file BELAY_AI_GATEWAY_API_KEY_FILE names (${path}) is empty.`);
+  }
+  if (!GATEWAY_KEY.test(apiKey)) return off("the AI Gateway key has spaces or characters a key doesn't. Copy it again.");
+  const model = env.BELAY_CHAT_MODEL?.trim() || DEFAULT_CHAT_MODEL;
+  if (!priceFor(model)) return off(`Belay has no price for BELAY_CHAT_MODEL (${model.slice(0, 100)}), so it couldn't keep to the budgets. Leave it unset, or use a model in server/src/chat/prices.ts.`);
+  return {
+    apiKey,
+    model,
+    budgets: {
+      familyDaily: budgetFrom(env.BELAY_CHAT_FAMILY_DAILY_BUDGET_MICRO, CHAT_BUDGET_DEFAULTS.familyDaily, "BELAY_CHAT_FAMILY_DAILY_BUDGET_MICRO", warn),
+      familyMonthly: budgetFrom(env.BELAY_CHAT_FAMILY_MONTHLY_BUDGET_MICRO, CHAT_BUDGET_DEFAULTS.familyMonthly, "BELAY_CHAT_FAMILY_MONTHLY_BUDGET_MICRO", warn),
+      serverMonthly: budgetFrom(env.BELAY_CHAT_SERVER_MONTHLY_BUDGET_MICRO, CHAT_BUDGET_DEFAULTS.serverMonthly, "BELAY_CHAT_SERVER_MONTHLY_BUDGET_MICRO", warn),
+    },
+  };
+}
+
 /** A name on one line, as families see it: no control characters. */
 const OPERATOR_NAME = /^\P{Cc}{1,80}$/u;
 
@@ -253,7 +325,7 @@ function parsePort(value: string | undefined): number {
   return port;
 }
 
-/** The settings from the environment. `warn` hears of a setting that's off because it's set wrong (Sign in with Google's, sign-up's). */
+/** The settings from the environment. `warn` hears of a setting that's off because it's set wrong (Sign in with Google's, sign-up's, the chat's). */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, warn: (message: string) => void = () => undefined): Config {
   const publicUrl = parsePublicUrl(env.BELAY_PUBLIC_URL);
   const dataDir = env.BELAY_DATA_DIR?.trim() || "./data";
@@ -270,6 +342,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, warn: (message:
     demoBanner: env.BELAY_DEMO_BANNER === "1",
     google: parseGoogle(env, warn),
     ...parseHosting(env, warn),
+    chat: parseChat(env, warn),
   };
 }
 
@@ -292,6 +365,7 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     operator: null,
     privacyUrl: null,
     termsUrl: null,
+    chat: null,
     ...overrides,
   };
 }

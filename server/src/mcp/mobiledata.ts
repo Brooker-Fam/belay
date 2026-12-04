@@ -267,6 +267,7 @@ export function registerMobileDataTools(server: McpServer, deps: Deps, caller: C
       const nothing = nothingToLoosen(db, row.id, proposed, now);
       if (nothing) return refusal(`Nothing to propose: ${nothing}`);
       const made = createProposal(db, now, row.id, proposed, reason, { parentId: caller.parentId, clientName: caller.clientName });
+      caller.proposed?.(made.proposal);
       const words = changeWords(made.proposal.change, null, phoneLabels(db, row.id));
       if (!made.duplicate && deps.limits.noticesPerPhone.hit(row.id).ok) notifyParents(deps, db, proposalNotice(row.name, caller.clientName, words.gerund));
       return result({

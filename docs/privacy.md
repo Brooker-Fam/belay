@@ -352,7 +352,8 @@ allows it, and only while that screen is open. Camera frames are never stored or
   safe on its own. Unencrypted ones are as private as the server.
 
 The phone only talks to the family's server. The server never sends family data in readable
-form to anyone, and makes only three kinds of outbound request:
+form to anyone but the model of [Belay's chat](server.md#belays-chat), where whoever runs the
+server turned the chat on, and makes only four kinds of outbound request:
 
 - reading the public client metadata document of an allowlisted AI client (claude.ai's)
   when a parent connects it, with no family data in the request;
@@ -372,7 +373,19 @@ form to anyone, and makes only three kinds of outbound request:
   Sign in with Google tells it: which Google account signed in, when, and to which site (the
   family's server, which its client names); never anything about the kid, the phones, the rules
   or what Belay keeps. Belay keeps Google's id for the account, its email address and when it
-  was connected: never a token, nor the name and picture Google's answer also carries.
+  was connected: never a token, nor the name and picture Google's answer also carries;
+- only if whoever runs the server turned on [Belay's chat](server.md#belays-chat), and only for
+  a parent who accepted its card: each step of the chat's answers to that parent, a request
+  through Vercel's AI Gateway to the chat's AI model (Anthropic's, run by Anthropic, Amazon
+  Bedrock, Claude Platform on AWS or Google Vertex AI). It carries Belay's instructions with the
+  parent's name, the conversation's recent messages with when each was sent, and what the chat
+  looked up to answer: family data, no more than Settings' AI access lets any AI app read
+  (location, calls and network are off unless a parent turns them on). This is the one place
+  the server sends family data in readable form. Every request asks for zero data retention and
+  no training on it, and the Gateway sends it only to a provider that agreed to both, or refuses
+  it. Vercel says the Gateway keeps no prompts or answers, only each request's model, provider,
+  token counts, cost and duration; the provider holds the start of a conversation's prompt in a
+  cache for a few minutes, so the next step costs less.
 
 Where the phone is never leaves the family's server either. The server describes a fix by the
 family's own places, by itself, and calls no map, tile or address service. "Open in a map" is a
@@ -442,6 +455,14 @@ sends outside the family's server, and the parent page says so where you choose 
   activity, earlier fixes or the places, lost mode, the activity log, settings, stages, the
   agreement or other caregivers. A help notice to a caregiver's browser carries what a parent's
   does (the phone's name and the kid's words), encrypted end to end. AI apps never see caregivers.
+- **Belay's chat**, only where whoever runs the server turned it on, and only for a parent who
+  accepted its card: what that parent types, and what the chat looks up for them (what an AI app
+  could read, no more), goes to the chat's model through Vercel's AI Gateway, which see it while
+  they answer and are asked on every request to keep none of it (above). Its reads and changes
+  are in the activity log, as "Belay chat, for" the parent, and anything that loosens a rule is a
+  proposal a parent approves. Each parent's conversations are theirs alone: the other parents,
+  caregivers, AI apps and the kid never see them (whoever runs the server can, as everything in
+  the database).
 - **Google**, only for a parent who signs in with Google: that their Google account signed in to
   the family's Belay, and when (above). The activity log says which Google account a parent
   connected or disconnected, and when, for every parent to see. An account a phone's Play Store
@@ -710,6 +731,15 @@ Sign in with Google: a parent's connected Google account (Google's id for it, it
 and when it was connected) stays until they disconnect it, or their account is removed. A
 sign-in with Google under way is kept as hashes only, for 10 minutes at most.
 
+Belay's chat: each parent's conversations (what they typed, and the chat's answers with their
+cards) are kept 90 days, then deleted by the hourly clean-up; the parent can delete them sooner,
+in the chat or in Settings, and removing the parent or deleting the family deletes them too.
+Never what the chat looked up: it reads the family's data again when it needs it. What each
+message cost (the model, the token counts and the money, never its words) is kept 90 days too,
+for the budgets, even after its conversation is deleted. That a parent accepted the chat's card,
+and which version, stays with their account. The server keeps one total a month of what the chat
+cost, every family's together, with nothing about any family in it.
+
 Caregivers (Phase 12): a caregiver's account (their name, the parent's choices, their username and
 password hash, when they joined and last signed in) stays until a parent removes it; one whose
 access ended stays listed so a parent can give access again. Their sessions last 7 days and never
@@ -766,5 +796,7 @@ everything about it, as for any phone.
 
 Some apps are private for good reasons: health, identity, crisis support. Belay's
 instructions to AI apps say not to speculate about the kid from their app choices: describe
-what an app does and its risks, not what it says about the kid. Emergency numbers (911 and
+what an app does and its risks, not what it says about the kid. Belay's chat follows them too,
+and its own instructions say never to score, diagnose or label the kid, guess at their state of
+mind, or guess why they asked for help. Emergency numbers (911 and
 988) always work, in every phase.

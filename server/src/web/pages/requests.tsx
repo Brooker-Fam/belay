@@ -367,9 +367,64 @@ export const RequestsPage: FC<{
   );
 };
 
-const PROPOSAL_STATUS = { pending: "Waiting for you", approved: "Approved", rejected: "Rejected", outdated: "Out of date" } as const;
+export const PROPOSAL_STATUS = { pending: "Waiting for you", approved: "Approved", rejected: "Rejected", outdated: "Out of date" } as const;
 
 const EFFECT_CHIP = { tightens: "chip allowed", loosens: "chip blocked", neither: "chip" } as const;
+
+export type ProposalDetails = { effect: "tightens" | "loosens" | "neither"; words: string }[];
+
+/**
+ * A proposal waiting for a parent: what it changes, who proposed it and why, and Approve or
+ * Reject. On the Proposals page, and under the chat's answer that made it, whose forms carry
+ * `back` (`/chat?thread=…`) so the parent returns to the conversation.
+ */
+export const ProposalCard: FC<{ view: View; p: Proposal; stale?: string; details?: ProposalDetails; back?: string }> = ({ view, p, stale, details, back }) => (
+  <div class="card" id={back ? `proposal-${p.id}` : undefined}>
+    <div class="row spread">
+      <strong>{changeWords(p.change, p.label).title}</strong>
+      <span class="chip waiting">{PROPOSAL_STATUS[p.status]}</span>
+    </div>
+    <p class="small">
+      {p.deviceName}
+      {p.change.kind === "allow_app" && <span class="pkg"> · {p.change.package}</span>}
+    </p>
+    <p class="small muted">
+      Proposed by {p.clientName}
+      {p.parentName && <>, through {p.parentName}'s connection</>}, <Time ms={p.createdAt} tz={view.tz} />. Its reason, in its words:
+    </p>
+    <blockquote class="ai">{p.reason}</blockquote>
+    {details && (
+      <ul class="small">
+        {details.map((c) => (
+          <li>
+            {c.words} <span class={EFFECT_CHIP[c.effect]}>{c.effect === "neither" ? "neither" : c.effect}</span>
+          </li>
+        ))}
+      </ul>
+    )}
+    {stale && (
+      <Notice kind="warn">
+        This is out of date: {stale} Approving it changes nothing; if you still want it, make the change on the phone's page.
+      </Notice>
+    )}
+    <form class="stack" method="post" action={`/proposals/${p.id}/approve`}>
+      <Csrf view={view} />
+      {back && <input type="hidden" name="back" value={back} />}
+      {p.change.kind === "allow_app" && (
+        <>
+          <label for={`note-${p.id}`}>A note shown on the phone (optional)</label>
+          <textarea id={`note-${p.id}`} name="note" maxlength={LIMITS.answerNote}></textarea>
+        </>
+      )}
+      <div class="row">
+        <button type="submit">Approve</button>
+        <button type="submit" class="quiet" formaction={`/proposals/${p.id}/reject`}>
+          Reject
+        </button>
+      </div>
+    </form>
+  </div>
+);
 
 export const ProposalsPage: FC<{
   view: View;
@@ -394,50 +449,7 @@ export const ProposalsPage: FC<{
       {error && <Notice kind="error">{error}</Notice>}
       {pending.length === 0 && <p class="muted">Nothing is waiting for you.</p>}
       {pending.map((p) => (
-        <div class="card">
-          <div class="row spread">
-            <strong>{changeWords(p.change, p.label).title}</strong>
-            <span class="chip waiting">{PROPOSAL_STATUS[p.status]}</span>
-          </div>
-          <p class="small">
-            {p.deviceName}
-            {p.change.kind === "allow_app" && <span class="pkg"> · {p.change.package}</span>}
-          </p>
-          <p class="small muted">
-            Proposed by {p.clientName}
-            {p.parentName && <>, through {p.parentName}'s connection</>}, <Time ms={p.createdAt} tz={view.tz} />. Its reason, in its words:
-          </p>
-          <blockquote class="ai">{p.reason}</blockquote>
-          {details?.get(p.id) && (
-            <ul class="small">
-              {details.get(p.id)?.map((c) => (
-                <li>
-                  {c.words} <span class={EFFECT_CHIP[c.effect]}>{c.effect === "neither" ? "neither" : c.effect}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {stale.has(p.id) && (
-            <Notice kind="warn">
-              This is out of date: {stale.get(p.id)} Approving it changes nothing; if you still want it, make the change on the phone's page.
-            </Notice>
-          )}
-          <form class="stack" method="post" action={`/proposals/${p.id}/approve`}>
-            <Csrf view={view} />
-            {p.change.kind === "allow_app" && (
-              <>
-                <label for={`note-${p.id}`}>A note shown on the phone (optional)</label>
-                <textarea id={`note-${p.id}`} name="note" maxlength={LIMITS.answerNote}></textarea>
-              </>
-            )}
-            <div class="row">
-              <button type="submit">Approve</button>
-              <button type="submit" class="quiet" formaction={`/proposals/${p.id}/reject`}>
-                Reject
-              </button>
-            </div>
-          </form>
-        </div>
+        <ProposalCard view={view} p={p} stale={stale.get(p.id)} details={details?.get(p.id)} />
       ))}
       {decided.length > 0 && (
         <>
