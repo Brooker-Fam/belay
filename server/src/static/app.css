@@ -1,57 +1,53 @@
-/* Belay parent pages. No web fonts, no CDNs: system fonts and this file. */
+/* Belay parent pages, on brand.css's tokens (loaded first): its warm chalk and teal, light and dark.
+   No web fonts, no CDNs: system fonts and these files. Each name here is a brand token, so the
+   pages keep one set of colours with the page about Belay. */
 :root {
   color-scheme: light dark;
-  --bg: #f6f7f5;
-  --card: #ffffff;
-  --text: #1d2521;
-  --muted: #5d6b64;
-  --line: #d9dfdb;
+  --bg: var(--bl-bg);
+  --card: var(--bl-surface);
+  --text: var(--bl-ink);
+  --muted: var(--bl-ink-2);
+  --line: var(--bl-line);
+  --line-strong: var(--bl-line-strong);
   /* A field's or a box's edge: 3:1 against the card and the page, so it can be seen (WCAG 1.4.11). */
-  --field: #7b8781;
-  --accent: #1f6f5c;
-  --accent-text: #ffffff;
-  --ok: #1f7a45;
-  --warn: #a35d00;
-  --bad: #b3261e;
+  --field: var(--bl-field);
+  /* Teal to fill a button with --accent-text on it; --link is teal for words. */
+  --accent: var(--bl-accent);
+  --accent-text: var(--bl-on-accent);
+  --accent-soft: var(--bl-accent-soft);
+  --link: var(--bl-accent-fg);
+  --ok: var(--bl-ok);
+  --warn: var(--bl-warn);
+  --bad: var(--bl-danger);
   /* A red to fill a button or a badge with white words on it: --bad is for words, and in the dark it's light. */
-  --bad-fill: #b3261e;
-  --off: #6b6f72;
-  --chip: #eef2ef;
-  --focus: #2a7de1;
+  --bad-fill: var(--bl-danger-strong);
+  --off: var(--bl-ink-3);
+  --chip: var(--bl-sunken);
+  /* Washes behind a chip or a notice, with --text on them: good, a look, wrong, the kid's words, an AI's. */
+  --tint-ok: var(--bl-sage);
+  --tint-warn: var(--bl-butter);
+  --tint-bad: var(--bl-rose);
+  --tint-kid: var(--bl-sky);
+  --tint-ai: var(--bl-lilac);
+  --focus: var(--bl-focus);
+  --shadow: var(--bl-shadow-sm);
   /* The smallest thing to tap. */
   --tap: 44px;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--bl-font);
   /* The reader's own text size, 16px unless they chose larger: everything else is in rem and em. */
   font-size: 100%;
-  line-height: 1.45;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111614;
-    --card: #1a211e;
-    --text: #e8eeea;
-    --muted: #a3b1aa;
-    --line: #2e3833;
-    --field: #6f7b75;
-    --accent: #5cc3a5;
-    --accent-text: #0b1512;
-    --ok: #6fd39a;
-    --warn: #f0b45c;
-    --bad: #ff8a80;
-    --bad-fill: #c0352c;
-    --off: #9aa0a4;
-    --chip: #243029;
-  }
+  line-height: 1.5;
 }
 * { box-sizing: border-box; }
 /* Buttons set display, which would win over the hidden attribute: app.js shows these when they work. */
 [hidden] { display: none !important; }
 /* A long word (an address, a package name) breaks rather than push the page sideways. */
-body { margin: 0; background: var(--bg); color: var(--text); overflow-wrap: break-word; }
-a { color: var(--accent); }
+body { margin: 0; background: var(--bg); color: var(--text); overflow-wrap: break-word; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+a { color: var(--link); text-decoration-thickness: from-font; text-underline-offset: 0.18em; }
+a:hover { text-decoration-thickness: 2px; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 /* For the keyboard: the first Tab shows it, Enter skips the menu. */
-.skip { position: absolute; left: 16px; top: 8px; z-index: 40; min-height: var(--tap); padding: 10px 16px; border-radius: 8px; background: var(--card); color: var(--accent); font-weight: 600; transform: translateY(-200%); }
+.skip { position: absolute; left: 16px; top: 8px; z-index: 40; min-height: var(--tap); padding: 10px 16px; border-radius: 12px; background: var(--card); color: var(--link); font-weight: 600; box-shadow: var(--shadow); transform: translateY(-200%); }
 .skip:focus { transform: none; }
 /* The menu's icons (web/icons.tsx): lines in the words' colour. */
 svg.icon { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
@@ -61,11 +57,11 @@ svg.icon .icon-fill { fill: currentColor; stroke: none; }
 .bl-mark-tile { fill: var(--accent); }
 .bl-mark-b { fill: none; stroke: var(--accent-text); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
 /* The top of a page: Belay's name, and on a caregiver's page their Sign out. */
-header.top { background: var(--card); border-bottom: 1px solid var(--line); }
-header.top .bar { max-width: 960px; margin: 0 auto; padding: 4px 16px; display: flex; align-items: center; justify-content: space-between; gap: 0 18px; }
-header.top .brand { display: inline-flex; align-items: center; gap: 10px; min-height: var(--tap); font-weight: 700; font-size: 1.15rem; color: var(--text); text-decoration: none; }
+header.top { background: var(--bg); }
+header.top .bar { max-width: 52rem; margin: 0 auto; padding: 8px 16px 0; display: flex; align-items: center; justify-content: space-between; gap: 0 18px; }
+header.top .brand { display: inline-flex; align-items: center; gap: 10px; min-height: var(--tap); font-family: var(--bl-font-display); font-weight: 800; font-size: 1.2rem; letter-spacing: -0.01em; color: var(--text); text-decoration: none; }
 header.top form { margin: 0; }
-.menu-signout button { background: none; border: none; color: var(--accent); font-weight: 600; gap: 8px; padding: 0 4px; }
+.menu-signout button { background: none; border: none; color: var(--link); font-weight: 600; gap: 8px; padding: 0 4px; }
 .menu-signout .icon { width: 20px; height: 20px; }
 /* The menu (Layout in web/ui.tsx). On a phone: a tab bar along the bottom, 56px tall, the page it's
    on in the accent colour with a pill behind its icon; and More, a sheet that slides up over the
@@ -80,7 +76,7 @@ header.top form { margin: 0; }
   .menu-tabs {
     position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; display: flex; justify-content: center;
     padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
-    background: var(--card); border-top: 1px solid var(--line);
+    background: var(--card); border-top: 1px solid var(--line); box-shadow: 0 -10px 28px -18px rgb(31 37 50 / 0.35);
   }
   .menu-tabs > li { flex: 1 1 0; min-width: 0; max-width: 7.5rem; }
   .menu-tabs a {
@@ -89,26 +85,28 @@ header.top form { margin: 0; }
     text-align: center; overflow-wrap: anywhere;
   }
   .menu-tabs .icon { box-sizing: content-box; padding: 2px 14px; border-radius: 999px; transition: background-color 0.2s ease; }
-  .menu-tabs a[aria-current="page"], .menu-tabs a.here { color: var(--accent); }
+  .menu-tabs a[aria-current="page"], .menu-tabs a.here { color: var(--link); }
   .menu-tabs a[aria-current="page"] .icon, .menu-tabs a.here .icon { background: var(--chip); stroke-width: 2.1; }
   .menu-tabs .badge { position: absolute; top: 3px; left: calc(50% + 6px); margin: 0; }
   /* More: hidden until #more is the page's target, or app.js opens it. */
   .more { display: none; }
   .more:target, .more.open { display: block; position: fixed; inset: 0; z-index: 30; }
-  .more-scrim { position: absolute; inset: 0; background: rgb(12 18 15 / 0.45); animation: menu-fade 0.2s ease-out; }
+  .more-scrim { position: absolute; inset: 0; background: rgb(15 18 26 / 0.45); animation: menu-fade var(--bl-dur) var(--bl-ease-out); }
   .more-sheet {
     position: absolute; left: 0; right: 0; bottom: 0; max-width: 32rem; max-height: calc(100% - 2.5rem); margin: 0 auto; overflow-y: auto; overscroll-behavior: contain;
-    padding: 6px 16px calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--bg); border-radius: 24px 24px 0 0;
-    box-shadow: 0 -8px 32px rgb(0 0 0 / 0.2); animation: menu-up 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.04);
+    padding: 8px 16px calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--bg); border-radius: 28px 28px 0 0;
+    box-shadow: var(--bl-shadow-lg); animation: menu-up var(--bl-dur-spring) var(--bl-spring);
   }
+  /* A grabber, as on a phone's own sheets: decoration only. */
+  .more-sheet::before { content: ""; display: block; width: 44px; height: 5px; margin: 0 auto 4px; border-radius: 999px; background: var(--line-strong); }
   .more-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .more-title { margin: 0; font-weight: 700; font-size: 1.15rem; }
+  .more-title { margin: 0; font-family: var(--bl-font-display); font-weight: 800; font-size: 1.25rem; }
   .more-close { display: inline-flex; align-items: center; justify-content: center; width: var(--tap); height: var(--tap); margin-right: -10px; border-radius: 50%; color: var(--muted); }
   .more-list { margin-top: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
   .more-list > li + li { border-top: 1px solid var(--line); }
   .more-list a { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 8px 16px; color: var(--text); font-weight: 500; }
-  .more-list .icon { color: var(--accent); }
-  .more-list a[aria-current="page"] { font-weight: 700; color: var(--accent); }
+  .more-list .icon { color: var(--link); }
+  .more-list a[aria-current="page"] { font-weight: 700; color: var(--link); }
   .more-sheet .menu-signout { margin-top: 12px; }
   .more-sheet .menu-signout button { width: 100%; justify-content: flex-start; gap: 14px; min-height: 52px; padding: 8px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; font-weight: 500; }
   .more-sheet .menu-signout .icon { width: 24px; height: 24px; }
@@ -130,7 +128,7 @@ header.top form { margin: 0; }
   body.shell > :not(header, main, footer) { grid-column: 1 / -1; }
   body.shell > header.top {
     grid-column: 1; grid-row: 2 / span 2; position: sticky; top: 0; align-self: start; height: 100vh; height: 100dvh; overflow-y: auto;
-    display: flex; flex-direction: column; border-bottom: 0; border-right: 1px solid var(--line);
+    display: flex; flex-direction: column; border-right: 1px solid var(--line);
   }
   body.shell > main { grid-column: 2; grid-row: 2; width: 100%; }
   body.shell > footer { grid-column: 2; grid-row: 3; width: 100%; }
@@ -143,8 +141,8 @@ header.top form { margin: 0; }
   .menu-tabs a, .more-list a { display: flex; align-items: center; gap: 12px; min-height: var(--tap); padding: 8px 12px; border-radius: 12px; color: var(--text); font-weight: 500; }
   .menu-tabs a:hover, .more-list a:hover { background: var(--chip); }
   .menu-tabs .icon, .more-list .icon { width: 22px; height: 22px; color: var(--muted); }
-  .menu-tabs a[aria-current="page"], .more-list a[aria-current="page"] { background: var(--chip); color: var(--accent); font-weight: 700; }
-  .menu-tabs a[aria-current="page"] .icon, .more-list a[aria-current="page"] .icon { color: var(--accent); stroke-width: 2.1; }
+  .menu-tabs a[aria-current="page"], .more-list a[aria-current="page"] { background: var(--chip); color: var(--link); font-weight: 700; }
+  .menu-tabs a[aria-current="page"] .icon, .more-list a[aria-current="page"] .icon { color: var(--link); stroke-width: 2.1; }
   .menu-tabs .badge { margin-left: auto; }
   .more-sheet .menu-signout { margin-top: auto; padding-top: 16px; }
   .more-sheet .menu-signout button { width: 100%; justify-content: flex-start; gap: 12px; padding: 8px 12px; border-radius: 12px; color: var(--muted); font-weight: 500; text-align: left; }
@@ -152,66 +150,85 @@ header.top form { margin: 0; }
   .more-sheet .menu-signout .icon { width: 22px; height: 22px; }
   body.shell > main, body.shell > footer { padding-inline: 32px; }
 }
-main { max-width: 960px; margin: 0 auto; padding: 16px; }
-main.narrow { max-width: 460px; padding-top: 40px; }
-footer { max-width: 960px; margin: 0 auto; padding: 16px; color: var(--muted); font-size: 0.85rem; }
-h1 { font-size: 1.5rem; margin: 8px 0 16px; }
-h2 { font-size: 1.15rem; margin: 24px 0 10px; }
-h3 { font-size: 1rem; margin: 16px 0 8px; }
+main { max-width: 52rem; margin: 0 auto; padding: 20px 16px 32px; }
+main.narrow { max-width: 30rem; padding-top: 40px; }
+footer { max-width: 52rem; margin: 0 auto; padding: 8px 16px 24px; color: var(--muted); font-size: 0.875rem; }
+/* Headings in brand.css's rounded face where the device has one; the words in the system's. */
+h1, h2 { font-family: var(--bl-font-display); letter-spacing: -0.015em; text-wrap: balance; }
+h1 { font-size: 1.75rem; font-weight: 800; line-height: 1.15; margin: 4px 0 16px; }
+h2 { font-size: 1.25rem; font-weight: 750; line-height: 1.25; margin: 32px 0 12px; }
+h3 { font-size: 1.0625rem; line-height: 1.3; margin: 20px 0 8px; }
+h4 { font-size: 1rem; margin: 16px 0 6px; }
 /* A heading that's a card's title, the size of the card's words. */
-h2.in-card { font-size: 1rem; margin: 0; }
-p { margin: 0 0 12px; }
+h2.in-card { font-size: 1.125rem; margin: 0; }
+p { margin: 0 0 12px; text-wrap: pretty; }
 .muted { color: var(--muted); }
 .small { font-size: 0.875rem; }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
-.cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+/* A card: white on the warm page (a little lighter in the dark), soft corners, a hairline and a soft shadow. */
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 16px 18px; margin-bottom: 14px; box-shadow: var(--shadow); }
+.cards { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(17.5rem, 1fr)); }
 .cards .card { margin: 0; }
-a.card { display: block; color: inherit; text-decoration: none; }
-a.card:hover { border-color: var(--accent); }
-blockquote { margin: 4px 0 8px; padding-left: 10px; border-left: 3px solid var(--line); white-space: pre-wrap; }
-.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+a.card { display: block; color: inherit; text-decoration: none; transition: transform 0.45s var(--bl-spring-pop), border-color 0.2s ease; }
+a.card:hover { border-color: var(--accent); transform: translateY(-2px); }
+a.card:active { transform: scale(0.99); transition-duration: 0.1s; }
+blockquote { margin: 4px 0 8px; padding: 6px 12px; border-left: 3px solid var(--line-strong); border-radius: 3px 12px 12px 3px; white-space: pre-wrap; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
 .spread { justify-content: space-between; }
-.status { font-weight: 600; }
-/* The dot is inline, so a status with a time in it wraps like a sentence. */
-.status::before { content: ""; display: inline-block; width: 0.625em; height: 0.625em; margin-right: 0.4em; border-radius: 50%; background: currentColor; }
-.status.ok { color: var(--ok); }
-.status.attention { color: var(--warn); }
-.status.silent { color: var(--bad); }
-.status.disconnected, .status.waiting { color: var(--off); }
+/* A phone's state in a pill: a dot and the words, in a colour that reads on its wash. Inline, so a
+   status with a time in it wraps like a sentence. */
+.status { display: inline; padding: 3px 10px 3px 9px; border-radius: 999px; background: var(--chip); font-weight: 650; font-size: 0.9375rem; line-height: 1.5; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.status::before { content: ""; display: inline-block; width: 0.55em; height: 0.55em; margin-right: 0.45em; border-radius: 50%; background: currentColor; vertical-align: 0.05em; }
+.status.ok { color: var(--ok); background: var(--tint-ok); }
+.status.attention { color: var(--warn); background: var(--tint-warn); }
+.status.silent { color: var(--bad); background: var(--tint-bad); }
+.status.disconnected, .status.waiting { color: var(--muted); }
 ul.problems { margin: 6px 0 0; padding-left: 20px; }
 ul.problems li { margin: 2px 0; }
 ul.problems li.tamper { color: var(--bad); font-weight: 600; }
 .notice p:last-child, .notice ul:last-child { margin-bottom: 0; }
-.chip { display: inline-block; background: var(--chip); border-radius: 999px; padding: 1px 9px; font-size: 0.8rem; margin: 2px 4px 2px 0; }
-.chip.new { background: var(--accent); color: var(--accent-text); font-weight: 600; }
-.chip.warn { background: #fde7c8; color: #6b3d00; }
-@media (prefers-color-scheme: dark) { .chip.warn { background: #4a3413; color: #ffd9a1; } }
+/* Chips: short words in a pill. Ink on a wash, so each reads at 4.5:1 in light and dark. */
+.chip { display: inline-block; background: var(--chip); color: var(--text); border-radius: 999px; padding: 1px 10px; font-size: 0.8125rem; font-weight: 600; line-height: 1.45; margin: 2px 4px 2px 0; }
+.chip.new { background: var(--accent); color: var(--accent-text); }
+.chip.warn { background: var(--tint-warn); }
 table { width: 100%; border-collapse: collapse; }
-th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
-th { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
-dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
+th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 0.8125rem; color: var(--muted); font-weight: 650; }
+dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
 dl.facts dt { color: var(--muted); }
 dl.facts dd { margin: 0; }
 .stack { display: grid; gap: 10px; }
-label { font-weight: 600; font-size: 0.9rem; }
+label { font-weight: 600; font-size: 0.9375rem; }
 /* A checkbox or radio with its words: the whole row is the target, 44px at least, and the words wrap beside the box. */
 label.check { font-weight: 400; display: block; position: relative; min-height: var(--tap); padding: 10px 0 10px calc(1.25em + 10px); }
 label.check > input[type=checkbox], label.check > input[type=radio] { position: absolute; left: 0; top: calc(10px + 0.1em); width: 1.25em; height: 1.25em; margin: 0; font-size: inherit; }
 input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
-input[type=text], input[type=password], input[type=search], input[type=number], textarea, select {
-  width: 100%; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--field); border-radius: 8px; padding: 9px 12px; min-height: var(--tap);
+input[type=text], input[type=password], input[type=search], input[type=number], input[type=email], input[type=tel], input[type=url], textarea, select {
+  width: 100%; font: inherit; color: inherit; background: var(--card); border: 1.5px solid var(--field); border-radius: 12px; padding: 10px 14px; min-height: 48px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
+input:focus, textarea:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
 /* 16px at least, or a phone zooms in on the field. */
 input, textarea, select { font-size: max(1em, 1rem); }
-textarea { min-height: 70px; }
+textarea { min-height: 76px; }
+/* Buttons: pills, 48px tall. Teal for the thing to do; a teal wash for the other choices (quiet);
+   a red line for one that takes something away (danger). Each gives a little under a finger. */
 button, .button {
-  font: inherit; font-weight: 600; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-text);
-  border-radius: 8px; padding: 8px 16px; min-height: var(--tap); cursor: pointer; text-decoration: none;
+  font: inherit; font-weight: 650; line-height: 1.25; border: 1.5px solid var(--accent); background: var(--accent); color: var(--accent-text);
+  border-radius: 999px; padding: 10px 20px; min-height: 48px; cursor: pointer; text-decoration: none; gap: 8px;
   display: inline-flex; align-items: center; justify-content: center; text-align: center;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  transition: transform 0.45s var(--bl-spring-pop), filter 0.2s ease, background-color 0.2s ease;
 }
-button.quiet, .button.quiet { background: transparent; color: var(--accent); }
+button:hover, .button:hover { filter: brightness(1.07); }
+button:active, .button:active { transform: scale(0.97); transition-duration: 0.1s; }
+button.quiet, .button.quiet { background: var(--accent-soft); border-color: transparent; color: var(--link); }
 button.danger { background: transparent; border-color: var(--bad); color: var(--bad); }
-button.link { background: none; border: none; color: var(--accent); padding: 0; font-weight: 400; text-decoration: underline; }
+button.link { background: none; border: none; color: var(--link); padding: 0; min-height: var(--tap); font-weight: 400; text-decoration: underline; text-underline-offset: 0.18em; }
+button.link:active { transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  button, .button, a.card, input, textarea, select { transition: none; }
+  button:active, .button:active, a.card:hover, a.card:active { transform: none; }
+}
 /* Sign in with Google, as Google's branding guidelines draw it: their light theme (white, a 1px
    #747775 edge, #1F1F1F words), a pill, 12px before the "G", 10px after it and 12px after the
    words, 14/20 text, a 20px "G" in its own colors. Light in the dark too, so the "G" is always on
@@ -234,11 +251,13 @@ details.other-way[open] > summary { margin-bottom: 6px; }
 /* A link on its own line (back to the phone, an app's name, "Older"): a taller target, the same layout. */
 main > p.small:first-child > a:only-child, a.name, a.go, .barrow > .label > a { display: inline-block; padding: 12px 0; margin: -12px 0; }
 main > p.small:first-child { margin-bottom: 4px; }
-.notice { border-left: 4px solid var(--accent); background: var(--card); padding: 10px 14px; border-radius: 6px; margin-bottom: 14px; }
-.notice.error { border-left-color: var(--bad); }
-.notice.warn { border-left-color: var(--warn); }
+/* A message at the top of a page: a bar down its side and a wash, teal when it went well, amber to
+   look at, red when something's wrong. Plain words on it, at 4.5:1. */
+.notice { border-left: 4px solid var(--accent); background: var(--accent-soft); padding: 12px 16px; border-radius: 4px 16px 16px 4px; margin-bottom: 16px; }
+.notice.error { border-left-color: var(--bad); background: var(--tint-bad); }
+.notice.warn { border-left-color: var(--warn); background: var(--tint-warn); }
 code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.875rem; }
-pre { background: var(--chip); padding: 10px 12px; border-radius: 8px; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+pre { background: var(--chip); padding: 10px 12px; border-radius: 12px; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: clamp(1.25rem, 7vw, 2rem); letter-spacing: 0.12em; font-weight: 700; }
 .qr { background: #fff; padding: 12px; border-radius: 12px; width: min(280px, 100%); }
 .qr svg { display: block; width: 100%; height: auto; }
@@ -269,26 +288,24 @@ form.row.inline input[type=text] { flex: 1 1 14rem; width: auto; min-width: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .card > .change:last-child { border-bottom: none; }
 /* Phase 2: rules, requests, proposals. */
-.badge { display: inline-block; min-width: 1.4em; margin-left: 5px; padding: 0 6px; border-radius: 999px; background: var(--bad-fill); color: #fff; font-size: 0.75rem; font-weight: 700; line-height: 1.5; text-align: center; }
-.chip.waiting { background: var(--accent); color: var(--accent-text); font-weight: 600; }
-.chip.allowed { background: #dcefe3; color: #14532d; }
-.chip.blocked { background: #f9d9d6; color: #7f1d1d; font-weight: 600; }
-@media (prefers-color-scheme: dark) {
-  .chip.allowed { background: #1d3a29; color: #b5ecc8; }
-  .chip.blocked { background: #4a1f1c; color: #ffc9c3; }
-}
-/* The kid's own words, and an AI app's, set apart from everything else. */
-blockquote.kid { border-left-color: var(--accent); background: var(--chip); padding: 6px 10px; border-radius: 0 8px 8px 0; }
-blockquote.ai { border-left-color: var(--warn); background: var(--chip); padding: 6px 10px; border-radius: 0 8px 8px 0; }
+.badge { display: inline-block; min-width: 1.5em; margin-left: 5px; padding: 0 6px; border-radius: 999px; background: var(--bad-fill); color: var(--bl-on-danger); font-size: 0.75rem; font-weight: 750; line-height: 1.5; text-align: center; font-variant-numeric: tabular-nums; }
+.chip.waiting { background: var(--accent); color: var(--accent-text); }
+.chip.allowed { background: var(--tint-ok); }
+.chip.blocked { background: var(--tint-bad); }
+/* The kid's own words, and an AI app's, set apart from everything else, each on its own wash. */
+blockquote.kid { border-left-color: var(--accent); background: var(--tint-kid); }
+blockquote.ai { border-left-color: var(--warn); background: var(--tint-ai); }
 .request { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); display: grid; gap: 6px; }
 .request p, .request blockquote { margin: 0; }
 .request textarea { min-height: 48px; }
 .decide { margin-top: 6px; }
 /* A request first in its card needs no line above it. */
 .card > .request:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
-fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 0; display: grid; gap: 6px; min-width: 0; }
-legend { padding: 0 4px; }
-details > summary { cursor: pointer; color: var(--accent); margin: 0; padding: 10px 0; min-height: var(--tap); }
+/* A group of fields: a soft box with its name inside it (a floated legend is the box's first line,
+   not a gap in its border, so a long one wraps cleanly). */
+fieldset { border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; margin: 0; display: grid; gap: 6px; min-width: 0; }
+legend { float: left; width: 100%; padding: 0; margin: 0 0 2px; font-weight: 650; }
+details > summary { cursor: pointer; color: var(--link); margin: 0; padding: 10px 0; min-height: var(--tap); }
 .card > ul { padding-left: 20px; }
 /* "On this page": a long page's sections. A section's box, jumped to, keeps its heading in view. */
 details.jump { margin: 0 0 4px; }
@@ -353,12 +370,11 @@ svg.hours g:hover .col { opacity: 0.8; }
 .days-picker input { width: 1.25em; height: 1.25em; margin: 0; }
 .by-day { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: 6px; }
 .by-day label { font-weight: 400; font-size: 0.85rem; }
-input[type=time], input[type=date] { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--field); border-radius: 8px; padding: 9px 12px; min-height: var(--tap); }
+input[type=time], input[type=date] { font: inherit; color: inherit; background: var(--card); border: 1.5px solid var(--field); border-radius: 12px; padding: 10px 14px; min-height: 48px; }
 .rule { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .rule:last-child { border-bottom: none; }
 .chip.stage { background: var(--chip); color: var(--muted); }
-.chip.changed { background: #fde7c8; color: #6b3d00; }
-@media (prefers-color-scheme: dark) { .chip.changed { background: #4a3413; color: #ffd9a1; } }
+.chip.changed { background: var(--tint-warn); }
 @media (max-width: 560px) {
   /* Halves: with an auto value column, a large text size squeezed the day's name to a letter a line. */
   .barrow { grid-template-columns: 1fr 1fr; grid-template-areas: "label value" "bar bar"; }
@@ -377,9 +393,9 @@ input[type=time], input[type=date] { font: inherit; color: inherit; background: 
 /* Phase 7: "I need help" stays at the top, set apart, until a parent has seen it. */
 .card.help { border: 2px solid var(--bad); }
 .card.help strong.title { color: var(--bad); }
-.help-banner { border-left: 4px solid var(--bad); background: var(--card); padding: 10px 14px; border-radius: 6px; margin-bottom: 14px; }
+.help-banner { border-left: 4px solid var(--bad); background: var(--tint-bad); padding: 12px 16px; border-radius: 4px 16px 16px 4px; margin-bottom: 16px; }
 .help-banner strong { color: var(--bad); }
-a.button.call { background: var(--bad-fill); border-color: var(--bad-fill); color: #ffffff; }
+a.button.call { background: var(--bad-fill); border-color: var(--bad-fill); color: var(--bl-on-danger); }
 /* Phase 4: where the phone is, in words and numbers; never a map. */
 .coords { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.875rem; }
 .numbers .row input[type=text] { min-width: 0; flex: 1 1 10rem; }
@@ -400,12 +416,8 @@ a.button.call { background: var(--bad-fill); border-color: var(--bad-fill); colo
 .step.done::after { content: ""; position: absolute; left: 0.5rem; top: 0.33rem; width: 0.36rem; height: 0.7rem; border: solid var(--card); border-width: 0 0.16rem 0.16rem 0; transform: rotate(45deg); }
 .step.waiting::before { border-color: var(--warn); border-style: dashed; }
 .step.open::before { border-style: dotted; }
-.chip.state.done { background: #dcefe3; color: #14532d; font-weight: 600; }
-.chip.state.waiting { background: #fde7c8; color: #6b3d00; }
-@media (prefers-color-scheme: dark) {
-  .chip.state.done { background: #1d3a29; color: #b5ecc8; }
-  .chip.state.waiting { background: #4a3413; color: #ffd9a1; }
-}
+.chip.state.done { background: var(--tint-ok); }
+.chip.state.waiting { background: var(--tint-warn); }
 /* A step's links, each 44px tall, in a row that wraps on a phone. */
 .start-steps .links { display: flex; flex-wrap: wrap; gap: 0 18px; margin: 0; }
 .start-steps .links a { display: inline-flex; align-items: center; min-height: var(--tap); }

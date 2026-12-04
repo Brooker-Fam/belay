@@ -4,9 +4,10 @@
  * (web/assets.ts), so it works under the pages' Content-Security-Policy (style-src 'self'):
  * no inline styles, no web fonts, nothing from another site.
  *
- * It's for every page that wants it: the page about Belay (web/landing.tsx) uses it today, and
- * the parent pages can move onto it. Everything is prefixed (--bl-*, .bl-*), so it sits next
- * to app.css without touching it. Put `class="bl-page"` on <body> for the base styles.
+ * It's for every page that wants it: the page about Belay (web/landing.tsx) uses all of it, and
+ * the parent and caregiver pages load it before app.css, which builds their look on its tokens.
+ * Everything is prefixed (--bl-*, .bl-*), so it sits next to app.css without touching it. Put
+ * `class="bl-page"` on <body> for the base styles.
  *
  * Feel: warm and calm, with a playful bounce. Soft rounded cards, generous spacing, big tap
  * targets (54px buttons), springs that settle rather than snap, sheets that slide up from the
@@ -22,8 +23,12 @@
  *   rope      the warm highlight (decorative)  rope-fg   rope-coloured text
  *   rope-strong a fill for buttons            on-rope   text on rope-strong
  *   sun       a yellow for stars and tape      danger    destructive text
+ *   danger-strong a fill for urgent things     on-danger text on danger-strong
+ *   ok        good-news text (green)           warn      needs-a-look text (amber)
+ *   field     a field's edge (3:1 on bg and surface)
  *   focus     focus rings                      toast / on-toast   the toast
- *   sage, sky, peach, lilac, butter, rose: pastel card fills, with ink on them.
+ *   sage, sky, peach, lilac, butter, rose: pastel card fills, with ink on them; ok, warn and
+ *   danger read at 4.5:1 on sage, butter and rose.
  *
  * Type: --bl-font (system UI), --bl-font-display (chunky rounded where the system has one),
  * --bl-font-hand (chalk-scribble labels; decoration only, never long text), and a fluid scale
@@ -60,6 +65,11 @@
   --bl-on-rope: #ffffff;
   --bl-sun: #ffc93c;
   --bl-danger: #b3261e;
+  --bl-danger-strong: #b3261e;
+  --bl-on-danger: #ffffff;
+  --bl-ok: #1a6b3c;
+  --bl-warn: #955200;
+  --bl-field: #857f72;
   --bl-focus: #2b5fd9;
   --bl-toast: #1f2532;
   --bl-on-toast: #f7f1e6;
@@ -146,6 +156,11 @@
     --bl-on-rope: #1f2532;
     --bl-sun: #ffd45e;
     --bl-danger: #ff9b8f;
+    --bl-danger-strong: #c0352c;
+    --bl-on-danger: #ffffff;
+    --bl-ok: #6fd39a;
+    --bl-warn: #f0b45c;
+    --bl-field: #7d7a74;
     --bl-focus: #9dbdff;
     --bl-toast: #2c3446;
     --bl-on-toast: #f3ece0;

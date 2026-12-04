@@ -345,6 +345,15 @@ describe("every parent page's structure", () => {
     expect(all.indexOf(skip ?? all[0]!)).toBeLessThan(all.findIndex((e) => e.tag === "header"));
   });
 
+  it("loads brand.css's tokens before app.css, which is built on them, signed in or not, and on a caregiver's page", async () => {
+    for (const html of [await page("/requests"), await page("/login", false), await (await get(t, "/care", careCookie)).text()]) {
+      const sheets = elements(parseHtml(html))
+        .filter((e) => e.tag === "link" && e.attrs.get("rel") === "stylesheet")
+        .map((e) => (e.attrs.get("href") ?? "").replace(/\?.*$/, ""));
+      expect(sheets).toEqual(["/static/brand.css", "/static/app.css"]);
+    }
+  });
+
   it("has one menu, with every page in it once, and More that works without app.js", async () => {
     const all = elements(parseHtml(await page("/settings")));
     const menus = all.filter((e) => e.tag === "nav" && e.attrs.get("aria-label") === "Main");
@@ -387,12 +396,24 @@ describe("every parent page's structure", () => {
   });
 });
 
-/** The stylesheet's custom properties, light and dark. */
-function themes(css: string): { light: Record<string, string>; dark: Record<string, string> } {
-  const vars = (block: string) => Object.fromEntries([...block.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6})\b/gi)].map((m) => [m[1] ?? "", (m[2] ?? "").toLowerCase()]));
-  const light = vars(/:root\s*\{([^}]*)\}/.exec(css)?.[1] ?? "");
-  const dark = vars(/@media \(prefers-color-scheme: dark\)\s*\{\s*:root\s*\{([^}]*)\}/.exec(css)?.[1] ?? "");
-  return { light, dark: { ...light, ...dark } };
+/**
+ * The stylesheet's custom properties, light and dark: a colour each, as app.css names it, either
+ * itself or brand.css's token (`var(--bl-…)`, the pages' one set of colours), resolved.
+ */
+function themes(css: string, brand: string): { light: Record<string, string>; dark: Record<string, string> } {
+  const vars = (block: string) => Object.fromEntries([...block.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1] ?? "", (m[2] ?? "").trim().toLowerCase()]));
+  const root = (sheet: string) => vars(/:root\s*\{([^}]*)\}/.exec(sheet)?.[1] ?? "");
+  const darkRoot = (sheet: string) => vars(/@media \(prefers-color-scheme: dark\)\s*\{\s*:root\s*\{([^}]*)\}/.exec(sheet)?.[1] ?? "");
+  const tokens = { light: root(brand), dark: { ...root(brand), ...darkRoot(brand) } };
+  const ours = { light: root(css), dark: { ...root(css), ...darkRoot(css) } };
+  const resolve = (theme: "light" | "dark") =>
+    Object.fromEntries(
+      Object.entries(ours[theme]).map(([name, value]) => {
+        const token = /^var\((--bl-[\w-]+)\)$/.exec(value)?.[1];
+        return [name, token ? (tokens[theme][token] ?? "") : value];
+      }),
+    );
+  return { light: resolve("light"), dark: resolve("dark") };
 }
 
 function contrast(a: string, b: string): number {
@@ -406,6 +427,7 @@ function contrast(a: string, b: string): number {
 
 describe("the stylesheet", () => {
   const css = readFileSync(new URL("../src/static/app.css", import.meta.url), "utf8");
+  const brand = readFileSync(new URL("../src/static/brand.css", import.meta.url), "utf8");
 
   it("follows the reader's text size: the root's isn't in px", () => {
     const root = /:root\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
@@ -424,14 +446,17 @@ describe("the stylesheet", () => {
   });
 
   it.each(["light", "dark"] as const)("has the contrast WCAG asks for, %s", (theme) => {
-    const c = themes(css)[theme];
+    const c = themes(css, brand)[theme];
     const need = (fg: string, bg: string, min: number) => {
+      expect(c[fg], fg).toMatch(/^#[0-9a-f]{6}$/);
+      expect(c[bg], bg).toMatch(/^#[0-9a-f]{6}$/);
       expect(contrast(c[fg] ?? "", c[bg] ?? ""), `${fg} on ${bg}`).toBeGreaterThanOrEqual(min);
     };
     for (const bg of ["--bg", "--card"]) {
       need("--text", bg, 4.5);
       need("--muted", bg, 4.5);
       need("--accent", bg, 4.5);
+      need("--link", bg, 4.5);
       need("--bad", bg, 4.5);
       need("--warn", bg, 4.5);
       need("--ok", bg, 4.5);
@@ -442,7 +467,15 @@ describe("the stylesheet", () => {
     }
     need("--text", "--chip", 4.5);
     need("--muted", "--chip", 4.5);
+    need("--link", "--chip", 4.5);
     need("--accent-text", "--accent", 4.5);
+    // A quiet button's words on its teal wash; a notice's, a chip's and a quote's words on theirs.
+    need("--link", "--accent-soft", 4.5);
+    for (const wash of ["--accent-soft", "--tint-ok", "--tint-warn", "--tint-bad", "--tint-kid", "--tint-ai"]) need("--text", wash, 4.5);
+    // A phone's state, in its colour on its own wash.
+    need("--ok", "--tint-ok", 4.5);
+    need("--warn", "--tint-warn", 4.5);
+    need("--bad", "--tint-bad", 4.5);
     expect(contrast("#ffffff", c["--bad-fill"] ?? ""), "white on --bad-fill").toBeGreaterThanOrEqual(4.5);
   });
 });

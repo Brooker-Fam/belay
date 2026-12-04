@@ -30,7 +30,7 @@ const ROOT_FILES = {
 
 export interface Assets {
   /** URLs with a content hash, so browsers can cache them. */
-  urls: { css: string; js: string; icon: string; chat: string; landing: { brand: string; art: string; css: string; js: string } };
+  urls: { css: string; js: string; icon: string; chat: string; brand: string; landing: { brand: string; art: string; css: string; js: string } };
   mount<E extends Env>(app: Hono<E>): void;
 }
 
@@ -51,6 +51,8 @@ export function loadAssets(): Assets {
       js: url("app.js"),
       icon: url("icon.svg"),
       chat: url("chat.js"),
+      // The parent and caregiver pages build on brand.css's tokens: it comes before app.css.
+      brand: url("brand.css"),
       landing: { brand: url("brand.css"), art: url("art.css"), css: url("landing.css"), js: url("landing.js") },
     },
     mount(app) {
