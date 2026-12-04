@@ -471,7 +471,8 @@ const Privacy: FC = () => (
         <h3>Nothing goes out readable</h3>
         <p>
           The server never calls an AI and never sends your family's data anywhere in readable form. It only reaches out for an AI app's public details,
-          when you connect one, and for end-to-end encrypted notifications to your own browser.
+          when you connect one; for end-to-end encrypted notifications to your own browser; and, if you sign in with Google, to Google, to confirm each
+          sign-in.
         </p>
       </li>
       <li class="bl-card">
