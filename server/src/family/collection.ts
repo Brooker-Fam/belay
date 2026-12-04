@@ -120,7 +120,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 /** Removed apps without a parent's allow or block now: a decision keeps its app's row, which says what it's about. */
 const REMOVED_APPS = `apps AS a WHERE a.family_id = @family AND a.device_id = ? AND a.present = 0 AND NOT EXISTS (
   SELECT 1 FROM app_decisions d WHERE d.family_id = a.family_id AND d.device_id = a.device_id AND d.package = a.package AND d.state != 'undecided'
-    AND d.id = (SELECT MAX(id) FROM app_decisions WHERE family_id = a.family_id AND device_id = a.device_id AND package = a.package))`;
+    AND d.id = (SELECT MAX(m.id) FROM app_decisions m WHERE m.family_id = a.family_id AND m.device_id = a.device_id AND m.package = a.package))`;
 
 /** A request with the kid's own words: why they asked, or (Phase 5) the name they gave a contact. */
 const KID_WORDS = "(reason IS NOT NULL OR (kind = 'contact' AND contact_name IS NOT contact_number))";

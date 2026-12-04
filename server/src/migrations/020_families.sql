@@ -346,154 +346,433 @@ CREATE INDEX audit_log_family ON audit_log(family_id);
 CREATE INDEX requests_family ON requests(family_id, status);
 CREATE INDEX proposals_family ON proposals(family_id, status);
 
--- A row that belongs to a phone, a parent, a caregiver or an AI connection is in its family: these refuse
--- any other, so a slip in the code can't put one family's row under another family's phone.
+-- A row is in the family of every row it names: its phone, its parent, its caregiver, its AI connection,
+-- and whoever did it. These refuse any other, as a row is written and as it's changed, and a row never
+-- moves to another family, so a slip in the code can't put one family's row under another family's phone
+-- or name another family's parent in it. (A reference that has family_id in it, as a phone's stage's
+-- does, is its foreign key's own work.) families.test.ts checks every reference is here.
 CREATE TRIGGER access_tokens_family BEFORE INSERT ON access_tokens
   WHEN NEW.family_id IS NOT (SELECT family_id FROM oauth_grants WHERE id = NEW.grant_id)
-  BEGIN SELECT RAISE(ABORT, 'access_tokens: a row is in its AI connection''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'access_tokens: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER access_tokens_family_update BEFORE UPDATE OF family_id, grant_id ON access_tokens
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM oauth_grants WHERE id = NEW.grant_id)
+  BEGIN SELECT RAISE(ABORT, 'access_tokens: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER agent_files_family BEFORE INSERT ON agent_files
+  WHEN (NEW.added_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.added_by))
+  BEGIN SELECT RAISE(ABORT, 'agent_files: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER agent_files_family_update BEFORE UPDATE OF family_id, added_by ON agent_files
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR (NEW.added_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.added_by))
+  BEGIN SELECT RAISE(ABORT, 'agent_files: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER agent_offers_family BEFORE INSERT ON agent_offers
-  WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'agent_offers: a row is in its phone''s family'); END;
+  WHEN (NEW.offered_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.offered_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'agent_offers: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER agent_offers_family_update BEFORE UPDATE OF family_id, offered_by, device_id ON agent_offers
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR (NEW.offered_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.offered_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'agent_offers: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER agreements_family BEFORE INSERT ON agreements
-  WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'agreements: a row is in its phone''s family'); END;
+  WHEN (NEW.created_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.created_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'agreements: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER agreements_family_update BEFORE UPDATE OF family_id, created_by, device_id ON agreements
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR (NEW.created_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.created_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'agreements: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER app_decisions_family BEFORE INSERT ON app_decisions
-  WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'app_decisions: a row is in its phone''s family'); END;
+  WHEN (NEW.parent_id IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.parent_id))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'app_decisions: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER app_decisions_family_update BEFORE UPDATE OF family_id, parent_id, device_id ON app_decisions
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR (NEW.parent_id IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.parent_id))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'app_decisions: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER app_events_family BEFORE INSERT ON app_events
   WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'app_events: a row is in its phone''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'app_events: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER app_events_family_update BEFORE UPDATE OF family_id, device_id ON app_events
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'app_events: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER apps_family BEFORE INSERT ON apps
   WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'apps: a row is in its phone''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'apps: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER apps_family_update BEFORE UPDATE OF family_id, device_id ON apps
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'apps: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER audit_log_family BEFORE INSERT ON audit_log
-  WHEN (NEW.device_id IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id))
-  BEGIN SELECT RAISE(ABORT, 'audit_log: a row is in its phone''s family'); END;
+  WHEN (NEW.caregiver_id IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM caregivers WHERE id = NEW.caregiver_id))
+    OR (NEW.device_id IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id))
+    OR (NEW.parent_id IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.parent_id))
+  BEGIN SELECT RAISE(ABORT, 'audit_log: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER audit_log_family_update BEFORE UPDATE OF family_id, caregiver_id, device_id, parent_id ON audit_log
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR (NEW.caregiver_id IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM caregivers WHERE id = NEW.caregiver_id))
+    OR (NEW.device_id IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id))
+    OR (NEW.parent_id IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.parent_id))
+  BEGIN SELECT RAISE(ABORT, 'audit_log: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER call_numbers_family BEFORE INSERT ON call_numbers
-  WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'call_numbers: a row is in its phone''s family'); END;
+  WHEN (NEW.added_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.added_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'call_numbers: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER call_numbers_family_update BEFORE UPDATE OF family_id, added_by, device_id ON call_numbers
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR (NEW.added_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.added_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'call_numbers: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER call_records_family BEFORE INSERT ON call_records
   WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'call_records: a row is in its phone''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'call_records: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER call_records_family_update BEFORE UPDATE OF family_id, device_id ON call_records
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'call_records: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER call_settings_family BEFORE INSERT ON call_settings
   WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'call_settings: a row is in its phone''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'call_settings: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER call_settings_family_update BEFORE UPDATE OF family_id, device_id ON call_settings
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'call_settings: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER caregiver_links_family BEFORE INSERT ON caregiver_links
-  WHEN NEW.family_id IS NOT (SELECT family_id FROM caregivers WHERE id = NEW.caregiver_id)
-  BEGIN SELECT RAISE(ABORT, 'caregiver_links: a row is in its caregiver''s family'); END;
+  WHEN (NEW.created_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.created_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM caregivers WHERE id = NEW.caregiver_id)
+  BEGIN SELECT RAISE(ABORT, 'caregiver_links: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER caregiver_links_family_update BEFORE UPDATE OF family_id, created_by, caregiver_id ON caregiver_links
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR (NEW.created_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.created_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM caregivers WHERE id = NEW.caregiver_id)
+  BEGIN SELECT RAISE(ABORT, 'caregiver_links: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER caregiver_phones_family BEFORE INSERT ON caregiver_phones
   WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
     OR NEW.family_id IS NOT (SELECT family_id FROM caregivers WHERE id = NEW.caregiver_id)
-  BEGIN SELECT RAISE(ABORT, 'caregiver_phones: a row is in its caregiver''s and its phone''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'caregiver_phones: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER caregiver_phones_family_update BEFORE UPDATE OF family_id, device_id, caregiver_id ON caregiver_phones
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+    OR NEW.family_id IS NOT (SELECT family_id FROM caregivers WHERE id = NEW.caregiver_id)
+  BEGIN SELECT RAISE(ABORT, 'caregiver_phones: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER caregiver_push_family BEFORE INSERT ON caregiver_push
   WHEN NEW.family_id IS NOT (SELECT family_id FROM caregivers WHERE id = NEW.caregiver_id)
-  BEGIN SELECT RAISE(ABORT, 'caregiver_push: a row is in its caregiver''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'caregiver_push: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER caregiver_push_family_update BEFORE UPDATE OF family_id, caregiver_id ON caregiver_push
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM caregivers WHERE id = NEW.caregiver_id)
+  BEGIN SELECT RAISE(ABORT, 'caregiver_push: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER caregiver_sessions_family BEFORE INSERT ON caregiver_sessions
   WHEN NEW.family_id IS NOT (SELECT family_id FROM caregivers WHERE id = NEW.caregiver_id)
-  BEGIN SELECT RAISE(ABORT, 'caregiver_sessions: a row is in its caregiver''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'caregiver_sessions: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER caregiver_sessions_family_update BEFORE UPDATE OF family_id, caregiver_id ON caregiver_sessions
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM caregivers WHERE id = NEW.caregiver_id)
+  BEGIN SELECT RAISE(ABORT, 'caregiver_sessions: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER caregivers_family BEFORE INSERT ON caregivers
+  WHEN (NEW.created_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.created_by))
+    OR (NEW.ended_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.ended_by))
+  BEGIN SELECT RAISE(ABORT, 'caregivers: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER caregivers_family_update BEFORE UPDATE OF family_id, created_by, ended_by ON caregivers
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR (NEW.created_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.created_by))
+    OR (NEW.ended_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.ended_by))
+  BEGIN SELECT RAISE(ABORT, 'caregivers: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER commands_family BEFORE INSERT ON commands
-  WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'commands: a row is in its phone''s family'); END;
+  WHEN (NEW.caregiver_id IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM caregivers WHERE id = NEW.caregiver_id))
+    OR (NEW.issued_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.issued_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'commands: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER commands_family_update BEFORE UPDATE OF family_id, caregiver_id, issued_by, device_id ON commands
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR (NEW.caregiver_id IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM caregivers WHERE id = NEW.caregiver_id))
+    OR (NEW.issued_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.issued_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'commands: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER contact_numbers_family BEFORE INSERT ON contact_numbers
-  WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'contact_numbers: a row is in its phone''s family'); END;
+  WHEN NEW.family_id IS NOT (SELECT family_id FROM contacts WHERE device_id = NEW.device_id AND id = NEW.contact_id)
+  BEGIN SELECT RAISE(ABORT, 'contact_numbers: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER contact_numbers_family_update BEFORE UPDATE OF family_id, device_id, contact_id ON contact_numbers
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM contacts WHERE device_id = NEW.device_id AND id = NEW.contact_id)
+  BEGIN SELECT RAISE(ABORT, 'contact_numbers: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER contacts_family BEFORE INSERT ON contacts
   WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'contacts: a row is in its phone''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'contacts: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER contacts_family_update BEFORE UPDATE OF family_id, device_id ON contacts
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'contacts: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER devices_family_update BEFORE UPDATE OF family_id ON devices
+  WHEN NEW.family_id IS NOT OLD.family_id
+  BEGIN SELECT RAISE(ABORT, 'devices: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER enrollment_codes_family BEFORE INSERT ON enrollment_codes
-  WHEN (NEW.device_id IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id))
-  BEGIN SELECT RAISE(ABORT, 'enrollment_codes: a row is in its phone''s family'); END;
+  WHEN (NEW.used_by_device IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.used_by_device))
+    OR (NEW.created_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.created_by))
+    OR (NEW.device_id IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id))
+  BEGIN SELECT RAISE(ABORT, 'enrollment_codes: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER enrollment_codes_family_update BEFORE UPDATE OF family_id, used_by_device, created_by, device_id ON enrollment_codes
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR (NEW.used_by_device IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.used_by_device))
+    OR (NEW.created_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.created_by))
+    OR (NEW.device_id IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id))
+  BEGIN SELECT RAISE(ABORT, 'enrollment_codes: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER extra_time_family BEFORE INSERT ON extra_time
-  WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'extra_time: a row is in its phone''s family'); END;
+  WHEN (NEW.given_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.given_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'extra_time: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER extra_time_family_update BEFORE UPDATE OF family_id, given_by, device_id ON extra_time
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR (NEW.given_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.given_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'extra_time: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER family_settings_family_update BEFORE UPDATE OF family_id ON family_settings
+  WHEN NEW.family_id IS NOT OLD.family_id
+  BEGIN SELECT RAISE(ABORT, 'family_settings: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER fixes_family BEFORE INSERT ON fixes
   WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'fixes: a row is in its phone''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'fixes: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER fixes_family_update BEFORE UPDATE OF family_id, device_id ON fixes
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'fixes: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER google_accounts_family BEFORE INSERT ON google_accounts
   WHEN NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.parent_id)
-  BEGIN SELECT RAISE(ABORT, 'google_accounts: a row is in its parent''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'google_accounts: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER google_accounts_family_update BEFORE UPDATE OF family_id, parent_id ON google_accounts
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.parent_id)
+  BEGIN SELECT RAISE(ABORT, 'google_accounts: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER handovers_family BEFORE INSERT ON handovers
-  WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'handovers: a row is in its phone''s family'); END;
+  WHEN (NEW.by_parent IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.by_parent))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'handovers: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER handovers_family_update BEFORE UPDATE OF family_id, by_parent, device_id ON handovers
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR (NEW.by_parent IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.by_parent))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'handovers: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER invites_family BEFORE INSERT ON invites
   WHEN NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.created_by)
-  BEGIN SELECT RAISE(ABORT, 'invites: a row is in its parent''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'invites: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER invites_family_update BEFORE UPDATE OF family_id, created_by ON invites
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.created_by)
+  BEGIN SELECT RAISE(ABORT, 'invites: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER location_settings_family BEFORE INSERT ON location_settings
   WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'location_settings: a row is in its phone''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'location_settings: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER location_settings_family_update BEFORE UPDATE OF family_id, device_id ON location_settings
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'location_settings: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER mobile_data_apps_family BEFORE INSERT ON mobile_data_apps
-  WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'mobile_data_apps: a row is in its phone''s family'); END;
+  WHEN NEW.family_id IS NOT (SELECT family_id FROM mobile_data_days WHERE device_id = NEW.device_id AND day = NEW.day)
+  BEGIN SELECT RAISE(ABORT, 'mobile_data_apps: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER mobile_data_apps_family_update BEFORE UPDATE OF family_id, device_id, day ON mobile_data_apps
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM mobile_data_days WHERE device_id = NEW.device_id AND day = NEW.day)
+  BEGIN SELECT RAISE(ABORT, 'mobile_data_apps: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER mobile_data_days_family BEFORE INSERT ON mobile_data_days
   WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'mobile_data_days: a row is in its phone''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'mobile_data_days: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER mobile_data_days_family_update BEFORE UPDATE OF family_id, device_id ON mobile_data_days
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'mobile_data_days: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER mobile_data_settings_family BEFORE INSERT ON mobile_data_settings
-  WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'mobile_data_settings: a row is in its phone''s family'); END;
+  WHEN (NEW.changed_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.changed_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'mobile_data_settings: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER mobile_data_settings_family_update BEFORE UPDATE OF family_id, changed_by, device_id ON mobile_data_settings
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR (NEW.changed_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.changed_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'mobile_data_settings: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER network_days_family BEFORE INSERT ON network_days
   WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'network_days: a row is in its phone''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'network_days: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER network_days_family_update BEFORE UPDATE OF family_id, device_id ON network_days
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'network_days: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER network_lookups_family BEFORE INSERT ON network_lookups
-  WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'network_lookups: a row is in its phone''s family'); END;
+  WHEN NEW.family_id IS NOT (SELECT family_id FROM network_days WHERE device_id = NEW.device_id AND day = NEW.day)
+  BEGIN SELECT RAISE(ABORT, 'network_lookups: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER network_lookups_family_update BEFORE UPDATE OF family_id, device_id, day ON network_lookups
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM network_days WHERE device_id = NEW.device_id AND day = NEW.day)
+  BEGIN SELECT RAISE(ABORT, 'network_lookups: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER network_private_domains_family BEFORE INSERT ON network_private_domains
-  WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'network_private_domains: a row is in its phone''s family'); END;
+  WHEN (NEW.added_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.added_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'network_private_domains: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER network_private_domains_family_update BEFORE UPDATE OF family_id, added_by, device_id ON network_private_domains
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR (NEW.added_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.added_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'network_private_domains: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER network_settings_family BEFORE INSERT ON network_settings
-  WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'network_settings: a row is in its phone''s family'); END;
+  WHEN (NEW.changed_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.changed_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'network_settings: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER network_settings_family_update BEFORE UPDATE OF family_id, changed_by, device_id ON network_settings
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR (NEW.changed_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.changed_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'network_settings: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER oauth_codes_family BEFORE INSERT ON oauth_codes
-  WHEN (NEW.grant_id IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM oauth_grants WHERE id = NEW.grant_id))
+  WHEN NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.parent_id)
+  BEGIN SELECT RAISE(ABORT, 'oauth_codes: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER oauth_codes_family_update BEFORE UPDATE OF family_id, parent_id ON oauth_codes
+  WHEN NEW.family_id IS NOT OLD.family_id
     OR NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.parent_id)
-  BEGIN SELECT RAISE(ABORT, 'oauth_codes: a row is in its AI connection''s and its parent''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'oauth_codes: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER oauth_grants_family BEFORE INSERT ON oauth_grants
   WHEN NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.parent_id)
-  BEGIN SELECT RAISE(ABORT, 'oauth_grants: a row is in its parent''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'oauth_grants: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER oauth_grants_family_update BEFORE UPDATE OF family_id, parent_id ON oauth_grants
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.parent_id)
+  BEGIN SELECT RAISE(ABORT, 'oauth_grants: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER parents_family_update BEFORE UPDATE OF family_id ON parents
+  WHEN NEW.family_id IS NOT OLD.family_id
+  BEGIN SELECT RAISE(ABORT, 'parents: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER phone_help_family BEFORE INSERT ON phone_help
   WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'phone_help: a row is in its phone''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'phone_help: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER phone_help_family_update BEFORE UPDATE OF family_id, device_id ON phone_help
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'phone_help: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER phone_stages_family BEFORE INSERT ON phone_stages
-  WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'phone_stages: a row is in its phone''s family'); END;
+  WHEN (NEW.set_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.set_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'phone_stages: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER phone_stages_family_update BEFORE UPDATE OF family_id, set_by, device_id ON phone_stages
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR (NEW.set_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.set_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'phone_stages: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER place_events_family BEFORE INSERT ON place_events
   WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'place_events: a row is in its phone''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'place_events: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER place_events_family_update BEFORE UPDATE OF family_id, device_id ON place_events
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'place_events: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER places_family BEFORE INSERT ON places
   WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'places: a row is in its phone''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'places: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER places_family_update BEFORE UPDATE OF family_id, device_id ON places
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'places: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER policies_family BEFORE INSERT ON policies
   WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'policies: a row is in its phone''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'policies: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER policies_family_update BEFORE UPDATE OF family_id, device_id ON policies
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'policies: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER proposals_family BEFORE INSERT ON proposals
-  WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'proposals: a row is in its phone''s family'); END;
+  WHEN (NEW.decided_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.decided_by))
+    OR (NEW.parent_id IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.parent_id))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'proposals: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER proposals_family_update BEFORE UPDATE OF family_id, decided_by, parent_id, device_id ON proposals
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR (NEW.decided_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.decided_by))
+    OR (NEW.parent_id IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.parent_id))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'proposals: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER push_subscriptions_family BEFORE INSERT ON push_subscriptions
   WHEN NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.parent_id)
-  BEGIN SELECT RAISE(ABORT, 'push_subscriptions: a row is in its parent''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'push_subscriptions: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER push_subscriptions_family_update BEFORE UPDATE OF family_id, parent_id ON push_subscriptions
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.parent_id)
+  BEGIN SELECT RAISE(ABORT, 'push_subscriptions: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER recovery_keys_family BEFORE INSERT ON recovery_keys
-  WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'recovery_keys: a row is in its phone''s family'); END;
+  WHEN (NEW.created_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.created_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'recovery_keys: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER recovery_keys_family_update BEFORE UPDATE OF family_id, created_by, device_id ON recovery_keys
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR (NEW.created_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.created_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'recovery_keys: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER requests_family BEFORE INSERT ON requests
-  WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'requests: a row is in its phone''s family'); END;
+  WHEN (NEW.seen_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.seen_by))
+    OR (NEW.answered_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.answered_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'requests: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER requests_family_update BEFORE UPDATE OF family_id, seen_by, answered_by, device_id ON requests
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR (NEW.seen_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.seen_by))
+    OR (NEW.answered_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.answered_by))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'requests: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER reviews_family BEFORE INSERT ON reviews
-  WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'reviews: a row is in its phone''s family'); END;
+  WHEN (NEW.parent_id IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.parent_id))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'reviews: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER reviews_family_update BEFORE UPDATE OF family_id, parent_id, device_id ON reviews
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR (NEW.parent_id IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.parent_id))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'reviews: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER screen_time_rules_family BEFORE INSERT ON screen_time_rules
   WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'screen_time_rules: a row is in its phone''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'screen_time_rules: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER screen_time_rules_family_update BEFORE UPDATE OF family_id, device_id ON screen_time_rules
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'screen_time_rules: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER sessions_family BEFORE INSERT ON sessions
   WHEN NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.parent_id)
-  BEGIN SELECT RAISE(ABORT, 'sessions: a row is in its parent''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'sessions: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER sessions_family_update BEFORE UPDATE OF family_id, parent_id ON sessions
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.parent_id)
+  BEGIN SELECT RAISE(ABORT, 'sessions: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER snapshots_family BEFORE INSERT ON snapshots
   WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'snapshots: a row is in its phone''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'snapshots: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER snapshots_family_update BEFORE UPDATE OF family_id, device_id ON snapshots
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'snapshots: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER stages_family BEFORE INSERT ON stages
+  WHEN (NEW.updated_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.updated_by))
+  BEGIN SELECT RAISE(ABORT, 'stages: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER stages_family_update BEFORE UPDATE OF family_id, updated_by ON stages
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR (NEW.updated_by IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.updated_by))
+  BEGIN SELECT RAISE(ABORT, 'stages: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER usage_apps_family BEFORE INSERT ON usage_apps
-  WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'usage_apps: a row is in its phone''s family'); END;
+  WHEN NEW.family_id IS NOT (SELECT family_id FROM usage_days WHERE device_id = NEW.device_id AND day = NEW.day AND zone = NEW.zone)
+  BEGIN SELECT RAISE(ABORT, 'usage_apps: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER usage_apps_family_update BEFORE UPDATE OF family_id, device_id, day, zone ON usage_apps
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM usage_days WHERE device_id = NEW.device_id AND day = NEW.day AND zone = NEW.zone)
+  BEGIN SELECT RAISE(ABORT, 'usage_apps: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER usage_days_family BEFORE INSERT ON usage_days
   WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'usage_days: a row is in its phone''s family'); END;
+  BEGIN SELECT RAISE(ABORT, 'usage_days: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER usage_days_family_update BEFORE UPDATE OF family_id, device_id ON usage_days
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'usage_days: a row stays in its family, and names only its family''s rows'); END;
 CREATE TRIGGER wifi_only_apps_family BEFORE INSERT ON wifi_only_apps
-  WHEN NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
-  BEGIN SELECT RAISE(ABORT, 'wifi_only_apps: a row is in its phone''s family'); END;
+  WHEN (NEW.parent_id IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.parent_id))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'wifi_only_apps: a row stays in its family, and names only its family''s rows'); END;
+CREATE TRIGGER wifi_only_apps_family_update BEFORE UPDATE OF family_id, parent_id, device_id ON wifi_only_apps
+  WHEN NEW.family_id IS NOT OLD.family_id
+    OR (NEW.parent_id IS NOT NULL AND NEW.family_id IS NOT (SELECT family_id FROM parents WHERE id = NEW.parent_id))
+    OR NEW.family_id IS NOT (SELECT family_id FROM devices WHERE id = NEW.device_id)
+  BEGIN SELECT RAISE(ABORT, 'wifi_only_apps: a row stays in its family, and names only its family''s rows'); END;

@@ -287,7 +287,7 @@ export function writeSide(db: DB, deviceId: string, current: CallsSide, desired:
   db.prepare(
     `DELETE FROM call_records WHERE call_records.family_id = @family AND device_id = ? AND contact_id IN (
        SELECT n.contact_id FROM contact_numbers n JOIN call_numbers p ON p.family_id = n.family_id AND p.device_id = n.device_id AND p.number = n.number AND p.kind = 'private'
-       WHERE n.device_id = ?)`,
+       WHERE n.family_id = @family AND n.device_id = ?)`,
   ).run(deviceId, deviceId);
 }
 

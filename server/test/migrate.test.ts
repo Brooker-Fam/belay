@@ -2,6 +2,7 @@
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 import { type ServerDb, inOrder, loadMigrations, migrate } from "../src/db.js";
+import { createFamily } from "../src/tenancy.js";
 
 const T = Date.UTC(2026, 10, 16, 15, 0, 0);
 
@@ -388,6 +389,137 @@ describe("migration 19 (Sign in with Google)", () => {
     db.prepare("DELETE FROM parents WHERE id = 'parent-1'").run();
     expect(db.prepare("SELECT COUNT(*) AS n FROM google_accounts").get()).toEqual({ n: 0 });
     expect(db.prepare("SELECT state_hash FROM google_flows").all()).toEqual([{ state_hash: "state-2" }]);
+  });
+});
+
+/** A database as version 19 left it: before families. */
+function version19(): ServerDb {
+  const db = new Database(":memory:");
+  db.pragma("foreign_keys = ON");
+  migrate(
+    db,
+    loadMigrations().filter((m) => m.version <= 19),
+  );
+  return db;
+}
+
+interface Reference {
+  table: string;
+  from: string;
+  to: string | null;
+}
+
+const tableSql = (db: ServerDb) => db.prepare<[], { name: string; sql: string }>("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all();
+const columnNames = (db: ServerDb, table: string) => db.prepare<[string], { name: string }>("SELECT name FROM pragma_table_info(?)").all(table).map((c) => c.name);
+
+/**
+ * A row in every table, with every column filled: by the first choice its CHECK allows, else by its
+ * type; a reference names the row it refers to (each table's tables first). `given` sets columns.
+ */
+function fillEveryTable(db: ServerDb, given: Record<string, Record<string, unknown>>): void {
+  const tables = tableSql(db);
+  const refs = (table: string) => db.prepare<[string], Reference>('SELECT "table", "from", "to" FROM pragma_foreign_key_list(?) ORDER BY id, seq').all(table);
+  const order: typeof tables = [];
+  const visit = (t: (typeof tables)[number], seen: Set<string>) => {
+    if (order.includes(t) || seen.has(t.name)) return;
+    seen.add(t.name);
+    for (const r of refs(t.name)) {
+      const target = tables.find((x) => x.name === r.table);
+      if (target && target !== t) visit(target, seen);
+    }
+    order.push(t);
+  };
+  for (const t of tables) visit(t, new Set());
+  for (const { name: table, sql } of order) {
+    const row: Record<string, unknown> = {};
+    for (const c of db.prepare<[string], { name: string; type: string }>("SELECT name, type FROM pragma_table_info(?)").all(table)) {
+      const choice =
+        new RegExp(`\\b${c.name}\\s+IN\\s*\\(\\s*('[^']*'|-?\\d+)`).exec(sql)?.[1] ??
+        new RegExp(`\\b${c.name}\\s+BETWEEN\\s+(-?\\d+)`).exec(sql)?.[1] ??
+        new RegExp(`\\b${c.name}\\s*>=\\s*(-?\\d+)`).exec(sql)?.[1];
+      if (choice !== undefined) row[c.name] = choice.startsWith("'") ? choice.slice(1, -1) : Number(choice);
+      else row[c.name] = c.type === "INTEGER" ? T : c.type === "REAL" ? 1.5 : `${table}.${c.name}`;
+    }
+    for (const r of refs(table)) {
+      const to = r.to ?? db.prepare<[string], { name: string }>("SELECT name FROM pragma_table_info(?) WHERE pk = 1").get(r.table)?.name;
+      row[r.from] = r.table === table ? null : (db.prepare(`SELECT "${to}" AS v FROM "${r.table}" LIMIT 1`).get() as { v: unknown } | undefined)?.v;
+    }
+    Object.assign(row, given[table]);
+    const names = Object.keys(row);
+    db.prepare(`INSERT INTO "${table}" (${names.map((n) => `"${n}"`).join(", ")}) VALUES (${names.map(() => "?").join(", ")})`).run(...Object.values(row));
+  }
+}
+
+/** Each table's rows, as text, with only these columns (each table's own, by default). */
+function contents(db: ServerDb, columns: Record<string, string[]> = {}): Record<string, string[]> {
+  return Object.fromEntries(
+    tableSql(db).map(({ name }) => {
+      const cols = columns[name] ?? columnNames(db, name);
+      const rows = db.prepare(`SELECT ${cols.map((c) => `"${c}"`).join(", ")} FROM "${name}"`).all();
+      return [name, rows.map((r) => JSON.stringify(r)).sort()];
+    }),
+  );
+}
+
+/** The settings that are a family's (020 moves them to family_settings); the rest are the operator's. */
+const FAMILY_KEYS = ["timezone", "ai_scopes", "digest_sent"];
+
+describe("migration 20 (families)", () => {
+  it("puts every row of a server from before families in its one family, the operator's own, each row as it was", () => {
+    const db = version19();
+    // Every table has a row: the server's parent, phone, apps, rules, caregiver, AI connection, backups…
+    const nextStage = (db.prepare("SELECT COALESCE(MAX(number), 0) + 1 AS n FROM stages").get() as { n: number }).n;
+    fillEveryTable(db, {
+      parents: { created_at: T - 1000 },
+      stages: { id: "stage-1", number: nextStage },
+      requests: { kind: "help" },
+      call_records: { number: null },
+    });
+    const setting = db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value");
+    setting.run("timezone", '"America/New_York"');
+    setting.run("ai_scopes", '{"apps":true}');
+    setting.run("digest_sent", '"2026-11-15"');
+    setting.run("vapid", '{"jwk":{}}');
+    const before = contents(db);
+    const columns = Object.fromEntries(Object.keys(before).map((t) => [t, columnNames(db, t)]));
+    const empty = Object.entries(before).filter(([, rows]) => rows.length === 0);
+    expect(empty).toEqual([]);
+
+    migrate(db);
+    expect(db.pragma("user_version", { simple: true })).toBe(loadMigrations().at(-1)?.version);
+    // One family, the operator's own, begun when its first parent was made.
+    const families = db.prepare("SELECT id, created_at, how, operator, disabled_at FROM families").all() as { id: string }[];
+    expect(families).toEqual([{ id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/), created_at: T - 1000, how: "before_families", operator: 1, disabled_at: null }]);
+    const family = families[0]?.id;
+    // Every row is in it, as it was; the family's settings are its own, and the operator's stay the server's.
+    const now = contents(db, columns);
+    const after = Object.fromEntries(Object.keys(before).map((t) => [t, now[t]]));
+    const settings = (rows: string[] | undefined, family: boolean) => (rows ?? []).filter((r) => FAMILY_KEYS.includes((JSON.parse(r) as { key: string }).key) === family);
+    expect(after.settings).toEqual(settings(before.settings, false));
+    expect({ ...after, settings: [] }).toEqual({ ...before, settings: [] });
+    expect(db.prepare("SELECT family_id, key, value FROM family_settings ORDER BY key").all()).toEqual([
+      { family_id: family, key: "ai_scopes", value: '{"apps":true}' },
+      { family_id: family, key: "digest_sent", value: '"2026-11-15"' },
+      { family_id: family, key: "timezone", value: '"America/New_York"' },
+    ]);
+    for (const { name } of tableSql(db)) {
+      if (!columnNames(db, name).includes("family_id")) continue;
+      expect(db.prepare(`SELECT COUNT(*) AS n FROM "${name}" WHERE family_id IS NOT ?`).get(family), name).toEqual({ n: 0 });
+    }
+    expect(db.pragma("foreign_key_check")).toEqual([]);
+    expect(db.pragma("integrity_check", { simple: true })).toBe("ok");
+  });
+
+  it("gives a new, empty database no family and no stage: the setup link or a sign-up makes the first, with its own Off belay", () => {
+    const db = version19();
+    db.prepare("INSERT INTO settings (key, value) VALUES ('timezone', '\"Europe/Paris\"'), ('vapid', '{\"jwk\":{}}')").run();
+    migrate(db);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM families").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM stages").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM family_settings").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT key FROM settings").all()).toEqual([{ key: "vapid" }]);
+    const first = createFamily(db, T, "setup", { operator: true });
+    expect(db.prepare("SELECT family_id, id, number, off_belay FROM stages").all()).toEqual([{ family_id: first.familyId, id: "off-belay", number: 1, off_belay: 1 }]);
   });
 });
 

@@ -273,7 +273,7 @@ function prune(db: DB, deviceId: string): void {
     db.prepare("DELETE FROM app_events WHERE app_events.family_id = @family AND rowid IN (SELECT rowid FROM app_events WHERE app_events.family_id = @family AND device_id = ? ORDER BY received_at, rowid LIMIT ?)").run(deviceId, changes);
   }
   db.prepare(
-    `DELETE FROM apps WHERE apps.family_id = @family AND rowid IN (SELECT a.rowid FROM apps a WHERE a.device_id = ? AND a.present = 0
+    `DELETE FROM apps WHERE apps.family_id = @family AND rowid IN (SELECT a.rowid FROM apps a WHERE a.family_id = @family AND a.device_id = ? AND a.present = 0
        AND NOT EXISTS (SELECT 1 FROM app_decisions d WHERE d.family_id = a.family_id AND d.device_id = a.device_id AND d.package = a.package)
        AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.family_id = a.family_id AND r.device_id = a.device_id AND r.package = a.package)
        ORDER BY a.removed_at DESC, a.rowid DESC LIMIT -1 OFFSET ?)`,

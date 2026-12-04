@@ -263,7 +263,7 @@ export interface ChangeFilter {
 
 /** App changes, newest first. */
 export function listChanges(db: DB, filter: ChangeFilter): Change[] {
-  const where: string[] = ["e.family_id = @family"];
+  const where: string[] = [];
   const args: (string | number)[] = [];
   if (filter.deviceId) {
     where.push("e.device_id = ?");
@@ -294,7 +294,7 @@ export function listChanges(db: DB, filter: ChangeFilter): Change[] {
        FROM app_events e
        JOIN devices d ON d.family_id = e.family_id AND d.id = e.device_id
        LEFT JOIN apps a ON a.family_id = e.family_id AND a.device_id = e.device_id AND a.package = e.package
-       WHERE ${where.join(" AND ")}
+       WHERE e.family_id = @family${where.map((w) => ` AND ${w}`).join("")}
        ORDER BY e.at DESC, e.rowid DESC LIMIT ?`,
     )
     .all(...args, filter.limit);

@@ -198,7 +198,7 @@ export function checkAnswer(db: DB, deviceId: string, commandId: string, opts: {
       `SELECT ${FIX_COLUMNS.split(", ")
         .map((c) => `f.${c}`)
         .join(", ")} FROM fixes f JOIN commands c ON c.family_id = f.family_id AND c.device_id = f.device_id AND c.id = f.command_id
-       WHERE f.device_id = ? AND f.reason = 'on_demand' AND c.kind = 'locate_now'
+       WHERE f.family_id = @family AND f.device_id = ? AND f.reason = 'on_demand' AND c.kind = 'locate_now'
          AND c.issued_at >= (SELECT issued_at FROM commands WHERE commands.family_id = @family AND device_id = ? AND id = ?)
          AND c.issued_at <= ? + (SELECT issued_at FROM commands WHERE commands.family_id = @family AND device_id = ? AND id = ?)
        ORDER BY MIN(f.at, f.received_at + ${FIX_SKEW_MS}) DESC, f.rowid DESC LIMIT 1`,
