@@ -160,9 +160,22 @@ workflow):
    it, and continue with [guide.md](guide.md). The repository's Actions logs are public, so the
    workflow never prints the server's log, and hides any setup link in flyctl's output.
 
+**Your own domain:** set `DOMAIN` in `.github/workflows/fly.yml` (empty for the fly.dev address
+only), and at your domain's registrar make these DNS records, with the addresses from
+`fly ips list --app belay-<id>` (or the workflow's log, which prints the records Fly wants until
+the domain works): an `A` record for the bare domain to the app's shared IPv4 address, an `AAAA`
+record for it to the app's IPv6 address, and a `CNAME` for `www` to `belay-<id>.fly.dev`. Delete
+any parking records the registrar added. The workflow asks Fly for certificates for both names
+(Fly's first 10 are free), and once `https://<your domain>` answers as your server, it moves the
+server there (`BELAY_PUBLIC_URL`) on its next run; until then the fly.dev address stays in use.
+From then on the fly.dev and `www` names send visitors on to it (`BELAY_REDIRECT_FROM`). Run the
+workflow again by hand once the records are in. If you sign in with Google, add
+`https://<your domain>/auth/google/callback` to the OAuth client's redirect URIs too.
+
 **Staying free:** after each deploy the workflow checks there's one Machine of that size, one
-1 GB volume and no dedicated IPv4 address ($2 a month): it scales extra Machines back to one and
-releases a dedicated address, and fails if anything else would cost more. Fly bills the whole
+1 GB volume, no dedicated IPv4 address ($2 a month) and no more than 10 certificates: it scales
+extra Machines back to one and releases a dedicated address, and fails if anything else would
+cost more. Fly bills the whole
 month once usage passes $5, so don't add Machines, volumes or Fly's extras to this app. Belay's
 own traffic is far below the roughly 58 GB of data transfer the rest of the $5 covers. Fly keeps
 daily snapshots of the volume for 5 days, free up to 10 GB.
@@ -186,6 +199,7 @@ HTTPS ends at Fly's proxy, so Fly can see the traffic as well as the disk.
 | `BELAY_HOST` | `0.0.0.0` in the image, `127.0.0.1` otherwise | Address to listen on. |
 | `BELAY_PORT` | `8080` | Port to listen on. |
 | `BELAY_TRUST_PROXY` | off | `1` when exactly one reverse proxy (Caddy, a tunnel) is in front: client addresses for rate limits then come from the last `X-Forwarded-For` entry. `x-real-ip` on Railway, whose edge sets `X-Real-IP` ([Option 3](#option-3-railway-no-server-to-look-after)). `fly-client-ip` on Fly.io, whose proxy sets `Fly-Client-IP` and puts the app's own address last in `X-Forwarded-For` ([Option 4](#option-4-flyio-deployed-from-github-free)). Leave it off if clients can reach the server directly, or they could pretend to be anyone. Any other value stops the server. |
+| `BELAY_REDIRECT_FROM` | none | Other names that reach the server, comma-separated host names, like `www.belay.example.org` or the host's own address: a visit to one goes on to the same page at `BELAY_PUBLIC_URL` (a temporary redirect), where sign-in and every form work. `/healthz` and the device API answer on every name, so a phone keeps the address it enrolled with. The public URL's own name is refused. |
 | `BELAY_EXTRA_REDIRECT_URIS` | none | More OAuth redirect URIs to allow, comma-separated and exact, for MCP clients other than Claude. They get no refresh tokens. |
 | `BELAY_BACKUP_PASSPHRASE` | none | Encrypts the daily backups with this passphrase, at least 15 characters ([Encrypted backups](#encrypted-backups)). Without it they're plain SQLite files. Prefer the `_FILE` form. |
 | `BELAY_BACKUP_PASSPHRASE_FILE` | none | A file that holds the passphrase instead, like a Docker secret (`/run/secrets/belay_backup`); a final new line is ignored. Set one of the two, not both. |

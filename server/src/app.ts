@@ -4,7 +4,7 @@ import { routePath } from "hono/route";
 import { careRoutes } from "./care/routes.js";
 import type { Deps } from "./deps.js";
 import { deviceRoutes } from "./device/routes.js";
-import type { Bindings } from "./http.js";
+import { type Bindings, redirectFrom } from "./http.js";
 import { mcpRoutes } from "./mcp/routes.js";
 import { oauthRoutes } from "./oauth/routes.js";
 import { healthz } from "./ops/health.js";
@@ -17,6 +17,9 @@ export function createApp(deps: Deps): Hono<{ Bindings: Bindings }> {
 
   // 200 while the process is up, saying "ok" or why not; ?strict=1 answers 503 for an urgent problem (ops/health.ts).
   app.get("/healthz", healthz(deps));
+  // The server's other names (BELAY_REDIRECT_FROM) send a visitor on to the public URL; /healthz
+  // answers on every name, for the host's own checks.
+  app.use("*", redirectFrom(deps.config));
   assets.mount(app);
   // The device API sets its own limits per endpoint, and the parent pages theirs.
   const tooLarge = bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.json({ error: "too_large", error_description: "The request is too large" }, 413) });

@@ -19,6 +19,11 @@ export interface Config {
   trustProxy: TrustProxy;
   /** Extra OAuth redirect URIs to allow, exactly as written. They get no refresh tokens. */
   extraRedirectUris: string[];
+  /**
+   * Other names that reach this server (BELAY_REDIRECT_FROM), like a www name or the host's own
+   * address: a visit to one goes on to the same page at the public URL. Lowercase host names.
+   */
+  redirectFrom: string[];
   /** Cookies get the Secure flag (and the __Host- prefix) when the public URL is https. */
   secureCookies: boolean;
   /**
@@ -97,6 +102,27 @@ function parseRedirects(value: string | undefined): string[] {
   });
 }
 
+const HOST_NAME = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/**
+ * BELAY_REDIRECT_FROM: other host names that reach this server, comma-separated, like
+ * www.belay.example.org or the host's own address (docs/server.md). Never the public URL's own
+ * name, which would send every visit round in a loop.
+ */
+export function parseRedirectFrom(value: string | undefined, publicUrl: string): string[] {
+  if (!value?.trim()) return [];
+  const own = new URL(publicUrl).hostname;
+  return value
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((host) => host !== "")
+    .map((host) => {
+      if (!HOST_NAME.test(host)) throw new ConfigError(`BELAY_REDIRECT_FROM must list host names, like www.belay.example.org, not: ${host}`);
+      if (host === own) throw new ConfigError(`BELAY_REDIRECT_FROM can't include the public URL's own name (${host}): every visit would go round in a loop`);
+      return host;
+    });
+}
+
 function parsePort(value: string | undefined): number {
   if (!value) return 8080;
   const port = Number(value);
@@ -115,6 +141,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: parsePort(env.BELAY_PORT),
     trustProxy: parseTrustProxy(env.BELAY_TRUST_PROXY),
     extraRedirectUris: parseRedirects(env.BELAY_EXTRA_REDIRECT_URIS),
+    redirectFrom: parseRedirectFrom(env.BELAY_REDIRECT_FROM, publicUrl),
     secureCookies: publicUrl.startsWith("https:"),
     demoBanner: env.BELAY_DEMO_BANNER === "1",
   };
@@ -130,6 +157,7 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     port: 8080,
     trustProxy: "x-forwarded-for",
     extraRedirectUris: [],
+    redirectFrom: [],
     secureCookies: true,
     demoBanner: false,
     ...overrides,
