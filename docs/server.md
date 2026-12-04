@@ -474,7 +474,11 @@ few minutes.
 
 On a server that [hosts families](#hosting-families), you pay for every family's chat, each
 within its budgets, and your privacy policy should say that the chat sends what a parent types,
-and what it looks up, to Vercel's AI Gateway and the model's providers.
+and what it looks up, to Vercel's AI Gateway and the model's providers. The server's monthly
+budget is every family's together, first come, first served: with the defaults, two families
+at their monthly budget reach it, and then the chat stops for every family until the next
+month. For each family to have its whole month, set it to at least the number of families
+times a family's monthly budget (with `BELAY_MAX_FAMILIES` set, that's a number you know).
 
 ### Turning it off
 
