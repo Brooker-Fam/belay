@@ -592,6 +592,7 @@ input.short { max-width: 8rem; }
 details.about { margin: -4px 0 12px; }
 details.about ul { margin: 0 0 8px; padding-left: 20px; }
 details.about li { margin: 4px 0; }
+.card > details.about:last-child { margin-bottom: 0; }
 /* Stages (web/pages/stages.tsx): the family's stages as a route, as Getting started climbs its
    steps. A hold for each, in colour where a phone is on it, Off belay's flag at the end, and the
    rope from the first to the last, through the rows and behind the holds. */
@@ -616,6 +617,8 @@ main .anchor-pennant { animation: none; }
 .off-belay > p:last-child { margin-bottom: 0; }
 ul.unlocks { margin: 0; padding-left: 20px; }
 ul.unlocks li { margin: 4px 0; }
+/* Mobile data's Wi-Fi only: room between its two ways to add an app, and the words under them. */
+#wifi-only > form.row { margin-bottom: 16px; }
 /* Belay's chat (web/pages/chat.tsx). The parent's words on the right, Belay's on the left, each
    keeping its line breaks; a card that goes with an answer as wide as the column. The composer stays
    in view at the bottom, and above a phone's keyboard: chat.js sets --keyboard from the visual viewport. */

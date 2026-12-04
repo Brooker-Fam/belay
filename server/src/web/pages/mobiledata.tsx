@@ -43,15 +43,23 @@ export interface MobileDataPageData {
 /** A width class for a bar: 0 to 100, at least 1 for anything above zero (app.css has them all). */
 const width = (value: number, max: number) => `w${value <= 0 || max <= 0 ? 0 : Math.max(1, Math.min(100, Math.round((value / max) * 100)))}`;
 
+/** What Wi-Fi only does and doesn't cover: the warning in view, the rest folded under it. */
 const WhatItCovers: FC = () => (
-  <p class="small">
-    A Wi-Fi-only app can't use mobile data, or any other Wi-Fi that Android counts as metered, like another phone's hotspot. On other Wi-Fi it works as
-    usual. Android keeps it off, on the phone, even offline; the kid sees which apps are Wi-Fi only under This phone's rules. It doesn't cover a download an
-    app hands to Android's download manager, or app updates, which come through Play: to keep updates off mobile data too, make Google Play (
-    <span class="pkg">com.android.vending</span>) Wi-Fi only, or set Play's own download preference to Wi-Fi only. Belay never makes the phone app, texting,
-    the keyboard, the home screen or Android's own parts Wi-Fi only: calls, texts, 911 and 988 always work. Think twice before making the browser or a maps
-    app Wi-Fi only: 988's chat runs in the browser, and a kid who's lost away from Wi-Fi needs the map.
-  </p>
+  <>
+    <p class="small">
+      Think twice before making the browser or a maps app Wi-Fi only: 988's chat runs in the browser, and a kid who's lost away from Wi-Fi needs the map.
+    </p>
+    <details class="about">
+      <summary>What Wi-Fi only covers</summary>
+      <p class="small">
+        A Wi-Fi-only app can't use mobile data, or any other Wi-Fi that Android counts as metered, like another phone's hotspot. On other Wi-Fi it works as
+        usual. Android keeps it off, on the phone, even offline; the kid sees which apps are Wi-Fi only under This phone's rules. It doesn't cover a download
+        an app hands to Android's download manager, or app updates, which come through Play: to keep updates off mobile data too, make Google Play (
+        <span class="pkg">com.android.vending</span>) Wi-Fi only, or set Play's own download preference to Wi-Fi only. Belay never makes the phone app,
+        texting, the keyboard, the home screen or Android's own parts Wi-Fi only: calls, texts, 911 and 988 always work.
+      </p>
+    </details>
+  </>
 );
 
 /** What the phone says about one Wi-Fi-only app, in a few words. */
@@ -136,16 +144,19 @@ const MeasuringCard: FC<{ view: View; data: MobileDataPageData }> = ({ view, dat
       ) : (
         <p>Measuring is off: the phone sends nothing about how much mobile data apps use.</p>
       )}
-      <p class="small">
-        Android counts it on the phone: each app's bytes on mobile data, and the phone's total on Wi-Fi, never which websites or Wi-Fi networks, or anything
-        inside the traffic. The phone app, texting and Android's own parts are counted together, never one by one. The phone sends today so far at noon and
-        at 6 PM (its own time), counted up to then, and each day once more when it's over, never anything from before measuring turned on: never by the hour.
-        The kid's phone lists it under "What your parent can see" while it's on. The server keeps it {data.mobileDataDays} days (
-        <a href="/settings">Settings</a>).{" "}
-        {data.aiReads
-          ? "AI apps you connected may read each day once it's over, never today so far: that's on in Settings."
-          : "AI apps can't read it unless you allow that in Settings."}
-      </p>
+      <details class="about">
+        <summary>What the phone counts, and who sees it</summary>
+        <p class="small">
+          Android counts it on the phone: each app's bytes on mobile data, and the phone's total on Wi-Fi, never which websites or Wi-Fi networks, or
+          anything inside the traffic. The phone app, texting and Android's own parts are counted together, never one by one. The phone sends today so far
+          at noon and at 6 PM (its own time), counted up to then, and each day once more when it's over, never anything from before measuring turned on:
+          never by the hour. The kid's phone lists it under "What your parent can see" while it's on. The server keeps it {data.mobileDataDays} days (
+          <a href="/settings">Settings</a>).{" "}
+          {data.aiReads
+            ? "AI apps you connected may read each day once it's over, never today so far: that's on in Settings."
+            : "AI apps can't read it unless you allow that in Settings."}
+        </p>
+      </details>
       {!on && data.keptDays > 0 && (
         <p class="small muted">
           The server still keeps {data.keptDays} day{data.keptDays === 1 ? "" : "s"} of it from before, until {data.keptDays === 1 ? "it's" : "they're"}{" "}
