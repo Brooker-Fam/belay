@@ -43,7 +43,8 @@ import type { Deps } from "../deps.js";
 import { cancelCode, createEnrollmentCode, pendingCodes } from "../device/enroll.js";
 import { LIMITS as DEVICE_LIMITS, packageName } from "../device/schemas.js";
 import { type App, getApp, listApps, listChanges, markReviewed, reviewHistory, appCounts } from "../family/apps.js";
-import { AgentFileError, addAgentFile, getAgentFile, listAgentFiles, offerAgent, withdrawOffer } from "../family/agent.js";
+import { AgentFileError, addAgentFile, getAgentFile, listAgentFiles, offerAgent, removeFamilyAgentFiles, withdrawOffer } from "../family/agent.js";
+import { handoverOf } from "../family/offbelay/store.js";
 import { makePhoneRecoveryKey, recoveryState, usableKey } from "../family/recovery.js";
 import { issueCommand, listCommands } from "../family/commands.js";
 import { type DeviceView, deleteDevice, getDevice, listDevices, nameTaken, renameDevice, revokeDevice } from "../family/devices.js";
@@ -87,6 +88,7 @@ import { gettingStarted } from "../family/start.js";
 import { phoneLabels, phoneRules as screenRules } from "../family/screentime/rules.js";
 import { clientAddress, type Bindings } from "../http.js";
 import { createPersonalToken, getGrant, listGrants, revokeAllGrants, revokeGrant } from "../oauth/store.js";
+import { BACKUPS_KEPT } from "../ops/backups.js";
 import { serverHealth } from "../ops/health.js";
 import { getDigest } from "../ops/notify.js";
 import { opsWebRoutes } from "../ops/web.js";
@@ -108,7 +110,7 @@ import {
   isDemoDatabase,
   updateSettings,
 } from "../settings.js";
-import { FAMILY_OFF, createFamily, familyOf, needsSetup, operatorFamily, serverParentCount, serverTimezone } from "../tenancy.js";
+import { FAMILY_OFF, createFamily, deleteFamily, familyOf, getFamily, needsSetup, operatorFamily, serverParentCount, serverTimezone } from "../tenancy.js";
 import { sameName } from "../text.js";
 import { isValidTimeZone } from "../time.js";
 import type { Assets } from "./assets.js";
@@ -131,7 +133,7 @@ import { ProposalsPage, RequestsPage } from "./pages/requests.js";
 import { AskAgainPage, MAINTENANCE_HOURS, PAUSE_MINUTES } from "./pages/rules.js";
 import { DigestCard, ServerCard } from "./pages/server.js";
 import { HelpBanner } from "./pages/help.js";
-import { SettingsPage, ShownOncePage } from "./pages/settings.js";
+import { DELETE_WORDS, DeleteFamilyPage, SettingsPage, ShownOncePage } from "./pages/settings.js";
 import { GettingStartedCard, StartHiddenCard } from "./pages/start.js";
 import { TimelinePage } from "./pages/timeline.js";
 import { startWebRoutes } from "./start.js";
@@ -1483,6 +1485,48 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     revokeAllGrants(db, target.id, now);
     if (removeParent(db, target.id)) audit(db, now, { kind: "parent", parentId: session.parent.id }, "parent.removed", { detail: { name: target.name } });
     return c.redirect("/settings?saved=removed");
+  });
+
+  // ── Delete our family's Belay (hosted-belay.md, "Disabling and deleting a family") ──
+
+  const deleteFamilyPage = (c: WebContext, error?: string, status: ContentfulStatusCode = 200) => {
+    const db = fam(c);
+    const phones = listDevices(db, getSettings(db), deps.now())
+      .filter((d) => d.revokedAt === null)
+      .map((d) => ({ id: d.id, name: d.name, handedOver: handoverOf(db, d.id) !== null }));
+    const serverFamily = getFamily(deps.server, db.familyId)?.operator === true;
+    return render(c, <DeleteFamilyPage view={view(c)} phones={phones} serverFamily={serverFamily} backupDays={BACKUPS_KEPT} error={error} />, status);
+  };
+
+  app.get("/settings/delete-family", (c) => deleteFamilyPage(c));
+
+  /**
+   * Deletes the family and every row it owns, at once (tenancy.ts's deleteFamily), for the parent
+   * who typed the words: its phones' tokens stop working with it, so a phone waiting on its
+   * long-poll is answered now (device/routes.ts), and its versions of Belay go from the disk. The
+   * activity log goes with the family; the server's log says only that a family was deleted.
+   */
+  app.post("/settings/delete-family", async (c) => {
+    const db = fam(c);
+    if (!sameName(first(await form(c), "confirm"), DELETE_WORDS)) return deleteFamilyPage(c, `To delete it, type: ${DELETE_WORDS}`, 400);
+    const familyId = db.familyId;
+    const phones = db.prepare<[], { id: string }>("SELECT id FROM devices WHERE devices.family_id = @family").all();
+    if (deleteFamily(deps.server, familyId)) {
+      for (const phone of phones) deps.waiters.changed(phone.id);
+      removeFamilyAgentFiles(config.agentsDir, familyId);
+      deps.log(`A family deleted its Belay: ${familiesNow(deps.server)}.`);
+    }
+    cookie.clear(c);
+    // Signed out with it: the page that says so has no family behind it.
+    c.set("session", null);
+    c.set("db", null);
+    return message(
+      c,
+      "Your family's Belay is deleted",
+      `Everything this server kept about your family is gone, and everyone is signed out. The server's daily backups keep a copy until they age out, in ${BACKUPS_KEPT} days. Each phone keeps the last rules it got until it's reset.`,
+      200,
+      hosting ? { href: "/", label: "Back to the start" } : undefined,
+    );
   });
 
   app.post("/settings/tokens", async (c) => {

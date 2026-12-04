@@ -231,6 +231,8 @@ const PAGES: [string, () => Promise<string>][] = [
     },
   ],
   ["Sign in, where sign-up is open", async () => (await get(await hostingFamilies("open", false), "/login")).text()],
+  ["Delete our family's Belay", () => page("/settings/delete-family")],
+  ["Delete our family's Belay, with a problem", () => after("/settings/delete-family", { confirm: "no" })],
   // Sign in with Google's buttons, on a server with a Google client (web/google.tsx).
   ["Sign in, with Google", async () => (await get(await withGoogle(), "/login")).text()],
   [

@@ -1,20 +1,26 @@
 /**
  * Hosting families (docs/design/hosted-belay.md): the settings, open sign-up and sign-up by
- * invitation with the operator's links, their limits and the cap, and a server for one family left
- * as it was. Made-up families, people and addresses only (sign-up with Google is in
- * google.test.ts).
+ * invitation with the operator's links, their limits and the cap, a server for one family left as
+ * it was, and a parent deleting their family's Belay. Made-up families, people, addresses and
+ * phones only (sign-up with Google is in google.test.ts).
  */
-import { describe, expect, it } from "vitest";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { runCommand } from "../src/admin.js";
 import { listAudit } from "../src/audit.js";
-import { newSetupToken } from "../src/auth/parents.js";
+import { createParent, createSession, newSetupToken } from "../src/auth/parents.js";
 import { SIGNUP_LINK_TTL_MS, newSignupLink, signupWait } from "../src/auth/signup.js";
 import { type Config, parseHosting } from "../src/config.js";
-import { familyDb } from "../src/db.js";
+import { type DB, familyDb } from "../src/db.js";
+import { createEnrollmentCode } from "../src/device/enroll.js";
+import { familyAgentsDir } from "../src/family/agent.js";
+import { protect } from "../src/family/policy.js";
 import { SIGNUPS_PER_HOUR, createLimiters } from "../src/ratelimit.js";
 import { getSettings } from "../src/settings.js";
 import { getFamily, listFamilies, operatorFamily } from "../src/tenancy.js";
-import { ORIGIN, PASSWORD, get, postForm, signIn, testServer, type TestServer } from "./helpers.js";
+import { ORIGIN, PASSWORD, device, enrollPhone, get, post, postForm, signIn, testServer, type TestServer } from "./helpers.js";
 
 const CHROME = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
 const HOUR = 3_600_000;
@@ -27,8 +33,10 @@ const HOSTING: Partial<Config> = {
 };
 
 /** A server that hosts families, its operator's family set up with Wren as its parent (unless `setUp` is false). */
-async function hosted(opts: { signup?: "open" | "invite"; maxFamilies?: number; setUp?: boolean } = {}) {
-  const t = testServer({ config: { ...HOSTING, signup: opts.signup ?? "open", maxFamilies: opts.maxFamilies ?? null } });
+async function hosted(opts: { signup?: "open" | "invite"; maxFamilies?: number; setUp?: boolean; agentsDir?: string } = {}) {
+  const t = testServer({
+    config: { ...HOSTING, signup: opts.signup ?? "open", maxFamilies: opts.maxFamilies ?? null, ...(opts.agentsDir ? { agentsDir: opts.agentsDir } : {}) },
+  });
   const wren = opts.setUp === false ? null : await signIn(t, "wren", "Wren");
   return { t, wren };
 }
@@ -391,3 +399,115 @@ describe("sign-up by invitation", () => {
     expect((await cli(t, ["signup-link"])).code).toBe(0);
   });
 });
+
+describe("Delete our family's Belay", () => {
+  let store: string | null = null;
+  afterEach(() => {
+    if (store) rmSync(store, { recursive: true, force: true });
+    store = null;
+  });
+
+  it("Settings links it; its page says what goes, what doesn't, and which phones to hand over first", async () => {
+    const { t } = await hosted();
+    const b = visitor(t);
+    const robinFamily = await signUpRobin(t, b);
+    const db = familyDb(t.deps.server, robinFamily);
+    const settings = await words(await b.get("/settings"));
+    expect(settings).toContain('<h2 id="leave">Delete our family\'s Belay</h2>');
+    expect(settings).toContain('href="/settings/delete-family"');
+    const robinId = db.prepare<[], { id: string }>("SELECT id FROM parents WHERE parents.family_id = @family").get()?.id ?? "";
+    // A phone of Robin's family (made in that family, as Add a phone makes one).
+    const phone = await enrollIn(t, db, "Sky's phone", robinId);
+    const page = await words(await b.get("/settings/delete-family"));
+    expect(page).toContain("Every parent's account, yours too. Everyone is signed out.");
+    expect(page).toContain("Each phone keeps the last rules it got, locks included,");
+    expect(page).toContain("The server's daily backups keep a copy of everything until they age out, in 14 days.");
+    expect(page).toContain(`<a href="/devices/${phone.deviceId}#handover">Sky's phone</a>: not handed over yet`);
+    // Robin's family isn't the server's own: no word of the server's notices.
+    expect(page).not.toContain("gets the server's own notices");
+    expect(page).toContain("To delete it, type: <strong>delete our family</strong>");
+  });
+
+  it("needs the words; then the family and everything it owns goes at once, and the other family's stays", async () => {
+    store = mkdtempSync(join(tmpdir(), "belay-delete-"));
+    const { t, wren } = await hosted({ agentsDir: store });
+    const quill = t.db.familyId;
+    const b = visitor(t);
+    const robinFamily = await signUpRobin(t, b);
+    const db = familyDb(t.deps.server, robinFamily);
+    const robinId = db.prepare<[], { id: string }>("SELECT id FROM parents WHERE parents.family_id = @family").get()?.id ?? "";
+    // A second parent, a phone that's protected and waiting on its long-poll, and a version of Belay on the disk.
+    const second = createSession(db, t.now(), (await addParent(t, db)).id);
+    const phone = await enrollIn(t, db, "Sky's phone", robinId);
+    protect({ db, now: t.now() }, phone.deviceId, { kind: "parent", parentId: robinId });
+    mkdirSync(familyAgentsDir(store, robinFamily), { recursive: true });
+    writeFileSync(join(familyAgentsDir(store, robinFamily), `${"a".repeat(64)}.apk`), "made-up");
+    const quillPhone = await enrollPhone(t, "Quill phone");
+    const quillBefore = rowsOf(t, quill);
+
+    const wrong = await b.post("/settings/delete-family", { _csrf: csrfOf(await words(await b.get("/settings/delete-family"))), confirm: "delete it" });
+    expect(wrong.status).toBe(400);
+    expect(await words(wrong)).toContain("To delete it, type: delete our family");
+    expect(getFamily(t.deps.server, robinFamily)).not.toBeNull();
+
+    const waiting = t.app.request("/api/v1/policy?have=1&wait=30", { headers: { authorization: `Bearer ${phone.token}` } });
+    await vi.waitFor(() => {
+      expect(t.deps.waiters.size).toBe(1);
+    });
+    // Capitals and spaces don't count, as when a phone's name is typed.
+    const done = await b.post("/settings/delete-family", { _csrf: csrfOf(await words(await b.get("/settings"))), confirm: "  Delete  our FAMILY " });
+    expect(done.status).toBe(200);
+    expect(await words(done)).toContain("Your family's Belay is deleted");
+    // The phone waiting on its long-poll is answered as disconnected, never with a policy built from nothing.
+    const answered = await waiting;
+    expect(answered.status).toBe(401);
+    expect(await answered.json()).toMatchObject({ error: "invalid_token" });
+    expect(getFamily(t.deps.server, robinFamily)).toBeNull();
+    expect(Object.values(rowsOf(t, robinFamily)).every((n) => n === 0)).toBe(true);
+    expect(existsSync(familyAgentsDir(store, robinFamily))).toBe(false);
+    expect(t.logs).toContain("A family deleted its Belay: 1 family now.");
+    // Everyone's signed out, and the phone's token stopped working.
+    expect(b.cookies.has("__Host-belay")).toBe(false);
+    expect((await get(t, "/settings", `__Host-belay=${second.cookie}`)).headers.get("location")).toBe("/login?next=%2Fsettings");
+    expect((await t.app.request("/api/v1/policy", { headers: { authorization: `Bearer ${phone.token}` } })).status).toBe(401);
+    expect((await postForm(t, "/login", { username: "robin", password: PASSWORD })).status).toBe(401);
+    // The Quill family's rows are all there, unchanged, and its phone and parent work.
+    expect(rowsOf(t, quill)).toEqual(quillBefore);
+    expect((await t.app.request("/api/v1/policy", { headers: { authorization: `Bearer ${quillPhone.token}` } })).status).toBe(200);
+    expect((await get(t, "/settings", wren?.cookie)).status).toBe(200);
+    expect(t.deps.server.pragma("foreign_key_check")).toEqual([]);
+  });
+
+  it("warns the server's own family, and on a server for one family the setup link works again after", async () => {
+    const t = testServer();
+    const sam = await signIn(t);
+    const page = await words(await get(t, "/settings/delete-family", sam.cookie));
+    expect(page).toContain("This family gets the server's own notices: its backups, its disk and its health.");
+    const done = await postForm(t, "/settings/delete-family", { _csrf: sam.csrf, confirm: "delete our family" }, { cookie: sam.cookie });
+    expect(done.status).toBe(200);
+    // No link back to a landing page on a server for one family.
+    expect(await words(done)).not.toContain("Back to the start");
+    expect(listFamilies(t.deps.server)).toEqual([]);
+    const link = await cli(t, ["setup-link"]);
+    expect(link.code).toBe(0);
+    const token = new URL(link.out.split("\n")[0] ?? "").searchParams.get("token") ?? "";
+    const setup = await postForm(t, "/setup", { token, name: "Sam", username: "sam", password: PASSWORD, repeat: PASSWORD, timezone: "UTC" });
+    expect(setup.status).toBe(302);
+    expect(operatorFamily(t.deps.server)).toMatchObject({ how: "setup", operator: true });
+  });
+});
+
+/** The CSRF token on a page. */
+const csrfOf = (html: string) => /name="_csrf" value="([^"]+)"/.exec(html)?.[1] ?? "";
+
+/** A second parent in a family, as an invite would make one. */
+const addParent = (t: TestServer, db: DB) => createParent(db, t.now(), { name: "Jules", username: "jules-second", password: PASSWORD });
+
+/** A phone enrolled in the family `db` is, with a code made there, as Add a phone makes one. */
+async function enrollIn(t: TestServer, db: DB, name: string, parentId: string) {
+  const { code } = createEnrollmentCode(db, t.now(), { deviceName: name, createdBy: parentId });
+  const res = await post(t, "/api/v1/enroll", { code, device: device() });
+  expect(res.status).toBe(200);
+  const body = (await res.json()) as { token: string; device_id: string };
+  return { token: body.token, deviceId: body.device_id };
+}
