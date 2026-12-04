@@ -2,17 +2,19 @@
 
 **Status: building.** Phase 9's "one server for a few families" ([phase9-more-families.md](phase9-more-families.md)),
 made for a server anyone can sign up on: the family who owns this project runs one, at
-`https://belay-1460498554.fly.dev` on Fly.io's free plan, and other families sign up there with
-Google. Self-hosting for one family stays exactly as it is, and stays the default: a server with
-`BELAY_SIGNUP` unset is today's server, with its setup link and its one family.
+`https://belay-1460498554.fly.dev` on Fly.io's free plan, and other families sign up there, with a
+username and password or with Google. Self-hosting for one family stays exactly as it is, and stays
+the default: a server with `BELAY_SIGNUP` unset is today's server, with its setup link and its one
+family.
 
 ## Goals
 
 1. **Many families on one server, each walled off.** Nothing a parent, caregiver, AI app or phone
    of one family does can read or change anything of another family's, and the walls are in the
    code's structure (types, the database, tests that walk every route), not in each handler's care.
-2. **Open sign-up, with limits.** Anyone can start a family with Google; the operator chooses
-   open, invite-only or closed, and caps how many families the server holds.
+2. **Open sign-up, with limits.** Anyone can start a family, with a username and password or, if
+   they choose, with Google; the operator chooses open, invite-only or closed, and caps how many
+   families the server holds. Belay works fully without Google.
 3. **Plain about who holds the data.** Sign-up says who runs the server and that they hold the
    family's data, and links their privacy policy and terms.
 4. **A family can leave.** A parent deletes the whole family, everything, after a confirmation.
@@ -28,7 +30,7 @@ operator can't read (the server must read the data to enforce the rules and serv
 | | Self-hosted (`BELAY_SIGNUP` unset or `closed`) | Hosted (`open` or `invite`) |
 |---|---|---|
 | Families | One, made by the setup link | Many, made by sign-up |
-| The first parent | The setup link in the server's log | "Sign up with Google" on the landing page |
+| The first parent | The setup link in the server's log | Sign-up on the landing page: a username and password, or Google |
 | Pages, MCP, the device API, the phone | As today | As today, for each family |
 | "This server" (backups, disk, health) on the Phones page, and its notices | The family's | The operator's own family's only, if it has one |
 | Deleting the family | Settings, or the server's data dir | Settings |
@@ -150,26 +152,38 @@ off from them like any other.
 
 The landing page (`/` for someone not signed in, on a hosted server) says what Belay is, who runs
 this server (`BELAY_OPERATOR`, like "the Brooker family"), that they hold every family's data on
-it and can read it, and links `BELAY_PRIVACY_URL` and `BELAY_TERMS_URL`; with "Sign up with
-Google" and "Sign in". Signing up with Google (Google's OpenID Connect code flow, with PKCE, the
-same flow as "Sign in with Google") makes the family, its first parent with the Google account
-linked, the family's Off belay stage and settings (the timezone the browser says), and a session,
-in one transaction, then opens the Phones page, where Getting started walks them through the rest.
-A Google account already linked to a parent signs that parent in instead: one family per Google
-account. The footer of every page links the privacy policy and terms when they're set.
+it and can read it, and links `BELAY_PRIVACY_URL` and `BELAY_TERMS_URL`, with **two ways to sign
+up, side by side**, and "Sign in":
+
+- **A username and password,** the way parents sign in today (the setup page's form: name,
+  username, a password of 15 characters or more, the family's timezone). Belay works fully without
+  Google: Google's API Services User Data Policy says that in an app with a mixed audience (and an
+  app about a kid's phone is one) Google Sign-In must be optional, and the whole app usable without
+  it.
+- **Google,** optional: Google's OpenID Connect code flow with PKCE (the same flow as "Sign in with
+  Google"), asking only for `openid`, `email` and `profile`. A Google account already linked to a
+  parent signs that parent in instead: one family per Google account.
+
+Either way, one transaction makes the family, its first parent (with the Google account linked,
+for Google), the family's Off belay stage and settings (the timezone), and a session, then opens
+the Phones page, where Getting started walks them through the rest. Before either button, the page
+says plainly who runs the server and holds the data, and that signing up means agreeing to the
+privacy policy and terms. The footer of every page links the privacy policy and terms when they're
+set.
 
 **Limits:**
 
 - **Sign-ups per address:** 3 an hour (in memory, like every other limit), and 20 an hour from
-  anywhere, so a flood from many addresses still runs out.
+  anywhere, so a flood from many addresses still runs out. Both ways count together.
 - **Families:** `BELAY_MAX_FAMILIES` (unset: no limit; on Fly's free plan, 10). At the cap the
   landing page says the server is full, and the server's log says so (at most once a day).
-- **One family per Google account,** above.
+- **One family per Google account,** above. A username, like today, is one parent's on the whole
+  server.
 - **Passwords:** hashing a password takes 19 MiB of memory for a moment; the server hashes at most
-  4 at once, so a flood of sign-ins can't run a 512 MB machine out of memory.
+  4 at once, so a flood of sign-ins or sign-ups can't run a 512 MB machine out of memory.
 
-Invites to a family's second parent work as today, and "Join with Google" links the Google
-account to the new parent in that family.
+Invites to a family's second parent work as today (a username and password), and "Join with
+Google" links the Google account to the new parent in that family.
 
 ## Disabling and deleting a family
 
@@ -233,6 +247,39 @@ question this design notes and doesn't solve:
   kid, and guide.md says to.
 - Nothing new is collected. Sign-up keeps the Google account's `sub`, email and name (the same as
   "Sign in with Google"), and the family's creation time and how it began.
+- The kid always knows they're monitored: the phone always says it's managed and lists what the
+  parent can see (principle 4). California's Age-Appropriate Design Code, now partly in effect,
+  reportedly expects an obvious signal to a child who is monitored; Belay's managed notice is one,
+  on every phone, whoever's server it reports to.
+
+## The law: COPPA, and the operator's duties
+
+Not legal advice: what a lawyer should look at before sign-up opens. COPPA, as amended in 2025 and
+fully in force since April 22, 2026, very likely covers a hosted service that collects data from a
+child's phone, which hosted Belay does; a self-hosted server is the family's own. The parent's
+account is where notice and consent happen. For the operator that means, at least:
+
+- **A written information-security program,** and **a written retention policy.** Belay's
+  retention settings help (each kind of data has a default and a range, docs/server.md and
+  docs/privacy.md, "How long it's kept"; backups 14 days; a deleted family goes at once, and from
+  backups as they age out): the policy can cite them.
+- **A privacy notice that names the third parties that receive data:** Google, for signing in with
+  Google (only for parents who choose it); the push services of the parents' and caregivers'
+  browsers (Apple, Google, Mozilla, Microsoft), which carry end-to-end encrypted notices; the host
+  (Fly.io), which holds the disk and sees the traffic; and the AI app a parent connects, which
+  reads what the parent's AI scopes allow. The server itself sends a child's data to no one else.
+- **Separate parental consent before sharing a child's data with any third party.** The one place
+  Belay hands a child's data to a third party is the parent's own AI app, which the parent connects
+  and scopes in Settings (each category off-able, location, calls and network off by default). Whether
+  that connection screen is the separate consent COPPA asks for is a question for the lawyer.
+- **No use of children's data to train AI.** Belay trains nothing and never calls an AI; the server
+  sends nothing to an AI app but answers to the parent's own app's questions. What the parent's AI
+  provider does with a conversation is between the parent and that provider: the privacy notice
+  should say so, and the guide should point parents at their provider's training settings.
+- **Verifiable parental consent at sign-up.** Signing in with Google is probably not a valid way to
+  verify that the person consenting is the child's parent, and neither is a username and password.
+  Belay doesn't build a legal consent mechanism: the operator's lawyer decides what sign-up needs
+  (a decision below), and the landing page has room for the operator's own words and link.
 
 ## Threat model changes
 
@@ -262,20 +309,28 @@ question this design notes and doesn't solve:
 
 Each with the recommended default:
 
-1. **Sign-up:** `open` for the project's hosted server, as the family chose; `closed` (unset) for
-   everyone else. Consider `invite` for the first weeks, to see how the server copes.
+1. **Sign-up:** `open` for the project's hosted server, as the family chose, once the lawyer's
+   review below is done; `invite` until then, which also shows how the server copes; `closed`
+   (unset) for everyone else.
 2. **`BELAY_MAX_FAMILIES`:** 10 on Fly's free plan (512 MB, a 1 GB volume that also holds 14 daily
    backups: docs/server.md has the arithmetic). Raise it with the volume.
 3. **Who you are:** `BELAY_OPERATOR` (a name families see at sign-up), and a privacy policy and
    terms at `BELAY_PRIVACY_URL` and `BELAY_TERMS_URL`. Recommended: have both before turning sign-up
    on; the server refuses `open` or `invite` without them.
-4. **Your own family on the server:** the migrated family is the operator's, and sees the server's
+4. **Consent at sign-up, and COPPA** (above): have a lawyer review sign-up before it opens:
+   verifiable parental consent (Google sign-in alone is probably not a valid method), the privacy
+   notice and the third parties it names, separate consent before a child's data goes to a third
+   party (the parent's AI app), the written information-security program and retention policy, and
+   no use of children's data to train AI. Recommended: `invite` until that review is done.
+5. **Google sign-in:** optional, never required (Google's own policy for mixed-audience apps):
+   recommended on, beside a username and password, with only `openid`, `email` and `profile`.
+6. **Your own family on the server:** the migrated family is the operator's, and sees the server's
    health. Recommended: keep it so.
-5. **Updates for other families:** recommended for now: each family adds versions itself; watch the
+7. **Updates for other families:** recommended for now: each family adds versions itself; watch the
    disk.
-6. **Disabled families' phones:** answered `503`, keeping their tokens (above). The alternative,
+8. **Disabled families' phones:** answered `503`, keeping their tokens (above). The alternative,
    disconnecting them, can't be undone without each family re-adding its phones.
-7. **Backups:** 14 daily copies of every family, on the same volume. Recommended: copy them off the
+9. **Backups:** 14 daily copies of every family, on the same volume. Recommended: copy them off the
    machine, encrypted, and say in the privacy policy how long they're kept.
 
 ## Open questions

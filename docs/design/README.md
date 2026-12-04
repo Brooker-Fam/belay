@@ -72,10 +72,11 @@ page in desktop Chrome over WebUSB (Tango, MIT). One provisioning plan file driv
 **[Phase 9: more families](phase9-more-families.md).** A configurable application id, with a
 check that each id is signed by its own family's key and registered by its own developer account:
 not built. Its second part, one server for many families, is
-**[hosted Belay](hosted-belay.md)**, being built: open sign-up with Google, every family walled off
-from the others by a family-scoped data layer, the database's constraints and a test that walks
-every route as two families; the operator's command-line tools; a parent deletes the whole family.
-A server without `BELAY_SIGNUP` stays one family's, as before.
+**[hosted Belay](hosted-belay.md)**, being built: open sign-up (a username and password, or
+Google, which is optional), every family walled off from the others by a family-scoped data layer,
+the database's constraints and a test that walks every route as two families; the operator's
+command-line tools; a parent deletes the whole family; what COPPA likely asks of the operator. A
+server without `BELAY_SIGNUP` stays one family's, as before.
 
 **[Phase 10: living with Android's own parental controls](phase10-android-parental-controls.md).**
 Built; its Pixel checks are in [phase6-checklist.md](../phase6-checklist.md), sections 4 and 5.
