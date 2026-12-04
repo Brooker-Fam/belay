@@ -123,7 +123,13 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   timeline, adding a phone, settings, the activity log), and OAuth 2.1 plus MCP for Claude.
   Parents sign in with a password or, once the family makes a Google client, with their own
   Google account ([Sign in with Google](docs/server.md#sign-in-with-google)); caregivers always
-  with a password. **Hosting families** (Phase 9's server part, off unless whoever runs the
+  with a password. **Belay's chat** (off unless whoever runs the server gives it a Vercel AI
+  Gateway key): a Chat tab where a parent asks about the phone or gets coaching for a
+  first-phone moment, after a card that says what it sends where; it reads what the family's AI
+  access allows with the MCP server's own tools, tightens when asked, offers any loosening as an
+  Approve card, puts 911 and 988 above an answer about harm, asks for zero data retention and no
+  training on every call, and keeps to budgets that fail closed
+  ([Belay's chat](docs/server.md#belays-chat)). **Hosting families** (Phase 9's server part, off unless whoever runs the
   server turns it on): one server for many families, each walled off from the others in the
   code and the database, sign-up by invitation or open to anyone, with limits and a cap, and
   who runs the server and holds the data said first; a parent can delete their family's Belay
@@ -264,11 +270,13 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
    managed and lists exactly what the parent can see, generated from the code that collects it.
 5. **Private by default.** All data stays on the family's server. No analytics, telemetry,
    ads, crash reporting, Firebase, Google Play services or ML Kit. The server never sends
-   family data in readable form to anyone and never calls an AI: the parent's own MCP
-   client is the only AI. (Push notifications to a parent's browser are end-to-end
-   encrypted. If the family turns on Sign in with Google, the server also asks Google's
-   token endpoint to confirm each sign-in with it, with nothing about the family in the
-   request.)
+   family data in readable form to anyone and calls no AI, except for Belay's chat where
+   whoever runs the server turns it on: then what a parent types in it, and what it reads for
+   them as Settings allow, goes to its model through Vercel's AI Gateway, with zero data
+   retention and no training asked for on every call. Otherwise the parent's own MCP client
+   is the only AI. (Push notifications to a parent's browser are end-to-end encrypted. If the
+   family turns on Sign in with Google, the server also asks Google's token endpoint to
+   confirm each sign-in with it, with nothing about the family in the request.)
 6. **Silence is a signal.** A phone that stops checking in, stops being device owner or
    loses a permission is reported plainly.
 7. **Built to loosen.** Rules relax as the kid shows they can handle it, and every

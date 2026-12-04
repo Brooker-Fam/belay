@@ -19,6 +19,11 @@ stage, stop collecting a kind of data, or hand a phone over; nor (Phase 12) see,
 caregivers. Where the phone is stays hidden from it until a parent turns on the Location
 category in Settings.
 
+Where whoever runs the server turned it on, [Belay's chat](server.md#belays-chat) on the parent
+pages uses these same tools, under the same rules and the same categories, as one more AI app
+named "Belay chat": what it reads goes to its model through Vercel's AI Gateway, not to your own
+AI app's provider.
+
 ## Connect Claude (web, desktop and mobile)
 
 1. In Claude, open Settings → Connectors and add a custom connector with the URL
