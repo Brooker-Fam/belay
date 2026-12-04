@@ -286,8 +286,12 @@ Windows (and Windows' USB driver).
 ### Phase 9: more families ([design](docs/design/phase9-more-families.md))
 
 - A configurable application id per family, each signed by its own family's key and registered by
-  its own developer account; `family.brooker.belay` itself never changes. Later, an optional
-  server for a few families who trust its operator, every query scoped to one family.
+  its own developer account; `family.brooker.belay` itself never changes.
+- **Built:** a server for many families who trust its operator, every query scoped to one family,
+  with sign-up by invitation or open, off unless the operator turns it on
+  ([design](docs/design/hosted-belay.md), [server.md](docs/server.md#hosting-families)). **Still
+  open:** a per-family export, so a family can move to its own server; a quota for each family's
+  versions of Belay on a shared disk; and the phone saying whose server it reports to.
 
 ### Phase 10: living with Android's own parental controls ([design](docs/design/phase10-android-parental-controls.md)) (built)
 

@@ -1,11 +1,14 @@
 # Hosted Belay: one server, many families
 
-**Status: building.** Phase 9's "one server for a few families" ([phase9-more-families.md](phase9-more-families.md)),
-made for a server anyone can sign up on: the family who owns this project runs one, at
-`https://belay-1460498554.fly.dev` on Fly.io's free plan, and other families sign up there, with a
-username and password or with Google. Self-hosting for one family stays exactly as it is, and stays
-the default: a server with `BELAY_SIGNUP` unset is today's server, with its setup link and its one
-family.
+**Status: built,** and off unless the operator turns it on ([server.md, "Hosting
+families"](../server.md#hosting-families)). Phase 9's "one server for a few families"
+([phase9-more-families.md](phase9-more-families.md)), made for a server anyone can sign up on: the
+family who owns this project runs one, at `https://belay-1460498554.fly.dev` on Fly.io's free
+plan, where other families could sign up, with a username and password or with Google, once its
+operator opens sign-up. Self-hosting for one family stays exactly as it is, and stays the
+default: a server with `BELAY_SIGNUP` unset is today's server, with its setup link and its one
+family. Still open: the questions at the end, and a quota for each family's versions of Belay
+(below, "Threat model changes").
 
 ## Goals
 
@@ -130,8 +133,8 @@ operator turns the family back on; a `401` would disconnect it for good.
 Migration 020 makes today's family the first family: if the database has any family data (a
 parent, a phone, an enrollment code, a caregiver, a stage beyond Off belay, an AI connection, an
 activity log entry), it makes one family, marks it the operator's own, and gives every row to it.
-A new, empty database gets no family: the setup link makes the first one (closed), or the first
-sign-up does (open or invite). Off belay, which migration 008 put in every database, is now made
+A new, empty database gets no family: the setup link makes the first one, the operator's, and on
+a server that hosts families sign-up waits for it (the server's notices need a family to go to). Off belay, which migration 008 put in every database, is now made
 with each family, and migration 020 gives the existing one to the first family or removes it.
 
 The operator's own family is the one that sees "This server" on its Phones page (backups, disk,
@@ -175,10 +178,11 @@ set.
 
 - **Sign-ups per address:** 3 an hour (in memory, like every other limit), and 20 an hour from
   anywhere, so a flood from many addresses still runs out. Both ways count together.
-- **Families:** `BELAY_MAX_FAMILIES` (unset: no limit; on Fly's free plan, 10). At the cap the
+- **Families:** `BELAY_MAX_FAMILIES` (unset: no limit; on Fly's free plan, 5). At the cap the
   landing page says the server is full, and the server's log says so (at most once a day).
 - **One family per Google account,** above. A username, like today, is one parent's on the whole
-  server.
+  server, so "that username is taken" says someone on the server has it: each one counts as a
+  wrong sign-in from the address (10 in 15 minutes), so names can't be tried by the thousand.
 - **Passwords:** hashing a password takes 19 MiB of memory for a moment; the server hashes at most
   4 at once, so a flood of sign-ins or sign-ups can't run a 512 MB machine out of memory.
 
@@ -191,12 +195,14 @@ Google" links the Google account to the new parent in that family.
   `belay delete-family <id> --yes`): the list has each family's id, when it began and how, whether
   it's the operator's or disabled, and counts (parents, phones, caregivers, AI connections, rows):
   never a name, a username, a phone's name or anything a family wrote. Deleting asks for the
-  family's id twice (or `--yes`), and logs only that a family was deleted.
+  family's id again, typed in a terminal (or `--yes`). Turning a family off or on goes in its own
+  activity log, as the server's; deleting leaves no log of the family, since its log goes with it.
 - **A parent** (Settings, "Delete our family's Belay"): a page that lists what goes (every phone's
   data, the parents, caregivers, AI connections, the activity log) and what doesn't (each phone
   keeps the last rules it got, locks included, until it's reset or handed over: hand phones over
   first), and asks them to type "delete our family". Then the family's row goes, and every row it
-  owns with it, at once; the phones' tokens stop working, so the phones disconnect.
+  owns with it, at once; the phones' tokens stop working, so the phones disconnect. The server's
+  log says only that a family deleted its Belay, and how many families there are now.
 - **Backups** keep a deleted family's data until they age out (14 days), and the operator's
   off-site copies until they're deleted: the privacy policy should say so.
 
@@ -215,8 +221,9 @@ family to its own server.
   one else to hold its data.
 - **The software gives the operator** counts per family and the families' ids, health and backups,
   and the command line. The family commands (`status`, `protect`, …) need `--family <id>` on a
-  server with more than one family, and each one is in that family's activity log as the server's,
-  as every CLI action is today.
+  server with more than one family. Each one that changes something is in that family's activity
+  log as the server's, as every CLI change is today; `status` and `caregivers` only read, and
+  leave no line there, like anything else the operator reads on the machine.
 - **Can't, through Belay:** browse a family's data on a page, sign in as a parent, or get an AI
   connection to a family. The server's log never has family data (docs/server.md, "What it
   logs").
@@ -287,11 +294,13 @@ account is where notice and consent happen. For the operator that means, at leas
 |---|---|
 | Another family on the server | Walled off: the family handle, the database's constraints, and the route walk. A guessed id from another family finds nothing. |
 | The operator | Can read everything. Said plainly at sign-up and in the docs; self-hosting stays the default. |
-| Someone signing up to abuse the server (filling the disk, many families) | Sign-up limits per address and server-wide, `BELAY_MAX_FAMILIES`, one family per Google account, the operator's disable and delete. |
+| Someone signing up to abuse the server (filling the disk, many families) | Sign-up limits per address and server-wide, `BELAY_MAX_FAMILIES`, one family per Google account, the operator's disable and delete. Not yet: a quota for each family's versions of Belay (it keeps 10, of up to 100 MB each), so one family can still fill a 1 GB disk; the operator watches it, as the health checks do. |
+| Someone trying usernames on the sign-up page | "That username is taken" counts as a wrong sign-in from the address, and never says which family has it. |
 | A flood of sign-ins to run the machine out of memory | Password hashing limited to 4 at once; the existing per-address and per-username limits. |
 | Guessing an enrollment code to add a phone to some family | 40-bit codes for 30 minutes, 100 wrong codes per 15 minutes server-wide: with 100 families each with a code open, about 1 in 10^8 a window. |
 | One family's wrong codes or sign-ins slowing another's | The server-wide enrollment limit is shared: a flood of wrong codes holds every family's enrollment for 15 minutes. Accepted, as today. |
 | A family's data left behind after it's deleted | `ON DELETE CASCADE` from the family's row, tested table by table; backups for 14 days. |
+| A phone waiting for its rules when its family is deleted | Answered as disconnected (401), never with a policy built from nothing, which would lift its rules: a phone takes any version other than its own. |
 
 ## Test plan
 
@@ -312,8 +321,11 @@ Each with the recommended default:
 1. **Sign-up:** `open` for the project's hosted server, as the family chose, once the lawyer's
    review below is done; `invite` until then, which also shows how the server copes; `closed`
    (unset) for everyone else.
-2. **`BELAY_MAX_FAMILIES`:** 10 on Fly's free plan (512 MB, a 1 GB volume that also holds 14 daily
-   backups: docs/server.md has the arithmetic). Raise it with the volume.
+2. **`BELAY_MAX_FAMILIES`:** 5 on Fly's free plan. Memory isn't the limit (about 125 MB, under
+   200 MB while passwords are checked); the 1 GB volume is, since it also holds 14 daily backups
+   of the whole database, so the database has to stay under about 50 MB, and a family with one
+   phone adds very roughly 10 MB a year: 5 families last about a year, 10 about half that
+   (docs/server.md, "On Fly.io's free plan"). Raise it with the volume.
 3. **Who you are:** `BELAY_OPERATOR` (a name families see at sign-up), and a privacy policy and
    terms at `BELAY_PRIVACY_URL` and `BELAY_TERMS_URL`. Recommended: have both before turning sign-up
    on; the server refuses `open` or `invite` without them.

@@ -335,6 +335,16 @@ allows it, and only while that screen is open. Camera frames are never stored or
 - **On the family's server:** one SQLite database in `/data`, on a machine the family
   controls ([server.md](server.md)). Nothing goes to Belay's authors or anyone else. There
   are no analytics, telemetry, ads or crash-reporting SDKs, in the agent or the server.
+- **On a server that hosts families** ([server.md](server.md#hosting-families)), if the family
+  signed up on one: the same database, on its operator's machine, with other families' data in
+  it. Belay keeps each family's apart, in its code and in the database's own checks, and the
+  operator holds it all and can read it, as whoever runs a server can: the sign-up page says so,
+  by name, before anyone signs up, and links the operator's privacy policy and terms. Signing up
+  keeps nothing new: the family's first parent, as the setup page makes one (or as Sign in with
+  Google does, below), and the family's own record, which has when it began, how (the setup
+  link or sign-up) and whether the operator turned it off. The operator's `families` command
+  shows that record and counts (parents, phones, caregivers, AI connections and rows): never a
+  name or anything a family wrote.
 - **In backups:** the server's own daily backups in `/data/backups` (the newest 14), and any
   copies the family makes ([server.md](server.md#backups)). A backup holds everything in the
   database. With a backup passphrase the family sets, they're encrypted (AES-256-GCM, a key
@@ -436,6 +446,12 @@ sends outside the family's server, and the parent page says so where you choose 
   the family's Belay, and when (above). The activity log says which Google account a parent
   connected or disconnected, and when, for every parent to see. An account a phone's Play Store
   uses never signs in.
+- **Whoever runs the server:** on the family's own server, the family. On a server that hosts
+  families, its operator: everything, by holding the machine and its backups (above). Belay gives
+  them no page with a family's data and no AI connection to one; the commands that change a
+  family's Belay, and a password they set for a parent, are in the family's activity log, as
+  the server's, though a command that only reads (`status`) isn't. Other families see nothing of
+  yours.
 
 ## What the kid sees (Phase 2)
 
@@ -646,9 +662,14 @@ Until a parent deletes it. Deleting a disconnected phone on its page deletes eve
 recorded about it: its apps, changes and reviews, from Phase 3 its screen time, rules,
 requests and agreement, from Phase 4 where it was and its places, from Phase 5 its contacts,
 private and blocked numbers and call records, and from Phase 11 its hand-over. One kind at a
-time, a parent can also stop collecting it and delete it sooner (below). The server's daily
+time, a parent can also stop collecting it and delete it sooner (below). **Delete our family's
+Belay**, at the end of Settings, deletes everything the server keeps about the family at once,
+for every parent: every phone's records, the parents' accounts, caregivers, AI apps'
+connections, stages, settings and the activity log (each phone keeps the last rules it got
+until it's reset, so the page says to hand the phones over first). The server's daily
 backups still hold it until they age out, 14 days
-later, as do any copies the family made. Expired sessions (with the kind of browser each was
+later, as do any copies the family made, and, on a server that hosts families, any its operator
+made (their privacy policy says for how long). Expired sessions (with the kind of browser each was
 signed in on), codes and tokens are deleted automatically. The activity log (who did what: parents, AI apps and what they read, the phones)
 is kept so parents can see what happened, 400 days by default (the family chooses 30 to 3,650 in
 Settings; never less than a month, so what one parent did doesn't vanish before the other could
