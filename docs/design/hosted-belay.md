@@ -300,7 +300,7 @@ account is where notice and consent happen. For the operator that means, at leas
 | Guessing an enrollment code to add a phone to some family | 40-bit codes for 30 minutes, 100 wrong codes per 15 minutes server-wide: with 100 families each with a code open, about 1 in 10^8 a window. |
 | One family's wrong codes or sign-ins slowing another's | The server-wide enrollment limit is shared: a flood of wrong codes holds every family's enrollment for 15 minutes. Accepted, as today. |
 | A family's data left behind after it's deleted | `ON DELETE CASCADE` from the family's row, tested table by table; backups for 14 days. |
-| A phone waiting for its rules when its family is deleted | Answered as disconnected (401), never with a policy built from nothing, which would lift its rules: a phone takes any version other than its own. |
+| A phone waiting for its rules, or checking in, when its family is deleted | Answered as disconnected (401), never with a policy built from nothing, which would lift its rules: a phone takes any version other than its own. |
 
 ## Test plan
 

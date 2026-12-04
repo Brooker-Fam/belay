@@ -118,6 +118,25 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
     if (done.result.checks.length > 0) deps.fixWaiters.arrived(phone.id);
   };
 
+  /**
+   * The phone's policy, for a check-in and the long-poll: only for a phone its token still finds.
+   * One disconnected, or whose family was deleted or turned off, while its request waited (for its
+   * body, or on the long-poll) is answered as its next request would be. Never with a policy built
+   * from nothing, which would lift its rules (a phone takes any other version). The check and the
+   * policy are one read, so not even another process (the command line) deletes the family between.
+   */
+  const policyAnswer = (c: Context<DeviceEnv>, db: DB, phone: PhoneRow, at: number): Response => {
+    const policy = db.transaction(() => {
+      const still = familyOf.phone(deps.server, bearerToken(c.req.header("authorization")));
+      if (still?.disabled) return "off" as const;
+      if (!still || !db.prepare("SELECT 1 FROM devices WHERE devices.family_id = @family AND id = ? AND revoked_at IS NULL").get(phone.id)) return null;
+      return buildPolicy(db, phone.id, at);
+    }).immediate();
+    if (policy === "off") return fail(503, "unavailable", FAMILY_OFF_WORDS, FAMILY_OFF_RETRY_SECONDS);
+    if (!policy) return fail(401, "invalid_token", NOT_CONNECTED);
+    return c.json({ server_time: at, policy });
+  };
+
   app.post("/enroll", limit(LIMITS.enrollBytes), async (c) => {
     const client = clientAddress(c, deps.config.trustProxy);
     const wait = blocked(limits.enrollPerClient.check(client), limits.enrollGlobal.check("all"));
@@ -180,7 +199,7 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
     const now = deps.now();
     saveFacts(db, c.var.phone, body.value.status, now);
     db.prepare("UPDATE devices SET last_checkin_at = ? WHERE devices.family_id = @family AND id = ?").run(now, c.var.phone.id);
-    return c.json({ server_time: now, policy: buildPolicy(db, c.var.phone.id, now) });
+    return policyAnswer(c, db, c.var.phone, now);
   });
 
   app.post("/inventory", limit(LIMITS.inventoryBytes), async (c) => {
@@ -234,22 +253,10 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
     const now = deps.now();
     db.prepare("UPDATE devices SET last_seen_at = ?, policy_have = ?, policy_asked_at = ? WHERE devices.family_id = @family AND id = ?").run(now, have >= 0 ? have : null, now, phone.id);
     c.header("Cache-Control", "no-store");
-    const answer = () => {
-      const at = deps.now();
-      return c.json({ server_time: at, policy: buildPolicy(db, phone.id, at) });
-    };
-    if (policyVersion(db, phone.id) !== have) return answer();
-    if (wait > 0 && (await deps.waiters.wait(phone.id, have, wait * 1000, c.req.raw.signal))) {
-      // The phone as its token finds it now: one disconnected, or whose family was deleted or turned
-      // off, while it waited is answered as its next request would be. Never with a policy built
-      // from nothing, which would lift its rules (a phone takes any other version).
-      const still = familyOf.phone(deps.server, bearerToken(c.req.header("authorization")));
-      if (still?.disabled) return fail(503, "unavailable", FAMILY_OFF_WORDS, FAMILY_OFF_RETRY_SECONDS);
-      if (!still || !db.prepare("SELECT 1 FROM devices WHERE devices.family_id = @family AND id = ? AND revoked_at IS NULL").get(phone.id)) {
-        return fail(401, "invalid_token", NOT_CONNECTED);
-      }
-      return answer();
-    }
+    // The phone as its token finds it now (policyAnswer): one disconnected, or whose family was
+    // deleted or turned off, while it waited is answered as its next request would be.
+    if (policyVersion(db, phone.id) !== have) return policyAnswer(c, db, phone, deps.now());
+    if (wait > 0 && (await deps.waiters.wait(phone.id, have, wait * 1000, c.req.raw.signal))) return policyAnswer(c, db, phone, deps.now());
     return c.body(null, 204);
   });
 

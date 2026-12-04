@@ -899,4 +899,39 @@ describe("a family deleted", () => {
     t.deps.waiters.close();
     expect((await theirs).status).toBe(204);
   });
+
+  it("answers its phone's check-in, still arriving as it was deleted, as disconnected, never with a policy built from nothing", async () => {
+    const { t, quill, kestrel } = await twoFamilies();
+    expect(policyVersion(kestrel.db, kestrel.ids.device)).toBeGreaterThan(0);
+    // A body that arrives only once the family is gone: the token was checked before it came.
+    let reading!: () => void;
+    const read = new Promise<void>((resolve) => (reading = resolve));
+    let arrive!: () => void;
+    const arrived = new Promise<void>((resolve) => (arrive = resolve));
+    const body = new ReadableStream<Uint8Array>(
+      {
+        async pull(controller) {
+          reading();
+          await arrived;
+          controller.enqueue(new TextEncoder().encode(JSON.stringify({ status: device() })));
+          controller.close();
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const checkin = t.app.request("/api/v1/checkin", {
+      method: "POST",
+      headers: { authorization: `Bearer ${kestrel.token}`, "content-type": "application/json" },
+      body,
+      duplex: "half",
+    });
+    await read;
+    expect(deleteFamily(t.deps.server, kestrel.db.familyId)).toBe(true);
+    arrive();
+    const answered = await checkin;
+    expect(answered.status).toBe(401);
+    expect(await answered.json()).toMatchObject({ error: "invalid_token" });
+    // The other family's phone checks in as ever.
+    expect((await deviceCall(t, quill.token, "checkin", { status: device() })).status).toBe(200);
+  });
 });
