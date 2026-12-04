@@ -273,16 +273,24 @@ account is where notice and consent happen. For the operator that means, at leas
 - **A privacy notice that names the third parties that receive data:** Google, for signing in with
   Google (only for parents who choose it); the push services of the parents' and caregivers'
   browsers (Apple, Google, Mozilla, Microsoft), which carry end-to-end encrypted notices; the host
-  (Fly.io), which holds the disk and sees the traffic; and the AI app a parent connects, which
-  reads what the parent's AI scopes allow. The server itself sends a child's data to no one else.
-- **Separate parental consent before sharing a child's data with any third party.** The one place
-  Belay hands a child's data to a third party is the parent's own AI app, which the parent connects
-  and scopes in Settings (each category off-able, location, calls and network off by default). Whether
-  that connection screen is the separate consent COPPA asks for is a question for the lawyer.
-- **No use of children's data to train AI.** Belay trains nothing and never calls an AI; the server
-  sends nothing to an AI app but answers to the parent's own app's questions. What the parent's AI
-  provider does with a conversation is between the parent and that provider: the privacy notice
-  should say so, and the guide should point parents at their provider's training settings.
+  (Fly.io), which holds the disk and sees the traffic; the AI app a parent connects, which
+  reads what the parent's AI scopes allow; and, where the operator turns on Belay's chat
+  (docs/server.md, "Belay's chat"), Vercel's AI Gateway and the chat model's providers, which get
+  what a parent types in the chat and what it looks up, within the same scopes. The server itself
+  sends a child's data to no one else.
+- **Separate parental consent before sharing a child's data with any third party.** Belay hands a
+  child's data to a third party in two places: the parent's own AI app, which the parent connects
+  and scopes in Settings (each category off-able, location, calls and network off by default), and
+  Belay's chat, which reads within the same scopes only after the parent accepts its card. Whether
+  that connection screen, or the chat's card, is the separate consent COPPA asks for is a question
+  for the lawyer.
+- **No use of children's data to train AI.** Belay trains nothing. The server calls an AI only for
+  Belay's chat, where the operator turns it on, and asks on every call for no training and zero
+  data retention, which the AI Gateway either honors by its choice of provider or refuses the call;
+  otherwise it sends nothing to an AI app but answers to the parent's own app's questions. What the
+  parent's AI provider does with a conversation is between the parent and that provider: the
+  privacy notice should say so, and the guide should point parents at their provider's training
+  settings.
 - **Verifiable parental consent at sign-up.** Signing in with Google is probably not a valid way to
   verify that the person consenting is the child's parent, and neither is a username and password.
   Belay doesn't build a legal consent mechanism: the operator's lawyer decides what sign-up needs
