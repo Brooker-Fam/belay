@@ -89,8 +89,8 @@ function latestReviews(db: DB, deviceId: string): Map<string, Review> {
   const rows = db
     .prepare<[string], ReviewRow>(
       `SELECT r.id, r.package, r.reviewed_at, p.name AS parent_name, r.via, r.note, r.version_code, r.permissions
-       FROM reviews r LEFT JOIN parents p ON p.id = r.parent_id
-       WHERE r.device_id = ? ORDER BY r.reviewed_at, r.id`,
+       FROM reviews r LEFT JOIN parents p ON p.family_id = r.family_id AND p.id = r.parent_id
+       WHERE r.family_id = @family AND r.device_id = ? ORDER BY r.reviewed_at, r.id`,
     )
     .all(deviceId);
   const latest = new Map<string, Review>();
@@ -147,7 +147,7 @@ export function listApps(db: DB, deviceId: string, filter: AppFilter = {}): App[
   const reviews = latestReviews(db, deviceId);
   const query = filter.query?.trim().toLowerCase();
   return db
-    .prepare<[string], AppRow>("SELECT * FROM apps WHERE device_id = ? ORDER BY label COLLATE NOCASE, package")
+    .prepare<[string], AppRow>("SELECT * FROM apps WHERE apps.family_id = @family AND device_id = ? ORDER BY label COLLATE NOCASE, package")
     .all(deviceId)
     .map((row) => toApp(row, reviews.get(row.package) ?? null))
     .filter(
@@ -161,7 +161,7 @@ export function listApps(db: DB, deviceId: string, filter: AppFilter = {}): App[
 }
 
 export function getApp(db: DB, deviceId: string, pkg: string): App | null {
-  const row = db.prepare<[string, string], AppRow>("SELECT * FROM apps WHERE device_id = ? AND package = ?").get(deviceId, pkg);
+  const row = db.prepare<[string, string], AppRow>("SELECT * FROM apps WHERE apps.family_id = @family AND device_id = ? AND package = ?").get(deviceId, pkg);
   return row ? toApp(row, latestReviews(db, deviceId).get(pkg) ?? null) : null;
 }
 
@@ -174,8 +174,8 @@ export function reviewHistory(db: DB, deviceId: string, pkg: string): Review[] {
   return db
     .prepare<[string, string], ReviewRow>(
       `SELECT r.id, r.package, r.reviewed_at, p.name AS parent_name, r.via, r.note, r.version_code, r.permissions
-       FROM reviews r LEFT JOIN parents p ON p.id = r.parent_id
-       WHERE r.device_id = ? AND r.package = ? ORDER BY r.reviewed_at DESC, r.id DESC`,
+       FROM reviews r LEFT JOIN parents p ON p.family_id = r.family_id AND p.id = r.parent_id
+       WHERE r.family_id = @family AND r.device_id = ? AND r.package = ? ORDER BY r.reviewed_at DESC, r.id DESC`,
     )
     .all(deviceId, pkg)
     .map(toReview);
@@ -198,13 +198,13 @@ export function markReviewed(
     const unknown: string[] = [];
     const note = input.note?.trim().slice(0, NOTE_MAX) || null;
     for (const pkg of [...new Set(input.packages)]) {
-      const row = db.prepare<[string, string], AppRow>("SELECT * FROM apps WHERE device_id = ? AND package = ? AND present = 1").get(input.deviceId, pkg);
+      const row = db.prepare<[string, string], AppRow>("SELECT * FROM apps WHERE apps.family_id = @family AND device_id = ? AND package = ? AND present = 1").get(input.deviceId, pkg);
       if (!row) {
         unknown.push(pkg);
         continue;
       }
       db.prepare(
-        "INSERT INTO reviews (device_id, package, reviewed_at, parent_id, via, note, version_code, permissions) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO reviews (family_id, device_id, package, reviewed_at, parent_id, via, note, version_code, permissions) VALUES (@family, ?, ?, ?, ?, ?, ?, ?, ?)",
       ).run(input.deviceId, pkg, now, input.parentId, input.via, note, row.version_code, row.permissions);
       marked.push(toApp(row, null));
     }
@@ -263,7 +263,7 @@ export interface ChangeFilter {
 
 /** App changes, newest first. */
 export function listChanges(db: DB, filter: ChangeFilter): Change[] {
-  const where: string[] = [];
+  const where: string[] = ["e.family_id = @family"];
   const args: (string | number)[] = [];
   if (filter.deviceId) {
     where.push("e.device_id = ?");
@@ -292,9 +292,9 @@ export function listChanges(db: DB, filter: ChangeFilter): Change[] {
       `SELECT e.rowid, e.device_id, d.name AS device_name, e.kind, e.package, e.label, e.from_name, e.from_code, e.to_name, e.to_code,
               e.at, e.detected_at, e.detection, e.backfilled, a.system
        FROM app_events e
-       JOIN devices d ON d.id = e.device_id
-       LEFT JOIN apps a ON a.device_id = e.device_id AND a.package = e.package
-       ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+       JOIN devices d ON d.family_id = e.family_id AND d.id = e.device_id
+       LEFT JOIN apps a ON a.family_id = e.family_id AND a.device_id = e.device_id AND a.package = e.package
+       WHERE ${where.join(" AND ")}
        ORDER BY e.at DESC, e.rowid DESC LIMIT ?`,
     )
     .all(...args, filter.limit);

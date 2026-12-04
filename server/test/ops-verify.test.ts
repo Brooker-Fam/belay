@@ -8,7 +8,8 @@ import { loadMigrations, migrate, openDatabase } from "../src/db.js";
 import { backupDir, latestBackup, latestCheck, runDailyBackup, writeBackup } from "../src/ops/backups.js";
 import { runOfflineCommand } from "../src/ops/cli.js";
 import { drillCopy, verifyBackup } from "../src/ops/verify.js";
-import { deviceCall, enrollPhone, pkg, signIn, snapshot, T0 } from "./helpers.js";
+import { createFamily } from "../src/tenancy.js";
+import { deviceCall, enrollPhone, onlyFamilyDb, pkg, signIn, snapshot, T0 } from "./helpers.js";
 import { FAST_SCRYPT, PASSPHRASE, dailyContext, opsServer, scratchDir, type OpsServer } from "./ops-helpers.js";
 
 const LATEST = loadMigrations().at(-1)?.version ?? 0;
@@ -44,7 +45,7 @@ async function cli(t: OpsServer, argv: string[], opts: { secrets?: string[]; int
   const err: string[] = [];
   const secrets = answers(...(opts.secrets ?? []));
   const code = await runCommand(argv, {
-    db: t.deps.db,
+    server: t.deps.server,
     config: t.deps.config,
     now: t.now(),
     out: (line) => out.push(line),
@@ -79,7 +80,7 @@ describe("backup <file>", () => {
     expect(done.code).toBe(0);
     expect(done.out).toMatch(/^Backed up to .*manual\.db \(\d+ KB\)\. It holds the family's data: keep it as private as the server, or use --encrypt/);
     expect(readFileSync(file).subarray(0, 15).toString()).toBe("SQLite format 3");
-    expect(latestBackup(t.deps.db)).toMatchObject({ kind: "manual", file, ok: true, encrypted: false });
+    expect(latestBackup(t.deps.server)).toMatchObject({ kind: "manual", file, ok: true, encrypted: false });
     expect((await cli(t, ["backup", file])).err).toContain("already exists. Pick a new name.");
     expect((await cli(t, ["backup"])).err).toContain("Usage: backup <file> [--encrypt]");
   });
@@ -92,7 +93,7 @@ describe("backup <file>", () => {
     expect(done).toMatchObject({ code: 0, asked: [] });
     expect(done.out).toContain("encrypted. Keep the passphrase somewhere safe");
     expect(readFileSync(file).subarray(0, 8).toString()).toBe("BELAYBAK");
-    expect(latestBackup(t.deps.db)).toMatchObject({ kind: "manual", ok: true, encrypted: true });
+    expect(latestBackup(t.deps.server)).toMatchObject({ kind: "manual", ok: true, encrypted: true });
     expect((await verifyBackup(file, { now: t.now(), passphrase: () => Promise.resolve(PASSPHRASE) })).ok).toBe(true);
   });
 
@@ -114,7 +115,7 @@ describe("backup <file>", () => {
     const done = await cli(t, ["backup", join(scratchDir(), "no-such-folder", "x.db")]);
     expect(done.code).toBe(1);
     expect(done.err).toMatch(/^The backup didn't work: The folder .* doesn't exist\.$/);
-    expect(latestBackup(t.deps.db)).toMatchObject({ kind: "manual", ok: false });
+    expect(latestBackup(t.deps.server)).toMatchObject({ kind: "manual", ok: false });
   });
 });
 
@@ -133,8 +134,8 @@ describe("verify-backup <file>", () => {
       expect.stringMatching(/^ {2}Size: \d+ KB\.$/),
       "Recorded as this server's latest backup check.",
     ]);
-    expect(latestCheck(t.deps.db, "verify")).toMatchObject({ ok: true, file: "belay-2026-11-16.db", at: T0, detail: { counts: { phones: 1, apps: 2, parents: 1, disconnected: 0 } } });
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "server", action: "backup.verified", detail: { file: "belay-2026-11-16.db", ok: true } });
+    expect(latestCheck(t.deps.server, "verify")).toMatchObject({ ok: true, file: "belay-2026-11-16.db", at: T0, detail: { counts: { phones: 1, apps: 2, parents: 1, disconnected: 0 } } });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "server", action: "backup.verified", detail: { file: "belay-2026-11-16.db", ok: true } });
   });
 
   it("decrypts an encrypted one with the passphrase it asks for", async () => {
@@ -156,7 +157,7 @@ describe("verify-backup <file>", () => {
     const done = await cli(t, ["verify-backup", file], { secrets: ["not the passphrase, sorry"] });
     expect(done).toMatchObject({ code: 1, out: "Recorded as this server's latest backup check." });
     expect(done.err).toBe(`${file}: it does NOT restore. The passphrase is wrong for this backup.\n  Size: ${(readFileSync(file).length / 1000).toFixed(0)} KB.`);
-    expect(latestCheck(t.deps.db, "verify")).toMatchObject({ ok: false, detail: { problem: "The passphrase is wrong for this backup." } });
+    expect(latestCheck(t.deps.server, "verify")).toMatchObject({ ok: false, detail: { problem: "The passphrase is wrong for this backup." } });
   });
 
   it("rejects a backup cut short or changed", async () => {
@@ -234,7 +235,7 @@ describe("verify-backup <file>", () => {
     const done = await cli(t, ["verify-backup", elsewhere]);
     expect(done.code).toBe(0);
     expect(done.out).not.toContain("Recorded");
-    expect(latestCheck(t.deps.db, "verify")).toBeNull();
+    expect(latestCheck(t.deps.server, "verify")).toBeNull();
   });
 });
 
@@ -243,7 +244,8 @@ describe("verify-backup and restore, without the live database open", () => {
   async function serverOnDisk(opts: { encrypted?: boolean } = {}) {
     const dataDir = scratchDir();
     const db = openDatabase(dataDir);
-    db.prepare("INSERT INTO devices (id, name, enrolled_at) VALUES ('d1', 'Sam''s phone', ?)").run(T0);
+    const family = createFamily(db, T0, "setup", { operator: true });
+    db.prepare("INSERT INTO devices (family_id, id, name, enrolled_at) VALUES (?, 'd1', 'Sam''s phone', ?)").run(family.familyId, T0);
     mkdirSync(backupDir(dataDir));
     const file = join(backupDir(dataDir), opts.encrypted ? "belay-2026-11-16.db.enc" : "belay-2026-11-16.db");
     await writeBackup(db, file, { passphrase: opts.encrypted ? PASSPHRASE : null, scrypt: FAST_SCRYPT });
@@ -286,7 +288,7 @@ describe("verify-backup and restore, without the live database open", () => {
     expect(done.out).toContain(`Restored to ${join(target, "belay.db")}. Start the server.`);
     const db = openDatabase(target);
     expect(db.prepare("SELECT name FROM devices").all()).toEqual([{ name: "Sam's phone" }]);
-    expect(listAudit(db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "server", action: "backup.restored", detail: { file: "belay-2026-11-16.db.enc", drill: false } });
+    expect(listAudit(onlyFamilyDb(db), { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "server", action: "backup.restored", detail: { file: "belay-2026-11-16.db.enc", drill: false } });
     expect(drillCopy(db)).toBeNull();
     db.close();
   });
@@ -299,7 +301,7 @@ describe("verify-backup and restore, without the live database open", () => {
     expect(done.out).toContain("as a restore drill's copy: it sends no notifications");
     const db = openDatabase(target);
     expect(drillCopy(db)).toEqual({ at: T0, from: null });
-    expect(listAudit(db, { limit: 1, includeReads: false })[0]).toMatchObject({ action: "backup.restored", detail: { drill: true } });
+    expect(listAudit(onlyFamilyDb(db), { limit: 1, includeReads: false })[0]).toMatchObject({ action: "backup.restored", detail: { drill: true } });
     db.close();
   });
 

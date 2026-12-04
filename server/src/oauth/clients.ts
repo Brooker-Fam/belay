@@ -7,7 +7,7 @@
  * Belay adds registered clients (RFC 7591) kept in its database.
  */
 import { newId } from "../crypto.js";
-import type { DB } from "../db.js";
+import type { ServerDb } from "../db.js";
 
 /**
  * Client ID Metadata Documents the server will read. It never fetches any other URL, so a
@@ -215,7 +215,7 @@ export interface ClientResolver {
   resolve(clientId: string, redirectUri: string): Promise<ClientInfo>;
 }
 
-export function createClientResolver(opts: { db: DB; fetch: typeof fetch; now: () => number; extraRedirects: readonly string[]; timeoutMs?: number }): ClientResolver {
+export function createClientResolver(opts: { db: ServerDb; fetch: typeof fetch; now: () => number; extraRedirects: readonly string[]; timeoutMs?: number }): ClientResolver {
   const cache = new Map<string, { metadata: Metadata; expiresAt: number }>();
 
   const legacyName = (redirectUri: string): string => {
@@ -264,7 +264,7 @@ export type Registration = { ok: true; body: Record<string, unknown> } | { ok: f
 
 const MAX_CLIENTS = 100;
 
-export function registerClient(db: DB, now: number, metadata: unknown, extraRedirects: readonly string[]): Registration {
+export function registerClient(db: ServerDb, now: number, metadata: unknown, extraRedirects: readonly string[]): Registration {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return { ok: false, error: "invalid_client_metadata", description: "Send a JSON object" };
   const data = metadata as Record<string, unknown>;
   const redirects = data.redirect_uris;

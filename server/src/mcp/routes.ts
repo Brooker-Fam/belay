@@ -2,10 +2,12 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { familyDb } from "../db.js";
 import type { Deps } from "../deps.js";
 import { bearerToken, type Bindings } from "../http.js";
 import { canonicalResource, mcpUrl, resourceMetadataUrl } from "../oauth/routes.js";
 import { SCOPE, grantForAccessToken, touchGrant } from "../oauth/store.js";
+import { FAMILY_OFF, familyOf, getFamily } from "../tenancy.js";
 import { buildMcpServer } from "./server.js";
 
 /**
@@ -17,7 +19,7 @@ export const MAX_BATCH = 20;
 const rpcError = (code: number, message: string) => ({ jsonrpc: "2.0", id: null, error: { code, message } });
 
 export function mcpRoutes(deps: Deps): Hono<{ Bindings: Bindings }> {
-  const { db, config } = deps;
+  const { config } = deps;
   const app = new Hono<{ Bindings: Bindings }>();
   const resource = mcpUrl(config.publicUrl);
   const challenge = (error?: string) =>
@@ -37,7 +39,11 @@ export function mcpRoutes(deps: Deps): Hono<{ Bindings: Bindings }> {
   app.all("/mcp", async (c) => {
     const token = bearerToken(c.req.header("authorization"));
     const now = deps.now();
-    const grant = token ? grantForAccessToken(db, token, now) : null;
+    // The token's family (tenancy.ts), and the grant within it: never another family's.
+    const family = familyOf.accessToken(deps.server, token);
+    if (family?.disabled) return c.json({ error: "access_denied", error_description: FAMILY_OFF }, 403);
+    const db = family ? familyDb(deps.server, family.id) : null;
+    const grant = token && db ? grantForAccessToken(db, token, now) : null;
     if (!grant || canonicalResource(grant.resource) !== canonicalResource(resource)) {
       c.header("WWW-Authenticate", challenge(token ? "invalid_token" : undefined));
       return c.json({ error: "invalid_token", error_description: token ? "The token is invalid, expired or revoked" : "Sign in to Belay first" }, 401);
@@ -62,9 +68,11 @@ export function mcpRoutes(deps: Deps): Hono<{ Bindings: Bindings }> {
     }
     if (!parsed) return c.json(rpcError(-32700, "Parse error: Invalid JSON"), 400);
     if (messages > MAX_BATCH) return c.json(rpcError(-32600, `Invalid Request: at most ${MAX_BATCH} messages in one batch`), 400);
+    if (!db || !family) throw new Error("A grant without its family");
     touchGrant(db, grant.id, now);
 
-    const server = buildMcpServer(deps, { grantId: grant.id, parentId: grant.parentId, parentName: grant.parentName, clientName: grant.clientName });
+    const operatorFamily = getFamily(deps.server, family.id)?.operator ?? false;
+    const server = buildMcpServer(deps, { grantId: grant.id, parentId: grant.parentId, parentName: grant.parentName, clientName: grant.clientName, db, operatorFamily });
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     await server.connect(transport);
     try {

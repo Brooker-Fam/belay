@@ -25,7 +25,7 @@ export interface Handover {
 export function handoverOf(db: DB, deviceId: string): Handover | null {
   const row = db
     .prepare<[string], { at: number; by_parent: string | null; by_name: string | null; version: number }>(
-      "SELECT h.at, h.by_parent, p.name AS by_name, h.version FROM handovers h LEFT JOIN parents p ON p.id = h.by_parent WHERE h.device_id = ?",
+      "SELECT h.at, h.by_parent, p.name AS by_name, h.version FROM handovers h LEFT JOIN parents p ON p.family_id = h.family_id AND p.id = h.by_parent WHERE h.family_id = @family AND h.device_id = ?",
     )
     .get(deviceId);
   return row ? { at: row.at, byParentId: row.by_parent, byName: row.by_name, version: row.version } : null;

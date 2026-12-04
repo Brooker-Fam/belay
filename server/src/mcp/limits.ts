@@ -33,13 +33,13 @@ export function aiLimited(deps: Deps, caller: Caller, action: AiAction, phone: {
   const kind = KIND[action];
   const now = deps.now();
   if (deps.limits.aiLimitedLog.hit(`${key(caller, phone.id)} ${kind}`).ok) {
-    audit(deps.db, now, { kind: "ai", parentId: caller.parentId, clientName: caller.clientName }, "ai.limited", {
+    audit(caller.db, now, { kind: "ai", parentId: caller.parentId, clientName: caller.clientName }, "ai.limited", {
       deviceId: phone.id,
       detail: { what: kind, limit: AI_PER_HOUR[kind] },
     });
   }
   const minutes = Math.max(1, Math.ceil(verdict.retryAfterSeconds / 60));
-  const when = `Try again in ${minutes} minute${minutes === 1 ? "" : "s"}, at ${isoInZone(now + verdict.retryAfterSeconds * 1000, getSettings(deps.db).timezone)}.`;
+  const when = `Try again in ${minutes} minute${minutes === 1 ? "" : "s"}, at ${isoInZone(now + verdict.retryAfterSeconds * 1000, getSettings(caller.db).timezone)}.`;
   const text =
     kind === "checks"
       ? `Not checked: an AI app may check where ${phone.name} is at most ${AI_PER_HOUR.checks} times an hour through one connection (the kid's phone shows a notice for each check), and this one has. ${when} A parent can check at any time, on the phone's Location page.`
@@ -71,5 +71,5 @@ export type RefusedWhy = "numbers" | "apps" | "parents_only" | "texts" | "short_
  */
 export function aiRefused(deps: Deps, caller: Caller, tool: RefusingTool, deviceId: string, why: RefusedWhy): void {
   if (!deps.limits.aiRefusedLog.hit(`${key(caller, deviceId)} ${tool} ${why}`).ok) return;
-  audit(deps.db, deps.now(), { kind: "ai", parentId: caller.parentId, clientName: caller.clientName }, "ai.refused", { deviceId, detail: { tool, why } });
+  audit(caller.db, deps.now(), { kind: "ai", parentId: caller.parentId, clientName: caller.clientName }, "ai.refused", { deviceId, detail: { tool, why } });
 }

@@ -27,6 +27,7 @@
  *   its browsers are the family's real ones.
  */
 import { audit, type Actor } from "../audit.js";
+import type { DB } from "../db.js";
 import type { Deps } from "../deps.js";
 import type { Caregiver } from "../family/caregivers/store.js";
 import { drillCopy } from "../ops/verify.js";
@@ -63,14 +64,14 @@ const ACTIONS: Record<SignIn["how"], string> = {
 };
 
 /** The activity log's line for a sign-in, with the kind of browser: its entry's id. */
-function logged(deps: Deps, signIn: SignIn, browser: string): number {
+function logged(deps: Deps, db: DB, signIn: SignIn, browser: string): number {
   const now = deps.now();
   if (signIn.kind === "parent") {
     const actor: Actor = { kind: "parent", parentId: signIn.parent.id };
-    return audit(deps.db, now, actor, `parent.${ACTIONS[signIn.how]}`, { detail: { browser, ...(signIn.how === "ai_app" ? { to: "connect_ai" } : {}) } });
+    return audit(db, now, actor, `parent.${ACTIONS[signIn.how]}`, { detail: { browser, ...(signIn.how === "ai_app" ? { to: "connect_ai" } : {}) } });
   }
   const actor: Actor = { kind: "caregiver", caregiverId: signIn.caregiver.id, name: signIn.caregiver.name };
-  return audit(deps.db, now, actor, `caregiver.${ACTIONS[signIn.how]}`, { detail: { browser, ...(signIn.how === "join_again" ? { again: true } : {}) } });
+  return audit(db, now, actor, `caregiver.${ACTIONS[signIn.how]}`, { detail: { browser, ...(signIn.how === "join_again" ? { again: true } : {}) } });
 }
 
 /**
@@ -109,12 +110,12 @@ export function signInNotice(signIn: SignIn, to: { parentId: string }, browser: 
  * request's kind of browser (auth/browsers.ts), the same words the session keeps. Sends without
  * waiting: the sign-in never waits for a push service.
  */
-export function signedIn(deps: Deps, signIn: SignIn, browser: string): void {
-  const entryId = logged(deps, signIn, browser);
-  if (drillCopy(deps.db)) return;
-  const when = formatDateTime(deps.now(), getSettings(deps.db).timezone);
-  for (const parent of listParents(deps.db)) {
-    void sendNotice(deps, signInNotice(signIn, { parentId: parent.id }, browser, when, entryId), { parentId: parent.id }).catch((error: unknown) => {
+export function signedIn(deps: Deps, db: DB, signIn: SignIn, browser: string): void {
+  const entryId = logged(deps, db, signIn, browser);
+  if (drillCopy(deps.server)) return;
+  const when = formatDateTime(deps.now(), getSettings(db).timezone);
+  for (const parent of listParents(db)) {
+    void sendNotice(deps, db, signInNotice(signIn, { parentId: parent.id }, browser, when, entryId), { parentId: parent.id }).catch((error: unknown) => {
       deps.log(`A sign-in's notices didn't go out: ${error instanceof Error ? error.message : "error"}.`);
     });
   }

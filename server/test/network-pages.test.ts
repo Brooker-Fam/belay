@@ -14,7 +14,7 @@ import { device, deviceCall, enrollPhone, get, pkg, postForm, signIn, snapshot, 
 
 async function family() {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Alex's phone");
   await deviceCall(t, phone.token, "inventory", snapshot([pkg("com.example.chat", { label: "<b>Chatter</b>" }), pkg("com.example.blocks", { label: "Block Party" })], T0));
@@ -24,9 +24,9 @@ async function family() {
     const res = await get(t, path, sam.cookie);
     return { status: res.status, html: await res.text() };
   };
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   const parent = { kind: "parent", parentId: sam.parent.id } as const;
-  const ctx = () => ({ db: t.deps.db, now: t.now() });
+  const ctx = () => ({ db: t.db, now: t.now() });
   const send = (days: unknown[]) => deviceCall(t, phone.token, "network", { days });
   return { t, sam, phone, base, form, page, policy, parent, ctx, send };
 }
@@ -57,7 +57,7 @@ describe("network logging on the parent pages", () => {
     expect(on.status).toBe(302);
     expect(on.headers.get("location")).toBe(`${base}?saved=network_on#network`);
     expect(policy().network_log).toEqual({ enabled: true, private_domains: [] });
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", action: "network.on" });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", action: "network.on" });
     ({ html } = await page(`${base}?saved=network_on`));
     expect(html).toContain("Network logging is on. The phone starts noting which websites and services its apps look up");
     expect(html).toContain("Network logging is on, since");
@@ -144,7 +144,7 @@ describe("network logging on the parent pages", () => {
     const { t, phone, ctx, parent, base, form, page, send } = await family();
     const saved = await form("/settings", { timezone: "America/New_York", silent_hours: "12", network_days: "14", ai_scope: ["apps", "network"] });
     expect(saved.status).toBe(302);
-    expect(getSettings(t.deps.db)).toMatchObject({ networkDays: 14, aiScopes: { network: true } });
+    expect(getSettings(t.db)).toMatchObject({ networkDays: 14, aiScopes: { network: true } });
     expect((await form("/settings", { timezone: "America/New_York", silent_hours: "12", network_days: "91" })).status).toBe(400);
     expect((await page("/settings")).html).toContain('name="network_days" min="1" max="90" required="" value="14"');
     setNetworkLog(ctx(), phone.deviceId, true, parent);

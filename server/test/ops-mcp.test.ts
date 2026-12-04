@@ -19,7 +19,7 @@ async function family() {
     await deviceCall(t, phone.token, "inventory", snapshot([pkg("com.example.chat", { label: "Chatter Box" })], T0));
     await deviceCall(t, phone.token, "checkin", { status: device({ device_time: T0 + 20 * MIN }) });
   }
-  const { token } = createPersonalToken(t.deps.db, t.now(), parent.id, "Claude", MCP);
+  const { token } = createPersonalToken(t.db, t.now(), parent.id, "Claude", MCP);
   const client = new Client({ name: "belay-test", version: "1.0.0" });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(MCP), {
@@ -46,7 +46,7 @@ describe("get_server_health", () => {
   it("gives the server's problems, backups, checks, disk and clock, and no family data", async () => {
     const { t, client } = await family();
     await runDailyBackup(dailyContext(t, { passphrase: () => PASSPHRASE }));
-    recordCheck(t.deps.db, { kind: "verify", at: T0, file: "belay-2026-11-16.db.enc", ok: true, detail: null, parentId: null });
+    recordCheck(t.deps.server, { kind: "verify", at: T0, file: "belay-2026-11-16.db.enc", ok: true, detail: null, parentId: null });
     setOpsOptions(t.deps, { env: {}, scrypt: FAST_SCRYPT, disk: () => ({ freeBytes: 15e9, totalBytes: 500e9 }) });
     const { json, text } = await health(client);
     expect(json).toMatchObject({
@@ -70,13 +70,13 @@ describe("get_server_health", () => {
     });
     expect(json.database_mb).toBeGreaterThan(0);
     for (const familyData of ["Sam", "Chatter", "com.example"]) expect(text).not.toContain(familyData);
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: true })[0]).toMatchObject({ actor: "ai", clientName: "Claude", action: "ai.read", detail: { what: "the server's health" } });
+    expect(listAudit(t.db, { limit: 1, includeReads: true })[0]).toMatchObject({ actor: "ai", clientName: "Claude", action: "ai.read", detail: { what: "the server's health" } });
   });
 
   it("says when all is well", async () => {
     const { t, client } = await family();
-    for (const phone of t.deps.db.prepare<[], { id: string }>("SELECT id FROM devices").all()) {
-      t.deps.db.prepare("UPDATE devices SET facts = json_set(facts, '$.device_time', ?) WHERE id = ?").run(T0, phone.id);
+    for (const phone of t.deps.server.prepare<[], { id: string }>("SELECT id FROM devices").all()) {
+      t.deps.server.prepare("UPDATE devices SET facts = json_set(facts, '$.device_time', ?) WHERE id = ?").run(T0, phone.id);
     }
     await runDailyBackup(dailyContext(t));
     const { json } = await health(client);

@@ -2,7 +2,9 @@
  * get_server_health: the family's server itself, over MCP, read-only: its problems, backups and
  * their checks, the restore drill, disk, database and clock. It carries no family data: no
  * phone's or app's name and nothing the kid wrote; the phones appear only as a count, for the
- * clock. Each call is in the activity log, like every read.
+ * clock. Each call is in the activity log, like every read. Only the operator's own family's
+ * connections have it (tenancy.ts): on a server shared by several families, the server isn't
+ * the others' to look after, and its phone count and clock span every family.
  */
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { basename } from "node:path";
@@ -38,7 +40,7 @@ export function registerOpsTools(server: McpServer, deps: Deps, caller: Caller):
     () => {
       const h = serverHealth(deps);
       const iso = (ms: number) => isoInZone(ms, h.tz);
-      audit(deps.db, h.now, { kind: "ai", parentId: caller.parentId, clientName: caller.clientName }, "ai.read", { detail: { what: "the server's health" } });
+      audit(caller.db, h.now, { kind: "ai", parentId: caller.parentId, clientName: caller.clientName }, "ai.read", { detail: { what: "the server's health" } });
       const last = h.lastBackup;
       const daily = h.lastDaily;
       const result = {

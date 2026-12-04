@@ -139,7 +139,7 @@ function toView(db: DB, r: RequestRow): RequestView {
 /** The fix the kid shared with a help request, if they did. */
 function helpFix(db: DB, deviceId: string, requestId: string): FixView | null {
   const row = db
-    .prepare<[string, string], FixRow>(`SELECT ${FIX_COLUMNS} FROM fixes WHERE device_id = ? AND request_id = ? ORDER BY ${FIX_TIME} DESC, rowid DESC LIMIT 1`)
+    .prepare<[string, string], FixRow>(`SELECT ${FIX_COLUMNS} FROM fixes WHERE fixes.family_id = @family AND device_id = ? AND request_id = ? ORDER BY ${FIX_TIME} DESC, rowid DESC LIMIT 1`)
     .get(deviceId, requestId);
   return row ? toFix(row) : null;
 }
@@ -227,15 +227,15 @@ const LAST_CHANGE = "MAX(received_at, updated_at, COALESCE(answered_at, 0))";
 /** Deletes a phone's settled requests past MAX_SETTLED_REQUESTS: the phone's own first, then the oldest. */
 function keepSettled(db: DB, deviceId: string): void {
   db.prepare(
-    `DELETE FROM requests WHERE rowid IN (
-       SELECT rowid FROM requests WHERE device_id = ? AND ${SETTLED}
+    `DELETE FROM requests WHERE requests.family_id = @family AND rowid IN (
+       SELECT rowid FROM requests WHERE requests.family_id = @family AND device_id = ? AND ${SETTLED}
        ORDER BY ${BY_THE_PHONE}, ${LAST_CHANGE} DESC, rowid DESC LIMIT -1 OFFSET ?)`,
   ).run(deviceId, MAX_SETTLED_REQUESTS);
 }
 
 /** The hourly clean-up: settled requests a year after they last changed (help requests stay). Returns how many went. */
 export function pruneRequests(db: DB, now: number): number {
-  return db.prepare(`DELETE FROM requests WHERE ${SETTLED} AND ${LAST_CHANGE} <= ?`).run(now - SETTLED_REQUEST_DAYS * 86_400_000).changes;
+  return db.prepare(`DELETE FROM requests WHERE requests.family_id = @family AND ${SETTLED} AND ${LAST_CHANGE} <= ?`).run(now - SETTLED_REQUEST_DAYS * 86_400_000).changes;
 }
 
 /** The name the kid gave a contact, made safe to keep: on one line, at most 60 characters. */
@@ -273,8 +273,8 @@ export function saveRequests(db: DB, deviceId: string, requests: Request[], now:
       made++;
       return true;
     };
-    const pendingOf = db.prepare<[string, RequestKind], { n: number }>("SELECT COUNT(*) AS n FROM requests WHERE device_id = ? AND kind = ? AND status = 'pending'");
-    const unseenHelp = db.prepare<[string], { n: number }>(`SELECT COUNT(*) AS n FROM requests r WHERE r.device_id = ? AND ${UNSEEN_HELP}`);
+    const pendingOf = db.prepare<[string, RequestKind], { n: number }>("SELECT COUNT(*) AS n FROM requests WHERE requests.family_id = @family AND device_id = ? AND kind = ? AND status = 'pending'");
+    const unseenHelp = db.prepare<[string], { n: number }>(`SELECT COUNT(*) AS n FROM requests r WHERE r.family_id = @family AND r.device_id = ? AND ${UNSEEN_HELP}`);
     const pending: Record<RequestKind, number> = {
       app: pendingOf.get(deviceId, "app")?.n ?? 0,
       more_time: pendingOf.get(deviceId, "more_time")?.n ?? 0,
@@ -294,23 +294,23 @@ export function saveRequests(db: DB, deviceId: string, requests: Request[], now:
     const find = db.prepare<
       [string, string],
       { status: StoredRequestStatus; reason: string | null; kind: RequestKind; seen_at: number | null; asked_at: number; received_at: number }
-    >("SELECT status, reason, kind, seen_at, asked_at, received_at FROM requests WHERE device_id = ? AND id = ?");
+    >("SELECT status, reason, kind, seen_at, asked_at, received_at FROM requests WHERE requests.family_id = @family AND device_id = ? AND id = ?");
     const waiting = {
       app: db.prepare<[string, string], { id: string; reason: string | null }>(
-        "SELECT id, reason FROM requests WHERE device_id = ? AND kind = 'app' AND package = ? AND status = 'pending' ORDER BY received_at DESC, rowid DESC",
+        "SELECT id, reason FROM requests WHERE requests.family_id = @family AND device_id = ? AND kind = 'app' AND package = ? AND status = 'pending' ORDER BY received_at DESC, rowid DESC",
       ),
       more_time: db.prepare<[string, string], { id: string; reason: string | null }>(
-        "SELECT id, reason FROM requests WHERE device_id = ? AND kind = 'more_time' AND limit_id = ? AND status = 'pending' ORDER BY received_at DESC, rowid DESC",
+        "SELECT id, reason FROM requests WHERE requests.family_id = @family AND device_id = ? AND kind = 'more_time' AND limit_id = ? AND status = 'pending' ORDER BY received_at DESC, rowid DESC",
       ),
       agreement: db.prepare<[string], { id: string; reason: string | null }>(
-        "SELECT id, reason FROM requests WHERE device_id = ? AND kind = 'agreement' AND status = 'pending' ORDER BY received_at DESC, rowid DESC",
+        "SELECT id, reason FROM requests WHERE requests.family_id = @family AND device_id = ? AND kind = 'agreement' AND status = 'pending' ORDER BY received_at DESC, rowid DESC",
       ),
       contact: db.prepare<[string, string], { id: string; reason: string | null }>(
-        "SELECT id, reason FROM requests WHERE device_id = ? AND kind = 'contact' AND contact_number = ? AND status = 'pending' ORDER BY received_at DESC, rowid DESC",
+        "SELECT id, reason FROM requests WHERE requests.family_id = @family AND device_id = ? AND kind = 'contact' AND contact_number = ? AND status = 'pending' ORDER BY received_at DESC, rowid DESC",
       ),
     };
-    const supersede = db.prepare("UPDATE requests SET status = 'superseded', superseded_by = ? WHERE device_id = ? AND id = ?");
-    const linked = db.prepare<[string, string, string], { n: number }>("SELECT COUNT(*) AS n FROM fixes WHERE device_id = ? AND id = ? AND request_id = ?");
+    const supersede = db.prepare("UPDATE requests SET status = 'superseded', superseded_by = ? WHERE requests.family_id = @family AND device_id = ? AND id = ?");
+    const linked = db.prepare<[string, string, string], { n: number }>("SELECT COUNT(*) AS n FROM fixes WHERE fixes.family_id = @family AND device_id = ? AND id = ? AND request_id = ?");
     /**
      * A help request's shared fix, kept with the request (and linked if the phone sent the same fix
      * by itself). Sent again with another, the newer takes its place, as a new reason does; the
@@ -321,10 +321,10 @@ export function saveRequests(db: DB, deviceId: string, requests: Request[], now:
       const fixId = r.location.id;
       if ((linked.get(deviceId, fixId, requestId)?.n ?? 0) > 0) return false;
       insertFix(db, deviceId, r.location, now, { reason: "help", commandId: null, requestId });
-      db.prepare("UPDATE fixes SET request_id = ? WHERE device_id = ? AND id = ? AND reason = 'help' AND request_id IS NULL").run(requestId, deviceId, fixId);
+      db.prepare("UPDATE fixes SET request_id = ? WHERE fixes.family_id = @family AND device_id = ? AND id = ? AND reason = 'help' AND request_id IS NULL").run(requestId, deviceId, fixId);
       // Only once the newer one is the request's: a fix id the phone used for something else never takes its place.
       if ((linked.get(deviceId, fixId, requestId)?.n ?? 0) === 0) return false;
-      db.prepare("DELETE FROM fixes WHERE device_id = ? AND request_id = ? AND id != ?").run(deviceId, requestId, fixId);
+      db.prepare("DELETE FROM fixes WHERE fixes.family_id = @family AND device_id = ? AND request_id = ? AND id != ?").run(deviceId, requestId, fixId);
       return true;
     };
     for (const r of requests) {
@@ -334,14 +334,14 @@ export function saveRequests(db: DB, deviceId: string, requests: Request[], now:
         if (existing.kind !== r.kind || existing.status !== "pending") continue;
         if (r.withdrawn_at != null) {
           // Withdrawn while it waited: it leaves the policy's requests. An unseen help request stays at the top for the parents.
-          db.prepare("UPDATE requests SET status = 'withdrawn', withdrawn_at = ?, updated_at = ? WHERE device_id = ? AND id = ?").run(r.withdrawn_at, now, deviceId, r.id);
+          db.prepare("UPDATE requests SET status = 'withdrawn', withdrawn_at = ?, updated_at = ? WHERE requests.family_id = @family AND device_id = ? AND id = ?").run(r.withdrawn_at, now, deviceId, r.id);
           pending[r.kind] -= r.kind === "help" ? 0 : 1;
           withdrawn.push({ id: r.id, kind: r.kind });
           continue;
         }
         // The same id: only a waiting request's reason changes, and a help request may gain the fix the kid shares.
         const newWords = reason !== null && reason !== existing.reason;
-        if (newWords) db.prepare("UPDATE requests SET reason = ?, updated_at = ? WHERE device_id = ? AND id = ?").run(reason, now, deviceId, r.id);
+        if (newWords) db.prepare("UPDATE requests SET reason = ?, updated_at = ? WHERE requests.family_id = @family AND device_id = ? AND id = ?").run(reason, now, deviceId, r.id);
         const shared = shareFix(r.id, r);
         if (r.kind === "help" && existing.seen_at === null && (newWords || shared)) {
           // When the kid first asked, never this resend's time: words added later to an older request go only where it went.
@@ -446,16 +446,16 @@ function insertNew(db: DB, deviceId: string, r: Request, reason: string | null, 
     withdrawn_at: opts.withdrawnAt ?? null,
   };
   db.prepare(
-    `INSERT INTO requests (device_id, id, kind, package, label, reason, limit_id, minutes, agreement_version, agreement_answer, contact_name, contact_number, asked_at, received_at, updated_at, status, answered_at, withdrawn_at)
-     VALUES (@device_id, @id, @kind, @package, @label, @reason, @limit_id, @minutes, @agreement_version, @agreement_answer, @contact_name, @contact_number, @asked_at, @now, @now, @status, @answered_at, @withdrawn_at)`,
+    `INSERT INTO requests (family_id, device_id, id, kind, package, label, reason, limit_id, minutes, agreement_version, agreement_answer, contact_name, contact_number, asked_at, received_at, updated_at, status, answered_at, withdrawn_at)
+     VALUES (@family, @device_id, @id, @kind, @package, @label, @reason, @limit_id, @minutes, @agreement_version, @agreement_answer, @contact_name, @contact_number, @asked_at, @now, @now, @status, @answered_at, @withdrawn_at)`,
   ).run(row);
 }
 
 const SELECT = `SELECT r.device_id, d.name AS device_name, r.id, r.kind, r.package, r.label,
-    COALESCE(r.label, (SELECT a.label FROM apps a WHERE a.device_id = r.device_id AND a.package = r.package)) AS app_label,
+    COALESCE(r.label, (SELECT a.label FROM apps a WHERE a.family_id = r.family_id AND a.device_id = r.device_id AND a.package = r.package)) AS app_label,
     r.reason, r.limit_id, r.minutes, r.given_minutes, r.agreement_version, r.agreement_answer, r.contact_name, r.contact_number, r.contact_id, r.asked_at, r.received_at, r.updated_at,
     r.status, r.note, p.name AS answered_by_name, r.answered_at, r.withdrawn_at, r.seen_at, s.name AS seen_by_name
-  FROM requests r JOIN devices d ON d.id = r.device_id LEFT JOIN parents p ON p.id = r.answered_by LEFT JOIN parents s ON s.id = r.seen_by`;
+  FROM requests r JOIN devices d ON d.family_id = r.family_id AND d.id = r.device_id LEFT JOIN parents p ON p.family_id = r.family_id AND p.id = r.answered_by LEFT JOIN parents s ON s.family_id = r.family_id AND s.id = r.seen_by`;
 
 export interface RequestFilter {
   deviceId?: string;
@@ -497,7 +497,7 @@ export function listRequests(db: DB, filter: RequestFilter = {}): RequestView[] 
   }
   return db
     .prepare<(string | number)[], RequestRow>(
-      `${SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+      `${SELECT} WHERE r.family_id = @family${where.map((w) => ` AND ${w}`).join("")}
        ORDER BY ${UNSEEN_HELP} DESC, r.status = 'pending' DESC, r.received_at DESC, r.rowid DESC LIMIT ?`,
     )
     .all(...args, filter.limit ?? 200)
@@ -523,14 +523,14 @@ export function recentAppRequests(db: DB, now: number, filter: Omit<RequestFilte
 /** Help requests no parent has seen yet, on every phone or one, newest first. */
 export function unseenHelp(db: DB, deviceId?: string): HelpView[] {
   return db
-    .prepare<(string | number)[], RequestRow>(`${SELECT} WHERE ${UNSEEN_HELP} ${deviceId ? "AND r.device_id = ?" : ""} ORDER BY r.received_at DESC, r.rowid DESC LIMIT 100`)
+    .prepare<(string | number)[], RequestRow>(`${SELECT} WHERE r.family_id = @family AND ${UNSEEN_HELP} ${deviceId ? "AND r.device_id = ?" : ""} ORDER BY r.received_at DESC, r.rowid DESC LIMIT 100`)
     .all(...(deviceId ? [deviceId] : []))
     .map((row) => toView(db, row))
     .filter(needsHelp);
 }
 
 export function getRequest(db: DB, deviceId: string, id: string): RequestView | null {
-  const row = db.prepare<[string, string], RequestRow>(`${SELECT} WHERE r.device_id = ? AND r.id = ?`).get(deviceId, id);
+  const row = db.prepare<[string, string], RequestRow>(`${SELECT} WHERE r.family_id = @family AND r.device_id = ? AND r.id = ?`).get(deviceId, id);
   return row ? toView(db, row) : null;
 }
 
@@ -538,8 +538,8 @@ export function getRequest(db: DB, deviceId: string, id: string): RequestView | 
 export function pendingRequestCount(db: DB, deviceId?: string): number {
   const waiting = `(r.status = 'pending' OR ${UNSEEN_HELP})`;
   const row = deviceId
-    ? db.prepare<[string], { n: number }>(`SELECT COUNT(*) AS n FROM requests r WHERE ${waiting} AND r.device_id = ?`).get(deviceId)
-    : db.prepare<[], { n: number }>(`SELECT COUNT(*) AS n FROM requests r WHERE ${waiting}`).get();
+    ? db.prepare<[string], { n: number }>(`SELECT COUNT(*) AS n FROM requests r WHERE r.family_id = @family AND ${waiting} AND r.device_id = ?`).get(deviceId)
+    : db.prepare<[], { n: number }>(`SELECT COUNT(*) AS n FROM requests r WHERE r.family_id = @family AND ${waiting}`).get();
   return row?.n ?? 0;
 }
 

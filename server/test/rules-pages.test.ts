@@ -9,7 +9,7 @@ import { device, deviceCall, enrollPhone, event, get, pkg, postForm, signIn, sna
 
 async function family() {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Sam's phone");
   await deviceCall(
@@ -24,7 +24,7 @@ async function family() {
     return res.text();
   };
   const send = (path: string, fields: Record<string, string | string[]> = {}) => postForm(t, path, { _csrf: sam.csrf, ...fields }, { cookie: sam.cookie });
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   const at = (path: string) => `/devices/${phone.deviceId}${path}`;
   return { t, sam, phone, page, send, policy, at };
 }
@@ -34,7 +34,7 @@ async function newApp(t: TestServer, token: string, name: string, label: string,
   await deviceCall(t, token, "requests", { requests: [{ id: "request-0001", kind: "app", package: name, label, reason, asked_at: t.now() }] });
 }
 
-const parentCtx = (t: TestServer): PolicyContext => ({ db: t.deps.db, now: t.now() });
+const parentCtx = (t: TestServer): PolicyContext => ({ db: t.db, now: t.now() });
 
 describe("the phone's Rules section", () => {
   it("shows the protection switch with a summary of what it does, and the hardening warning", async () => {
@@ -65,7 +65,7 @@ describe("the phone's Rules section", () => {
     expect(html).toContain("Protection is on. The phone gets the new rules within seconds if it&#39;s online.");
     expect(html).toContain('<span class="chip allowed">Allowed</span>');
     expect(html).toContain("The phone hasn&#39;t taken them yet");
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", parentName: "Sam", action: "policy.protected" });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", parentName: "Sam", action: "policy.protected" });
 
     expect((await send(at("/unprotect"))).status).toBe(302);
     expect(policy()).toMatchObject({ version: 2, apps: { new_apps: "allow" }, web: { private_dns: null } });
@@ -258,7 +258,7 @@ describe("the phone's Rules section", () => {
   it("refuses every new form without the session's CSRF token, or from another site", async () => {
     const { t, sam, phone, policy, at } = await family();
     await newApp(t, phone.token, "com.example.game", "Block Party", null);
-    const proposal = createProposal(t.deps.db, t.now(), phone.deviceId, { kind: "new_apps_allow" }, "x", { parentId: sam.parent.id, clientName: "Claude" }).proposal;
+    const proposal = createProposal(t.db, t.now(), phone.deviceId, { kind: "new_apps_allow" }, "x", { parentId: sam.parent.id, clientName: "Claude" }).proposal;
     const forms: [string, Record<string, string>][] = [
       [at("/protect"), {}],
       [at("/unprotect"), {}],
@@ -282,8 +282,8 @@ describe("the phone's Rules section", () => {
       expect((await postForm(t, path, fields)).status, path).toBe(401);
     }
     expect(policy().version).toBe(0);
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")?.status).toBe("pending");
-    expect(listProposals(t.deps.db)[0]?.status).toBe("pending");
+    expect(getRequest(t.db, phone.deviceId, "request-0001")?.status).toBe("pending");
+    expect(listProposals(t.db)[0]?.status).toBe("pending");
   });
 });
 
@@ -298,7 +298,7 @@ describe("answering the kid's requests", () => {
     expect(p.version).toBe(2);
     expect(p.apps.decisions).toContainEqual({ package: "com.example.game", state: "allowed" });
     expect(p.requests).toEqual([{ id: "request-0001", status: "approved", note: "OK, on weekends", answered_at: t.now(), answered_by: "Sam", minutes: null }]);
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ action: "request.answered", detail: { answer: "approved" } });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ action: "request.answered", detail: { answer: "approved" } });
   });
 
   it("declining or 'let's talk' answers without allowing", async () => {
@@ -338,8 +338,8 @@ describe("the Proposals page", () => {
     const { t, sam, phone, page, send, policy, at } = await family();
     await send(at("/decide"), { block: "com.example.chat" });
     const by = { parentId: sam.parent.id, clientName: "Claude" };
-    const allow = createProposal(t.deps.db, t.now(), phone.deviceId, { kind: "allow_app", package: "com.example.chat" }, "It's the <i>class</i> chat", by).proposal;
-    const lift = createProposal(t.deps.db, t.now(), phone.deviceId, { kind: "lift_restriction", restriction: "config_vpn" }, "For a school VPN", by).proposal;
+    const allow = createProposal(t.db, t.now(), phone.deviceId, { kind: "allow_app", package: "com.example.chat" }, "It's the <i>class</i> chat", by).proposal;
+    const lift = createProposal(t.db, t.now(), phone.deviceId, { kind: "lift_restriction", restriction: "config_vpn" }, "For a school VPN", by).proposal;
     const html = await page("/proposals");
     expect(html).toContain('Proposals<span class="badge" aria-label="2 waiting">2</span>');
     expect(html).toContain("Allow &quot;Chatter Box&quot;");
@@ -355,8 +355,8 @@ describe("the Proposals page", () => {
 
     await send(`/proposals/${lift.id}/reject`);
     expect(policy().version).toBe(2);
-    expect(listProposals(t.deps.db).map((p) => p.status).sort()).toEqual(["approved", "rejected"]);
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", action: "proposal.rejected" });
+    expect(listProposals(t.db).map((p) => p.status).sort()).toEqual(["approved", "rejected"]);
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", action: "proposal.rejected" });
     const after = await page("/proposals");
     expect(after).toContain("Nothing is waiting for you.");
     expect(after).not.toContain('class="badge"');
@@ -377,7 +377,7 @@ describe("an app's page", () => {
     html = await page(at("/apps/com.example.chat"));
     expect(html).toContain("<h3>Earlier</h3>");
     expect(html).toContain("blocked by Sam");
-    expect(getRules(t.deps.db, phone.deviceId).version).toBe(2);
+    expect(getRules(t.db, phone.deviceId).version).toBe(2);
   });
 });
 

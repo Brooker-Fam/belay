@@ -150,7 +150,7 @@ export function savePlace(ctx: PolicyContext, deviceId: string, input: PlaceInpu
     if (!existing && places.length >= LOCATION_LIMITS.maxPlaces) throw new RuleRefused(`A phone can have at most ${LOCATION_LIMITS.maxPlaces} places. Remove one first.`);
     const id = existing?.id ?? newPlaceId();
     db.prepare(
-      `INSERT INTO places (device_id, id, name, lat, lng, radius_m, notify_arrive, notify_leave, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO places (family_id, device_id, id, name, lat, lng, radius_m, notify_arrive, notify_leave, created_at, updated_at) VALUES (@family, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (device_id, id) DO UPDATE SET name = excluded.name, lat = excluded.lat, lng = excluded.lng, radius_m = excluded.radius_m,
          notify_arrive = excluded.notify_arrive, notify_leave = excluded.notify_leave, updated_at = excluded.updated_at`,
     ).run(deviceId, id, name, round5(input.lat), round5(input.lng), input.radiusM, notify.includes("arrive") ? 1 : 0, notify.includes("leave") ? 1 : 0, now, now);
@@ -170,7 +170,7 @@ export function removePlace(ctx: PolicyContext, deviceId: string, id: string, wh
   return changePolicy(ctx, deviceId, who, (log) => {
     const place = getPlace(db, deviceId, id);
     if (!place) return { removed: null };
-    db.prepare("DELETE FROM places WHERE device_id = ? AND id = ?").run(deviceId, id);
+    db.prepare("DELETE FROM places WHERE places.family_id = @family AND device_id = ? AND id = ?").run(deviceId, id);
     log("place.removed", { place: place.name });
     return { removed: place };
   });
@@ -206,7 +206,7 @@ export function setLost(ctx: PolicyContext, deviceId: string, input: { message: 
     if (!input) {
       if (!current.lost) return { on: false, changed: false };
       // Lost mode's fixes are kept until a while after it ends (the hourly clean-up, from the family's setting).
-      db.prepare("UPDATE fixes SET lost_ended_at = ? WHERE device_id = ? AND reason = 'lost' AND lost_ended_at IS NULL").run(now, deviceId);
+      db.prepare("UPDATE fixes SET lost_ended_at = ? WHERE fixes.family_id = @family AND device_id = ? AND reason = 'lost' AND lost_ended_at IS NULL").run(now, deviceId);
       saveLocationSettings(db, deviceId, { ...current, lost: null, lostMessage: current.lost.message, lostNumber: current.lost.number, lostEndedAt: now }, now);
       log("lost.off", { since: current.lost.since });
       return { on: false, changed: true };
@@ -231,7 +231,7 @@ export function locateNow(ctx: PolicyContext, deviceId: string, who: Tightener):
     throw new RuleRefused("Location is off for this phone, so it doesn't answer a check. A parent can turn it on, on the phone's Location page.");
   }
   return changePolicy(ctx, deviceId, who, (log) => {
-    db.prepare("UPDATE commands SET replaced_at = ? WHERE device_id = ? AND kind = 'locate_now' AND result IS NULL AND replaced_at IS NULL").run(now, deviceId);
+    db.prepare("UPDATE commands SET replaced_at = ? WHERE commands.family_id = @family AND device_id = ? AND kind = 'locate_now' AND result IS NULL AND replaced_at IS NULL").run(now, deviceId);
     const expiresAt = now + LOCATE_NOW_MS;
     const command = insertCommandRow(db, deviceId, "locate_now", now, expiresAt, who);
     log("command.issued", { kind: "locate_now", command, expires_at: expiresAt });

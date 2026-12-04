@@ -23,7 +23,7 @@ const MCP = "https://belay.example.org/mcp";
 const MINUTE = 60_000;
 
 async function connect(t: TestServer, parentId: string, name: string) {
-  const { token } = createPersonalToken(t.deps.db, t.now(), parentId, name, MCP);
+  const { token } = createPersonalToken(t.db, t.now(), parentId, name, MCP);
   const client = new Client({ name: "belay-test", version: "1.0.0" });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(MCP), {
@@ -40,12 +40,12 @@ async function connect(t: TestServer, parentId: string, name: string) {
 async function family() {
   // A check waits for its fix; these phones never answer, so it shouldn't wait long.
   const t = testServer({ locateWaitMs: 5 });
-  updateSettings(t.deps.db, { timezone: "America/New_York", aiScopes: { location: true } });
+  updateSettings(t.db, { timezone: "America/New_York", aiScopes: { location: true } });
   const sam = await signIn(t);
   const alex = await enrollPhone(t, "Alex's phone");
   const jo = await enrollPhone(t, "Jo's phone");
   const ctx = (): PolicyContext => ({
-    db: t.deps.db,
+    db: t.db,
     now: t.now(),
     changed: (id) => {
       t.deps.waiters.changed(id);
@@ -55,8 +55,8 @@ async function family() {
   for (const phone of [alex, jo]) setLocation(ctx(), phone.deviceId, { mode: "on_demand" }, person);
   const claude = await connect(t, sam.parent.id, "Claude");
   const commands = (deviceId: string, kind: string) =>
-    (t.deps.db.prepare("SELECT COUNT(*) AS n FROM commands WHERE device_id = ? AND kind = ?").get(deviceId, kind) as { n: number }).n;
-  const limited = () => listAudit(t.deps.db, { limit: 500, includeReads: false }).filter((e) => e.action === "ai.limited");
+    (t.deps.server.prepare("SELECT COUNT(*) AS n FROM commands WHERE device_id = ? AND kind = ?").get(deviceId, kind) as { n: number }).n;
+  const limited = () => listAudit(t.db, { limit: 500, includeReads: false }).filter((e) => e.action === "ai.limited");
   const form = (path: string, fields: Record<string, string | string[]>) => postForm(t, path, { _csrf: sam.csrf, ...fields }, { cookie: sam.cookie });
   const activity = async () => (await get(t, "/activity", sam.cookie)).text();
   return { t, sam, alex, jo, ctx, person, claude, commands, limited, form, activity };
@@ -103,9 +103,9 @@ describe("an AI app's checks of where the phone is", () => {
     expect(commands(alex.deviceId, "locate_now")).toBe(AI_PER_HOUR.checks + 1);
     expect(commands(jo.deviceId, "locate_now")).toBe(1);
     // A check that isn't possible (location off) isn't sent, so it doesn't count either.
-    setLocation({ db: t.deps.db, now: t.now() }, jo.deviceId, { mode: "off" }, { kind: "parent", parentId: sam.parent.id });
+    setLocation({ db: t.db, now: t.now() }, jo.deviceId, { mode: "off" }, { kind: "parent", parentId: sam.parent.id });
     for (let i = 0; i < AI_PER_HOUR.checks + 2; i++) expect((await claude("locate_now", { device: "Jo's phone" })).text).toContain("Location is off");
-    setLocation({ db: t.deps.db, now: t.now() }, jo.deviceId, { mode: "on_demand" }, { kind: "parent", parentId: sam.parent.id });
+    setLocation({ db: t.db, now: t.now() }, jo.deviceId, { mode: "on_demand" }, { kind: "parent", parentId: sam.parent.id });
     for (let i = 1; i < AI_PER_HOUR.checks; i++) expect((await claude("locate_now", { device: "Jo's phone" })).isError).toBe(false);
     expect((await claude("locate_now", { device: "Jo's phone" })).isError).toBe(true);
   });
@@ -172,7 +172,7 @@ describe("an AI app's schedules can't lock the screen past the limit", () => {
   /** `count` schedules every 3 minutes from 15:00, each `length` minutes long, every day. */
   const every3 = (count: number, length: number, lock: boolean) =>
     Array.from({ length: count }, (_, i) => ({ start: at(15 * 60 + 3 * i), end: at(15 * 60 + 3 * i + length), lock }));
-  const schedules = (t: TestServer, deviceId: string) => Policy.parse(buildPolicy(t.deps.db, deviceId, t.now())).screen_time?.schedules ?? [];
+  const schedules = (t: TestServer, deviceId: string) => Policy.parse(buildPolicy(t.db, deviceId, t.now())).screen_time?.schedules ?? [];
   const bedtime: Schedule = { id: "s-bed", kind: "bedtime", name: "Bedtime", days: ["sun", "mon", "tue", "wed", "thu"], start: "21:00", end: "07:00", allow: [], lock: true, skip: [] };
 
   it("after lock_phone is refused, twenty one-minute locking schedules are refused too, not even proposed, and the activity log says so once", async () => {
@@ -188,9 +188,9 @@ describe("an AI app's schedules can't lock the screen past the limit", () => {
       );
     }
     expect(schedules(t, alex.deviceId)).toEqual([]);
-    expect(listProposals(t.deps.db, { status: "pending" })).toEqual([]);
+    expect(listProposals(t.db, { status: "pending" })).toEqual([]);
     // However often it tries, one line an hour, naming no rule.
-    const refused = () => listAudit(t.deps.db, { limit: 50, includeReads: false }).filter((e) => e.action === "ai.refused");
+    const refused = () => listAudit(t.db, { limit: 50, includeReads: false }).filter((e) => e.action === "ai.refused");
     expect(refused()).toHaveLength(1);
     expect(refused()[0]).toMatchObject({ actor: "ai", clientName: "Claude", deviceName: "Alex's phone", detail: { tool: "change_screen_time", why: "short_schedule" } });
     expect(await activity()).toContain("was refused: it tried to add or change a schedule shorter than 15 minutes (Alex");
@@ -221,7 +221,7 @@ describe("an AI app's schedules can't lock the screen past the limit", () => {
       const res = await call({ schedules: [change] });
       expect(res.status, JSON.stringify(change)).toBe("proposed: waiting for a parent to approve or reject it");
     }
-    expect(phoneRules(t.deps.db, alex.deviceId).rules.schedules.map((s) => [s.id, s.start, s.days.length, s.lock])).toEqual([
+    expect(phoneRules(t.db, alex.deviceId).rules.schedules.map((s) => [s.id, s.start, s.days.length, s.lock])).toEqual([
       ["s-bed", "21:00", 5, true],
       ["s-school", "08:00", 5, false],
     ]);
@@ -234,7 +234,7 @@ describe("an AI app's schedules can't lock the screen past the limit", () => {
       ["15:00", "15:15", false],
     ]);
     // A parent approves the earlier bedtime: it applies, in their name.
-    const earlier = listProposals(t.deps.db, { status: "pending" }).find((p) => p.change.kind === "screen_time" && p.change.patch.schedules[0]?.after?.start === "20:30");
+    const earlier = listProposals(t.db, { status: "pending" }).find((p) => p.change.kind === "screen_time" && p.change.patch.schedules[0]?.after?.start === "20:30");
     expect(approveProposal(ctx(), earlier?.id ?? "", sam.parent.id)).toMatchObject({ ok: true });
     expect(schedules(t, alex.deviceId)[0]).toMatchObject({ id: "s-bed", start: "20:30", lock: true });
   });

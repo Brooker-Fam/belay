@@ -7,7 +7,8 @@ import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { audit } from "../audit.js";
 import type { Deps } from "../deps.js";
-import type { WebEnv } from "../web/routes.js";
+import { getFamily } from "../tenancy.js";
+import { fam, type WebEnv } from "../web/routes.js";
 import { recordCheck } from "./backups.js";
 import { setDigest } from "./notify.js";
 
@@ -24,7 +25,6 @@ const DigestForm = z.object({
  * `refused` shows the Settings page again with a form's problem, as the other settings forms do.
  */
 export function opsWebRoutes(deps: Deps, refused: (c: Context<WebEnv>, error: string) => Response | Promise<Response>): Hono<WebEnv> {
-  const { db } = deps;
   const app = new Hono<WebEnv>();
 
   const parentId = (session: WebEnv["Variables"]["session"]): string => {
@@ -33,14 +33,18 @@ export function opsWebRoutes(deps: Deps, refused: (c: Context<WebEnv>, error: st
   };
 
   app.post("/server/drill", (c) => {
+    const db = fam(c);
+    // Only the operator's own family sees "This server" (tenancy.ts), so only it records a drill.
+    if (!getFamily(deps.server, db.familyId)?.operator) return c.notFound();
     const now = deps.now();
     const id = parentId(c.var.session);
-    recordCheck(db, { kind: "drill", at: now, file: null, ok: true, detail: null, parentId: id });
+    recordCheck(deps.server, { kind: "drill", at: now, file: null, ok: true, detail: null, parentId: id });
     audit(db, now, { kind: "parent", parentId: id }, "backup.drill");
     return c.redirect("/#server");
   });
 
   app.post("/settings/digest", async (c) => {
+    const db = fam(c);
     const form = DigestForm.safeParse(await c.req.parseBody());
     if (!form.success) return refused(c, "Pick an hour from the list, then save again.");
     const id = parentId(c.var.session);

@@ -48,12 +48,12 @@ const APPS = ["com.example.video", "com.example.diary", "com.example.neverhere"]
 /** One parent, one phone that reported two apps (one removed since), and an AI app with every category off. */
 async function mcpFamily() {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York", aiScopes: NO_SCOPES });
+  updateSettings(t.db, { timezone: "America/New_York", aiScopes: NO_SCOPES });
   const session = await signIn(t);
   const phone = await enrollPhone(t, "Alex's phone");
   await deviceCall(t, phone.token, "inventory", snapshot([pkg("com.example.video", { label: "Video Tube" }), pkg("com.example.diary", { label: "Secret Diary" })], T0));
   await deviceCall(t, phone.token, "inventory", snapshot([pkg("com.example.video", { label: "Video Tube" })], T0 + MIN));
-  const { token } = createPersonalToken(t.deps.db, t.now(), session.parent.id, "Claude", MCP);
+  const { token } = createPersonalToken(t.db, t.now(), session.parent.id, "Claude", MCP);
   const client = new Client({ name: "belay-test", version: "1.0.0" });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(MCP), {
@@ -72,9 +72,9 @@ async function mcpFamily() {
     }
     return { json, text, isError: res.isError === true };
   };
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   const sam = { kind: "parent", parentId: session.parent.id } as const;
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
   const screenTime = (change: Record<string, unknown>) => call("change_screen_time", { device: "Alex's phone", change, reason: "The parent asked." });
   return { t, session, phone, client, call, policy, sam, ctx, screenTime };
 }
@@ -106,11 +106,11 @@ describe("K2: with the Apps category off, change_screen_time takes no apps, so n
     // Nothing reached the phone, nothing waits for a parent, and get_rules names nothing.
     expect(policy().version).toBe(before);
     expect(policy().screen_time?.limits ?? []).toEqual([]);
-    expect(listProposals(t.deps.db, { deviceId: phone.deviceId, status: "pending" })).toEqual([]);
+    expect(listProposals(t.db, { deviceId: phone.deviceId, status: "pending" })).toEqual([]);
     const rules = await call("get_rules", { device: "Alex's phone" });
     for (const label of LABELS) expect(rules.text).not.toContain(label);
     // The activity log keeps it once an hour, naming no app; the parent's Activity page says what it tried.
-    const refused = listAudit(t.deps.db, { limit: 50, includeReads: false }).filter((e) => e.action === "ai.refused");
+    const refused = listAudit(t.db, { limit: 50, includeReads: false }).filter((e) => e.action === "ai.refused");
     expect(refused).toHaveLength(1);
     expect(refused[0]).toMatchObject({ actor: "ai", clientName: "Claude", deviceName: "Alex's phone", detail: { tool: "change_screen_time", why: "apps" } });
     expect(JSON.stringify(refused.map((e) => e.detail))).not.toMatch(/example|Video|Diary/);
@@ -145,7 +145,7 @@ describe("K2: with the Apps category off, change_screen_time takes no apps, so n
 
   it("with the Apps category on, a limit it adds is named after its apps, as the kid sees it", async () => {
     const { t, screenTime } = await mcpFamily();
-    updateSettings(t.deps.db, { aiScopes: { ...NO_SCOPES, apps: true } });
+    updateSettings(t.db, { aiScopes: { ...NO_SCOPES, apps: true } });
     expect((await screenTime({ limits: [{ packages: ["com.example.diary"], minutes: 1440 }] })).json.changes).toEqual([
       { effect: "tightens", untrusted: { change: "New limit: Secret Diary, 24 h a day, every day" } },
     ]);
@@ -155,13 +155,13 @@ describe("K2: with the Apps category off, change_screen_time takes no apps, so n
 describe("K6: a parent's check is answered by itself, or by a check that took its place in its 2 minutes", () => {
   async function parentFamily() {
     const t = testServer();
-    updateSettings(t.deps.db, { timezone: "America/New_York" });
+    updateSettings(t.db, { timezone: "America/New_York" });
     const sam = await signIn(t);
     const phone = await enrollPhone(t, "Alex's phone");
     const parent = { kind: "parent" as const, parentId: sam.parent.id };
-    const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
+    const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
     setLocation(ctx(), phone.deviceId, { mode: "on_demand" } as never, parent);
-    const version = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now())).version;
+    const version = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now())).version;
     const page = async (check: string) => (await get(t, `/devices/${phone.deviceId}/location?check=${encodeURIComponent(check)}`, sam.cookie)).text();
     return { t, sam, phone, parent, ctx, version, page };
   }
@@ -176,12 +176,12 @@ describe("K6: a parent's check is answered by itself, or by a check that took it
     await deviceCall(t, phone.token, "checkin", {
       status: device({ enforcement: { policy_version: version(), commands: [{ id: hers, result: "failed", at: t.now(), problem: "No GPS fix in 60 seconds" }] } }),
     });
-    expect(checkOutcome(t.deps.db, phone.deviceId, first, { withinMs: LOCATE_NOW_MS })).toBeNull();
+    expect(checkOutcome(t.db, phone.deviceId, first, { withinMs: LOCATE_NOW_MS })).toBeNull();
     const html = await page(first);
     expect(html).not.toContain("The phone answered");
     expect(html).toContain("No answer yet");
     // Hers is answered, and the checks list has it.
-    expect(checkOutcome(t.deps.db, phone.deviceId, hers, { withinMs: LOCATE_NOW_MS })).toEqual({ kind: "failed", problem: "No GPS fix in 60 seconds" });
+    expect(checkOutcome(t.db, phone.deviceId, hers, { withinMs: LOCATE_NOW_MS })).toEqual({ kind: "failed", problem: "No GPS fix in 60 seconds" });
     expect(html).toContain("<blockquote>No GPS fix in 60 seconds</blockquote>");
   });
 
@@ -195,8 +195,8 @@ describe("K6: a parent's check is answered by itself, or by a check that took it
     // One made later than that answers neither: the first has its answer already, from the second.
     t.advance(10 * MIN);
     const third = locateNow(ctx(), phone.deviceId, parent).result.command;
-    expect(checkOutcome(t.deps.db, phone.deviceId, third, { withinMs: LOCATE_NOW_MS })).toBeNull();
-    expect(checkOutcome(t.deps.db, phone.deviceId, first, { withinMs: LOCATE_NOW_MS })?.kind).toBe("fix");
+    expect(checkOutcome(t.db, phone.deviceId, third, { withinMs: LOCATE_NOW_MS })).toBeNull();
+    expect(checkOutcome(t.db, phone.deviceId, first, { withinMs: LOCATE_NOW_MS })?.kind).toBe("fix");
   });
 });
 
@@ -204,7 +204,7 @@ describe("K8: a caregiver's lock on a phone that can't lock its screen", () => {
   async function careFamily(can: string[]) {
     const fetch = vi.fn((_url: string | URL | Request, _init?: RequestInit) => Promise.resolve(new Response(null, { status: 201 })));
     const t = testServer({ fetch: fetch as unknown as typeof globalThis.fetch });
-    updateSettings(t.deps.db, { timezone: "America/New_York" });
+    updateSettings(t.db, { timezone: "America/New_York" });
     const sam = await signIn(t);
     const phone = await enrollPhone(t, "Alex's phone");
     const added = await postForm(t, "/caregivers", { _csrf: sam.csrf, name: "Grandma", phone: [phone.deviceId], can, until: "2026-11-19T18:00" }, { cookie: sam.cookie });
@@ -212,7 +212,7 @@ describe("K8: a caregiver's lock on a phone that can't lock its screen", () => {
     const joined = await postForm(t, `/care/join/${token}`, { username: "grandma", password: PASSWORD, repeat: PASSWORD });
     const cookie = (joined.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
     const csrf = /name="_csrf" value="([^"]+)"/.exec(await (await get(t, "/care", cookie)).text())?.[1] ?? "";
-    const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+    const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
     /** Her lock, and what her page says about it. */
     const lock = async () => {
       const res = await postForm(t, `/care/phones/${phone.deviceId}/pause`, { _csrf: csrf, minutes: "15", lock: "1" }, { cookie });
@@ -228,7 +228,7 @@ describe("K8: a caregiver's lock on a phone that can't lock its screen", () => {
           enforcement: { policy_version: policy().version, commands: policy().commands.filter((c) => c.kind === "lock_now").map((c) => ({ id: c.id, result: "failed", at: t.now(), problem: NEEDS_RESTART })) },
         }),
       });
-    return { t, sam, phone, cookie, lock, cantLock, ctx: (): PolicyContext => ({ db: t.deps.db, now: t.now() }) };
+    return { t, sam, phone, cookie, lock, cantLock, ctx: (): PolicyContext => ({ db: t.db, now: t.now() }) };
   }
 
   it("her page says the screen locks, and the phone names her for it, only if the phone can lock it", async () => {

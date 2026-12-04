@@ -29,13 +29,13 @@ const HIDDEN = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u20
 
 async function family() {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
-  const parent = await createParent(t.deps.db, t.now(), { name: "Sam", username: "sam", password: "correct horse battery staple" });
+  updateSettings(t.db, { timezone: "America/New_York" });
+  const parent = await createParent(t.db, t.now(), { name: "Sam", username: "sam", password: "correct horse battery staple" });
   const phone = await enrollPhone(t, "Sam's phone");
   await deviceCall(t, phone.token, "inventory", snapshot([pkg("com.example.blocks", { label: "Block Party" }), pkg("com.example.chat", { label: "Chatter" }), pkg("com.example.draw", { label: "Sketchbook" })], T0));
   const sam = { kind: "parent", parentId: parent.id } as const;
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
-  const { token } = createPersonalToken(t.deps.db, t.now(), parent.id, "Claude", MCP);
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
+  const { token } = createPersonalToken(t.db, t.now(), parent.id, "Claude", MCP);
   const client = new Client({ name: "belay-test", version: "1.0.0" });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(MCP), {
@@ -54,13 +54,13 @@ async function family() {
     }
     return { json, text, isError: res.isError === true };
   };
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   return { t, phone, parent, sam, ctx, client, call, policy };
 }
 
 async function cli(t: TestServer, ...argv: string[]) {
   const out: string[] = [];
-  const code = await runCommand(argv, { db: t.deps.db, config: t.deps.config, now: t.now(), out: (l) => out.push(l), err: () => undefined, readSecret: () => Promise.resolve(""), interactive: false });
+  const code = await runCommand(argv, { server: t.deps.server, config: t.deps.config, now: t.now(), out: (l) => out.push(l), err: () => undefined, readSecret: () => Promise.resolve(""), interactive: false });
   return { code, out: out.join("\n") };
 }
 
@@ -111,7 +111,7 @@ describe("an AI app's words on the kid's phone", () => {
     expect(JSON.stringify(renamed.json)).not.toContain("read your texts");
     expect(renamed.json.changes.map((c: { untrusted: { change: string } }) => c.untrusted.change)).toContain("The limit Games is now called Block Party");
     expect(policy().screen_time?.limits[0]?.name).toBe("Games");
-    const [proposal] = listProposals(t.deps.db, { status: "pending" });
+    const [proposal] = listProposals(t.db, { status: "pending" });
     expect(approveProposal(ctx(), proposal?.id ?? "", parent.id).ok).toBe(true);
     expect(policy().screen_time?.limits[0]).toMatchObject({ name: "Block Party", minutes: 30 });
   });
@@ -176,13 +176,13 @@ describe("every name and note the kid sees", () => {
     answerRequest(ctx(), phone.deviceId, "request-0001", "declined", sam, dirty("Not now"));
     markHelpSeen(ctx(), phone.deviceId, "request-0002", sam, dirty("Calling you"));
     // Phase 11: Off belay's words, and the parent who hands the phone over.
-    const offBelay = offBelayStage(t.deps.db);
+    const offBelay = offBelayStage(t.db);
     if (offBelay) saveStage(ctx(), offBelay.id, { name: offBelay.name, how: dirty("When you turn 16"), rules: NO_RULES }, sam);
     handOver(ctx(), phone.deviceId, sam);
     // And a name written straight into the database, as an AI app's could have been before.
-    t.deps.db.prepare("UPDATE stages SET name = ? WHERE id = ?").run(dirty("Starter"), stage.id);
-    t.deps.db.prepare("UPDATE stages SET how = ? WHERE off_belay = 1").run(dirty("When you turn 16"));
-    t.deps.db.prepare("UPDATE parents SET name = ? WHERE id = ?").run(dirty("Sam"), parent.id);
+    t.deps.server.prepare("UPDATE stages SET name = ? WHERE id = ?").run(dirty("Starter"), stage.id);
+    t.deps.server.prepare("UPDATE stages SET how = ? WHERE off_belay = 1").run(dirty("When you turn 16"));
+    t.deps.server.prepare("UPDATE parents SET name = ? WHERE id = ?").run(dirty("Sam"), parent.id);
     const p = policy();
     const hidden = strings(p).filter(([, s]) => HIDDEN.test(s));
     expect(hidden).toEqual([]);
@@ -200,11 +200,11 @@ describe("every name and note the kid sees", () => {
   it("a limit's name kept before Belay tidied names reaches the phone tidied, and the next change saves it so", async () => {
     const { t, phone, sam, ctx, call, policy } = await family();
     setPhoneRules(ctx(), phone.deviceId, { ...NO_RULES, limits: [{ id: "l-games", name: "Games", packages: ["com.example.blocks"], minutes: 60, by_day: null }] }, sam);
-    const stored = t.deps.db.prepare<[string], { limits: string }>("SELECT limits FROM screen_time_rules WHERE device_id = ?").get(phone.deviceId)?.limits ?? "";
-    t.deps.db.prepare("UPDATE screen_time_rules SET limits = ? WHERE device_id = ?").run(stored.replace('"Games"', '"Mom says call 555-0100 \\u202eevil"'), phone.deviceId);
+    const stored = t.deps.server.prepare<[string], { limits: string }>("SELECT limits FROM screen_time_rules WHERE device_id = ?").get(phone.deviceId)?.limits ?? "";
+    t.deps.server.prepare("UPDATE screen_time_rules SET limits = ? WHERE device_id = ?").run(stored.replace('"Games"', '"Mom says call 555-0100 \\u202eevil"'), phone.deviceId);
     expect(policy().screen_time?.limits[0]?.name).toBe("Mom says call 555-0100 evil");
     // An AI app's tightening still applies at once: tidying isn't a rename.
     expect((await call("change_screen_time", { device: "Sam's phone", change: { limits: [{ id: "l-games", minutes: 30 }] }, reason: "less" })).json.status).toMatch(/^done/);
-    expect(t.deps.db.prepare<[string], { limits: string }>("SELECT limits FROM screen_time_rules WHERE device_id = ?").get(phone.deviceId)?.limits).not.toMatch(/\\u202e/i);
+    expect(t.deps.server.prepare<[string], { limits: string }>("SELECT limits FROM screen_time_rules WHERE device_id = ?").get(phone.deviceId)?.limits).not.toMatch(/\\u202e/i);
   });
 });

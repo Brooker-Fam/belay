@@ -33,8 +33,8 @@ function metadataFetch(body: unknown = claudeMetadata(), init: ResponseInit = { 
 
 async function family(opts: Parameters<typeof testServer>[0] = {}) {
   const t = testServer({ fetch: metadataFetch(), ...opts });
-  const parent = await createParent(t.deps.db, t.now(), { name: "Sam", username: "sam", password: PASSWORD });
-  const session = createSession(t.deps.db, t.now(), parent.id);
+  const parent = await createParent(t.db, t.now(), { name: "Sam", username: "sam", password: PASSWORD });
+  const session = createSession(t.db, t.now(), parent.id);
   return { t, parent, cookie: `__Host-belay=${session.cookie}`, csrf: session.csrf };
 }
 
@@ -301,14 +301,14 @@ describe("token endpoint", () => {
     const replay = await token(t, { grant_type: "refresh_token", refresh_token: first.refresh_token ?? "" });
     expect(await replay.json()).toMatchObject({ error: "invalid_grant" });
     expect((await initialize(t, second.access_token)).status).toBe(401);
-    expect(listGrants(t.deps.db)).toHaveLength(0);
+    expect(listGrants(t.db)).toHaveLength(0);
   });
 
   it("gives no refresh token to a redirect outside the built-in allowlist", async () => {
     const extra = "https://assistant.example/callback";
     const t = testServer({ config: { extraRedirectUris: [extra] } });
-    const parent = await createParent(t.deps.db, t.now(), { name: "Sam", username: "sam", password: PASSWORD });
-    const session = createSession(t.deps.db, t.now(), parent.id);
+    const parent = await createParent(t.db, t.now(), { name: "Sam", username: "sam", password: PASSWORD });
+    const session = createSession(t.db, t.now(), parent.id);
     const cookie = `__Host-belay=${session.cookie}`;
     const params = authorizeParams({ client_id: "assistant", redirect_uri: extra });
     const back = await approve(t, cookie, session.csrf, params);
@@ -325,7 +325,7 @@ describe("AI access in Settings", () => {
     const tokens = await connect(t, cookie, csrf);
     const settings = await (await t.app.request("/settings", { headers: { cookie } })).text();
     expect(settings).toContain("<strong>Claude</strong>");
-    const grant = listGrants(t.deps.db)[0];
+    const grant = listGrants(t.db)[0];
     await form(t, `/settings/ai/${grant?.id ?? ""}/revoke`, { _csrf: csrf }, cookie);
     expect((await initialize(t, tokens.access_token)).status).toBe(401);
     expect(await (await token(t, { grant_type: "refresh_token", refresh_token: tokens.refresh_token ?? "" })).json()).toMatchObject({ error: "invalid_grant" });
@@ -337,7 +337,7 @@ describe("AI access in Settings", () => {
     const pat = /belay_pat_[A-Za-z0-9_-]{43}/.exec(page)?.[0] ?? "";
     expect(page).toContain(`claude mcp add --transport http belay ${MCP} --header &quot;Authorization: Bearer ${pat}&quot;`);
     expect((await initialize(t, pat)).status).toBe(200);
-    const grant = listGrants(t.deps.db)[0];
+    const grant = listGrants(t.db)[0];
     await form(t, `/settings/ai/${grant?.id ?? ""}/revoke`, { _csrf: csrf }, cookie);
     expect((await initialize(t, pat)).status).toBe(401);
   });

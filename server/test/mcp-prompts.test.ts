@@ -18,9 +18,9 @@ const ALL = Object.keys(AI_SCOPES) as AiScope[];
 
 async function family() {
   const t = testServer();
-  const parent = await createParent(t.deps.db, t.now(), { name: "Sam", username: "sam", password: "correct horse battery staple" });
+  const parent = await createParent(t.db, t.now(), { name: "Sam", username: "sam", password: "correct horse battery staple" });
   await enrollPhone(t, "Robin's phone");
-  const { token } = createPersonalToken(t.deps.db, t.now(), parent.id, "Claude", MCP);
+  const { token } = createPersonalToken(t.db, t.now(), parent.id, "Claude", MCP);
   const client = new Client({ name: "belay-test", version: "1.0.0" });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(MCP), {
@@ -30,7 +30,7 @@ async function family() {
   );
   /** The prompt's text with exactly these categories on. */
   const prompt = async (name: string, on: readonly AiScope[], args: Record<string, string> = {}) => {
-    updateSettings(t.deps.db, { aiScopes: Object.fromEntries(ALL.map((s) => [s, on.includes(s)])) });
+    updateSettings(t.db, { aiScopes: Object.fromEntries(ALL.map((s) => [s, on.includes(s)])) });
     const res = await client.getPrompt({ name, arguments: args });
     return (res.messages[0]?.content as { text: string }).text;
   };
@@ -134,7 +134,7 @@ describe("weekly_review", () => {
     const fresh = await text();
     expect(fresh).toContain("A parent turned off AI access to calls, location and network activity in Belay's settings: say so in one line, and leave them out.");
     expect(fresh).not.toContain("get_calls");
-    updateSettings(t.deps.db, { aiScopes: { calls: true } });
+    updateSettings(t.db, { aiScopes: { calls: true } });
     const later = await text();
     expect(later).toContain("call get_calls for the last 7 days");
     expect(later).toContain("A parent turned off AI access to location and network activity");

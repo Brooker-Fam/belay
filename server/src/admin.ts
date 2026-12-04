@@ -1,9 +1,13 @@
 /**
  * The admin commands behind cli.ts, run where the server runs (same BELAY_DATA_DIR):
  *
+ * On a server with more than one family (docs/design/hosted-belay.md), a family's command names it:
+ * --family <id>, anywhere after the command. With one family, it's that one; with none yet, the
+ * first family is made, as the setup link would make it.
+ *
  *   setup-link                                    a one-time link to create the first parent
  *   create-code <phone name>                      an enrollment code for a phone
- *   reset-password <username>                     a new password, read from the terminal
+ *   reset-password <username>                     a new password, read from the terminal (usernames are the whole server's)
  *   backup <file> [--encrypt]                     a consistent copy of the database, while it runs (ops/cli.ts)
  *   verify-backup <file>                          proves a backup restores: checks a private copy, counts what's in it
  *   restore [--drill] <file>                      a checked backup into a data dir without a database (cli.ts runs it)
@@ -73,10 +77,10 @@
  * reset, debugging, reset protection) is only turned on on the parent page; `handover` lifts it,
  * as the phone page's "Hand this phone over" does.
  */
-import { endAllSessions, newSetupToken, parentCount, passwordProblem, setPassword } from "./auth/parents.js";
+import { endAllSessions, newSetupToken, passwordProblem, setPassword } from "./auth/parents.js";
 import { audit } from "./audit.js";
 import type { Config } from "./config.js";
-import type { DB } from "./db.js";
+import { type DB, type ServerDb, familyDb } from "./db.js";
 import { createEnrollmentCode } from "./device/enroll.js";
 import { packageName, sha256Hex } from "./device/schemas.js";
 import { addCaregiver, endCaregiver, endProblem, renewCaregiver } from "./family/caregivers/changes.js";
@@ -112,10 +116,12 @@ import { duration } from "./family/screentime/words.js";
 import { oneLine, sameName } from "./text.js";
 import { runOpsCommand } from "./ops/cli.js";
 import { aiReads, getSettings } from "./settings.js";
+import { createFamily, familyCount, familyOf, getFamily, onlyFamily, serverParentCount } from "./tenancy.js";
 import { formatAgo, isoInZone, parseWhen } from "./time.js";
 
 export interface CliIO {
-  db: DB;
+  /** The server's whole database: the CLI is the operator's. A family's command picks its family (familyFor). */
+  server: ServerDb;
   config: Config;
   now: number;
   out: (line: string) => void;
@@ -165,7 +171,7 @@ function askAgainWords(r: { grandfathered: number; stillWaiting: number }): stri
   return `Of the apps without a decision, ${r.grandfathered} ${r.grandfathered === 1 ? "is" : "are"} allowed and ${r.stillWaiting} ${r.stillWaiting === 1 ? "waits" : "wait"} for a parent.`;
 }
 
-const USAGE = `Commands:
+const USAGE = `Commands (a family's commands take --family <id> on a server with more than one family):
   setup-link
   create-code <phone name>
   reset-password <username>
@@ -243,6 +249,40 @@ function onOff(value: string | true | undefined): boolean | undefined | "bad" {
   return "bad";
 }
 
+/** --family <id> (or --family=<id>), taken out before a command reads its own arguments. */
+function takeFamily(args: string[]): { named: string | undefined; args: string[] } {
+  const rest: string[] = [];
+  let named: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] ?? "";
+    if (arg === "--family") {
+      named = args[i + 1];
+      if (named === undefined || named.startsWith("--")) throw new CliError("--family needs a family's id.");
+      i++;
+    } else if (arg.startsWith("--family=")) named = arg.slice("--family=".length);
+    else rest.push(arg);
+  }
+  return { named, args: rest };
+}
+
+/**
+ * The family a family's command works on (hosted-belay.md): the one --family names, or the
+ * server's only one. A server without a family yet makes its first, as the setup link would, so on
+ * a one-family server create-code works before anyone has signed in, as it always has.
+ */
+function familyFor(io: CliIO, named: string | undefined): DB {
+  if (named !== undefined) {
+    const family = getFamily(io.server, named.trim());
+    if (!family) throw new CliError(`No family has the id ${named}.`);
+    return familyDb(io.server, family.id);
+  }
+  const only = onlyFamily(io.server);
+  if (only) return familyDb(io.server, only.id);
+  const count = familyCount(io.server);
+  if (count === 0) return io.server.transaction(() => createFamily(io.server, io.now, "setup", { operator: true })).immediate();
+  throw new CliError(`This server has ${count} families. Name one with --family <id>.`);
+}
+
 /** Positional arguments, and --name value (or --name=value, or a bare --name) flags. */
 function parseArgs(args: string[]): { positional: string[]; flags: Map<string, string | true> } {
   const positional: string[] = [];
@@ -282,10 +322,43 @@ export async function runCommand(argv: string[], io: CliIO): Promise<number> {
 }
 
 async function run(argv: string[], io: CliIO): Promise<void> {
-  const { db, config, now } = io;
-  const [command, ...args] = argv;
+  const { config, now } = io;
+  const [command, ...given] = argv;
+  const { named, args } = takeFamily(given);
   const { positional, flags } = parseArgs(args);
   const server = { kind: "server" } as const;
+
+  // The server's own commands, for no one family.
+  switch (command) {
+    case "setup-link": {
+      if (named !== undefined) throw new CliError("setup-link is for a server's first family, so it takes no --family.");
+      if (serverParentCount(io.server) > 0) throw new CliError("Belay is already set up. To add a parent, use Invite another parent in Settings.");
+      io.out(`${config.publicUrl}/setup?token=${newSetupToken(io.server, now)}`);
+      io.out("It works once, for 24 hours.");
+      return;
+    }
+    case "reset-password": {
+      const username = args[0];
+      if (!username) throw new CliError("Usage: reset-password <username>");
+      // A username is the whole server's (tenancy.ts): it says which family the parent is in.
+      const family = familyOf.parentUsername(io.server, username);
+      if (!family || (named !== undefined && named.trim() !== family.id)) throw new CliError(`No parent is called ${username}.`);
+      const db = familyDb(io.server, family.id);
+      const row = db.prepare<[string], { id: string }>("SELECT id FROM parents WHERE parents.family_id = @family AND username = ?").get(username.trim());
+      if (!row) throw new CliError(`No parent is called ${username}.`);
+      const password = await io.readSecret("New password: ");
+      const repeat = io.interactive ? await io.readSecret("The same password again: ") : password;
+      const problem = passwordProblem(password, repeat);
+      if (problem) throw new CliError(problem);
+      await setPassword(db, row.id, password);
+      endAllSessions(db, row.id);
+      audit(db, now, server, "parent.password_reset", { detail: { username } });
+      io.out("Password changed. That parent was signed out everywhere.");
+      return;
+    }
+  }
+
+  const db = familyFor(io, named);
   const ctx: PolicyContext = { db, now };
   const iso = (ms: number | null) => (ms === null ? null : isoInZone(ms, getSettings(db).timezone));
 
@@ -328,12 +401,6 @@ async function run(argv: string[], io: CliIO): Promise<void> {
   const canWords = (c: Caregiver): string => CAREGIVER_CAN.filter((k) => c.can[k]).join(", ") || "nothing";
 
   switch (command) {
-    case "setup-link": {
-      if (parentCount(db) > 0) throw new CliError("Belay is already set up. To add a parent, use Invite another parent in Settings.");
-      io.out(`${config.publicUrl}/setup?token=${newSetupToken(db, now)}`);
-      io.out("It works once, for 24 hours.");
-      return;
-    }
     case "create-code": {
       const name = args.join(" ").trim();
       if (!name || name.length > 60) throw new CliError("Usage: create-code <phone name, 1 to 60 characters>");
@@ -342,21 +409,6 @@ async function run(argv: string[], io: CliIO): Promise<void> {
       audit(db, now, server, "code.created", { detail: { name } });
       io.out(made.code);
       io.err(`Works once, for 30 minutes. On the computer the phone is plugged into:\n  scripts/provision.sh --server ${config.publicUrl} --code ${made.code}`);
-      return;
-    }
-    case "reset-password": {
-      const username = args[0];
-      if (!username) throw new CliError("Usage: reset-password <username>");
-      const row = db.prepare<[string], { id: string }>("SELECT id FROM parents WHERE username = ?").get(username);
-      if (!row) throw new CliError(`No parent is called ${username}.`);
-      const password = await io.readSecret("New password: ");
-      const repeat = io.interactive ? await io.readSecret("The same password again: ") : password;
-      const problem = passwordProblem(password, repeat);
-      if (problem) throw new CliError(problem);
-      await setPassword(db, row.id, password);
-      endAllSessions(db, row.id);
-      audit(db, now, server, "parent.password_reset", { detail: { username } });
-      io.out("Password changed. That parent was signed out everywhere.");
       return;
     }
     case "status": {

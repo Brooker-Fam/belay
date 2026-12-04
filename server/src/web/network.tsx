@@ -17,7 +17,7 @@ import type { PolicyContext } from "../family/policy.js";
 import { phoneLabels } from "../family/screentime/rules.js";
 import { getSettings } from "../settings.js";
 import { type NetworkCardData, NetworkPage } from "./pages/network.js";
-import { first, render, type WebEnv } from "./routes.js";
+import { fam, first, render, type WebEnv } from "./routes.js";
 import type { View } from "./ui.js";
 
 type WebContext = Context<WebEnv>;
@@ -42,10 +42,9 @@ export function networkCardData(db: DB, device: DeviceView): NetworkCardData {
 }
 
 export function networkWebRoutes(deps: Deps, h: NetworkWebHelpers): Hono<WebEnv> {
-  const { db } = deps;
   const app = new Hono<WebEnv>();
-  const ctx = (): PolicyContext => ({
-    db,
+  const ctx = (c: WebContext): PolicyContext => ({
+    db: fam(c),
     now: deps.now(),
     changed: (id) => {
       deps.waiters.changed(id);
@@ -56,10 +55,14 @@ export function networkWebRoutes(deps: Deps, h: NetworkWebHelpers): Hono<WebEnv>
     if (!session) throw new Error("no session");
     return { kind: "parent", parentId: session.parent.id } as const;
   };
-  const deviceOf = (c: WebContext) => getDevice(db, c.req.param("id") ?? "", getSettings(db), deps.now());
+  const deviceOf = (c: WebContext) => {
+    const db = fam(c);
+    return getDevice(db, c.req.param("id") ?? "", getSettings(db), deps.now());
+  };
   const noPhone = (c: WebContext) => h.message(c, "No such phone", "It may have been deleted.", 404, { href: "/", label: "Back to phones" });
 
   app.get("/devices/:id/network", (c) => {
+    const db = fam(c);
     const device = deviceOf(c);
     if (!device) return noPhone(c);
     const now = deps.now();
@@ -82,7 +85,7 @@ export function networkWebRoutes(deps: Deps, h: NetworkWebHelpers): Hono<WebEnv>
     if (!device) return noPhone(c);
     const on = first(await c.req.parseBody({ all: true }), "on");
     if (on !== "1" && on !== "0") return h.message(c, "Nothing changed", "Use the switch on the phone's page.", 400, { href: `/devices/${device.id}#network`, label: device.name });
-    setNetworkLog(ctx(), device.id, on === "1", asParent(c));
+    setNetworkLog(ctx(c), device.id, on === "1", asParent(c));
     return c.redirect(`/devices/${device.id}?saved=${on === "1" ? "network_on" : "network_off"}#network`);
   });
 
@@ -91,7 +94,7 @@ export function networkWebRoutes(deps: Deps, h: NetworkWebHelpers): Hono<WebEnv>
     const device = deviceOf(c);
     if (!device) return noPhone(c);
     if (device.revokedAt !== null) return h.message(c, "Nothing changed", "This phone is disconnected.", 400, { href: `/devices/${device.id}`, label: device.name });
-    setPrivateWebsite(ctx(), device.id, first(await c.req.parseBody({ all: true }), "website"), true, asParent(c));
+    setPrivateWebsite(ctx(c), device.id, first(await c.req.parseBody({ all: true }), "website"), true, asParent(c));
     return c.redirect(`/devices/${device.id}?saved=private_website#private-websites`);
   });
 
@@ -100,7 +103,7 @@ export function networkWebRoutes(deps: Deps, h: NetworkWebHelpers): Hono<WebEnv>
     const device = deviceOf(c);
     if (!device) return noPhone(c);
     if (device.revokedAt !== null) return h.message(c, "Nothing changed", "This phone is disconnected.", 400, { href: `/devices/${device.id}`, label: device.name });
-    setPrivateWebsite(ctx(), device.id, first(await c.req.parseBody({ all: true }), "domain"), false, asParent(c));
+    setPrivateWebsite(ctx(c), device.id, first(await c.req.parseBody({ all: true }), "domain"), false, asParent(c));
     return c.redirect(`/devices/${device.id}?saved=private_website_removed#private-websites`);
   });
 

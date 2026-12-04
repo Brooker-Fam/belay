@@ -57,7 +57,7 @@ async function main(): Promise<number> {
   const db = openDatabase(config.dataDir);
   try {
     return await runCommand(process.argv.slice(2), {
-      db,
+      server: db,
       config,
       now: Date.now(),
       out,

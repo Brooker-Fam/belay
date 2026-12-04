@@ -19,7 +19,7 @@ import { offBelayStage, phoneRules } from "../family/screentime/rules.js";
 import { getSettings } from "../settings.js";
 import { sameName } from "../text.js";
 import { CollectionPage, type OffBelayData } from "./pages/offbelay.js";
-import { first, render, type WebEnv } from "./routes.js";
+import { fam, first, render, type WebEnv } from "./routes.js";
 import type { View } from "./ui.js";
 
 type WebContext = Context<WebEnv>;
@@ -33,7 +33,7 @@ export interface OffBelayWebHelpers {
 function blockingWords(db: DB, deviceId: string, now: number): string[] {
   const rules = getRules(db, deviceId);
   const screen = phoneRules(db, deviceId).rules;
-  const present = new Set(db.prepare<[string], { package: string }>("SELECT package FROM apps WHERE device_id = ? AND present = 1").all(deviceId).map((a) => a.package));
+  const present = new Set(db.prepare<[string], { package: string }>("SELECT package FROM apps WHERE apps.family_id = @family AND device_id = ? AND present = 1").all(deviceId).map((a) => a.package));
   const blocked = [...currentDecisions(db, deviceId).values()].filter((d) => d.state === "blocked" && present.has(d.package)).length;
   const calls = callSettings(db, deviceId);
   return [
@@ -60,10 +60,9 @@ export function offBelayData(db: DB, device: DeviceView, now: number): OffBelayD
 }
 
 export function offBelayWebRoutes(deps: Deps, h: OffBelayWebHelpers): Hono<WebEnv> {
-  const { db } = deps;
   const app = new Hono<WebEnv>();
-  const ctx = (): PolicyContext => ({
-    db,
+  const ctx = (c: WebContext): PolicyContext => ({
+    db: fam(c),
     now: deps.now(),
     changed: (id) => {
       deps.waiters.changed(id);
@@ -74,12 +73,16 @@ export function offBelayWebRoutes(deps: Deps, h: OffBelayWebHelpers): Hono<WebEn
     if (!session) throw new Error("no session");
     return { kind: "parent", parentId: session.parent.id } as const;
   };
-  const deviceOf = (c: WebContext) => getDevice(db, c.req.param("id") ?? "", getSettings(db), deps.now());
+  const deviceOf = (c: WebContext) => {
+    const db = fam(c);
+    return getDevice(db, c.req.param("id") ?? "", getSettings(db), deps.now());
+  };
   const noPhone = (c: WebContext) => h.message(c, "No such phone", "It may have been deleted.", 404, { href: "/", label: "Back to phones" });
 
   // ── Stop collecting ────────────────────────────────────────────────
 
   app.get("/devices/:id/collection/:category", (c) => {
+    const db = fam(c);
     const device = deviceOf(c);
     const category = c.req.param("category");
     if (!device) return noPhone(c);
@@ -88,13 +91,14 @@ export function offBelayWebRoutes(deps: Deps, h: OffBelayWebHelpers): Hono<WebEn
   });
 
   app.post("/devices/:id/collection/:category", async (c) => {
+    const db = fam(c);
     const device = deviceOf(c);
     const category = c.req.param("category");
     if (!device) return noPhone(c);
     if (!isCollected(category)) return h.message(c, "No such kind of data", "Choose one on the phone's page.", 404, { href: `/devices/${device.id}#collecting`, label: device.name });
     const fingerprint = first(await c.req.parseBody({ all: true }), "fingerprint");
     try {
-      stopCollecting(ctx(), device.id, category, asParent(c), fingerprint);
+      stopCollecting(ctx(c), device.id, category, asParent(c), fingerprint);
     } catch (error) {
       if (!(error instanceof RuleRefused)) throw error;
       return render(c, <CollectionPage view={h.view(c)} device={device} kept={keptFor(db, device.id, category, deps.now())} error={error.message} />, 409);
@@ -111,14 +115,14 @@ export function offBelayWebRoutes(deps: Deps, h: OffBelayWebHelpers): Hono<WebEn
     if (!sameName(typed, device.name)) {
       throw new RuleRefused(`Handing a phone over lifts its locks and clears reset protection. To do it, type the phone's name, ${device.name}, in the box.`);
     }
-    handOver(ctx(), device.id, asParent(c));
+    handOver(ctx(c), device.id, asParent(c));
     return c.redirect(`/devices/${device.id}?saved=handed_over#handover`);
   });
 
   app.post("/devices/:id/handover/cancel", (c) => {
     const device = deviceOf(c);
     if (!device) return noPhone(c);
-    cancelHandover(ctx(), device.id, asParent(c));
+    cancelHandover(ctx(c), device.id, asParent(c));
     return c.redirect(`/devices/${device.id}?saved=handover_cancelled#handover`);
   });
 

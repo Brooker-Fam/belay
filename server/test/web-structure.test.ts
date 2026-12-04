@@ -27,7 +27,7 @@ let caregiverId: string;
 
 beforeAll(async () => {
   t = testServer();
-  const db = t.deps.db;
+  const db = t.db;
   updateSettings(db, { timezone: "America/New_York" });
   const sam = await signIn(t);
   cookie = sam.cookie;
@@ -203,7 +203,7 @@ const PAGES: [string, () => Promise<string>][] = [
     "Set up, and a link that doesn't work",
     async () => {
       const fresh = testServer();
-      const token = newSetupToken(fresh.deps.db, fresh.now());
+      const token = newSetupToken(fresh.deps.server, fresh.now());
       const setup = await (await get(fresh, `/setup?token=${token}`)).text();
       const broken = await (await get(fresh, "/setup?token=wrong")).text();
       expect(structureProblems(broken)).toEqual([]);

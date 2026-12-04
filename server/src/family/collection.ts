@@ -118,9 +118,9 @@ const count = (db: DB, sql: string, ...params: (string | number)[]): number =>
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** Removed apps without a parent's allow or block now: a decision keeps its app's row, which says what it's about. */
-const REMOVED_APPS = `apps AS a WHERE a.device_id = ? AND a.present = 0 AND NOT EXISTS (
-  SELECT 1 FROM app_decisions d WHERE d.device_id = a.device_id AND d.package = a.package AND d.state != 'undecided'
-    AND d.id = (SELECT MAX(id) FROM app_decisions WHERE device_id = a.device_id AND package = a.package))`;
+const REMOVED_APPS = `apps AS a WHERE a.family_id = @family AND a.device_id = ? AND a.present = 0 AND NOT EXISTS (
+  SELECT 1 FROM app_decisions d WHERE d.family_id = a.family_id AND d.device_id = a.device_id AND d.package = a.package AND d.state != 'undecided'
+    AND d.id = (SELECT MAX(id) FROM app_decisions WHERE family_id = a.family_id AND device_id = a.device_id AND package = a.package))`;
 
 /** A request with the kid's own words: why they asked, or (Phase 5) the name they gave a contact. */
 const KID_WORDS = "(reason IS NOT NULL OR (kind = 'contact' AND contact_name IS NOT contact_number))";
@@ -129,11 +129,11 @@ const KID_WORDS = "(reason IS NOT NULL OR (kind = 'contact' AND contact_name IS 
 const KEPT_REQUEST = "(status = 'pending' OR (kind = 'help' AND seen_at IS NULL AND status IN ('pending', 'withdrawn')))";
 
 function appsKept(db: DB, deviceId: string): Omit<Kept, "fingerprint"> {
-  const changes = count(db, "app_events WHERE device_id = ?", deviceId);
-  const reviews = count(db, "reviews WHERE device_id = ?", deviceId);
+  const changes = count(db, "app_events WHERE family_id = @family AND device_id = ?", deviceId);
+  const reviews = count(db, "reviews WHERE family_id = @family AND device_id = ?", deviceId);
   const removed = count(db, REMOVED_APPS, deviceId);
-  const lists = count(db, "snapshots WHERE device_id = ?", deviceId);
-  const present = count(db, "apps WHERE device_id = ? AND present = 1", deviceId);
+  const lists = count(db, "snapshots WHERE family_id = @family AND device_id = ?", deviceId);
+  const present = count(db, "apps WHERE family_id = @family AND device_id = ? AND present = 1", deviceId);
   const goes = [
     ...(changes ? [`${plural(changes, "app change")} (installs, updates and removals)`] : []),
     ...(reviews ? [`${plural(reviews, "review")} of apps, with their notes`] : []),
@@ -153,7 +153,7 @@ function appsKept(db: DB, deviceId: string): Omit<Kept, "fingerprint"> {
 }
 
 function screenTimeKept(db: DB, deviceId: string): Omit<Kept, "fingerprint"> {
-  const days = count(db, "usage_days WHERE device_id = ?", deviceId);
+  const days = count(db, "usage_days WHERE family_id = @family AND device_id = ?", deviceId);
   const phone = phoneRules(db, deviceId);
   const rules = phone.rules.limits.length + phone.rules.schedules.length;
   return {
@@ -171,10 +171,10 @@ function screenTimeKept(db: DB, deviceId: string): Omit<Kept, "fingerprint"> {
 }
 
 function locationKept(db: DB, deviceId: string): Omit<Kept, "fingerprint"> {
-  const fixes = count(db, "fixes WHERE device_id = ?", deviceId);
-  const events = count(db, "place_events WHERE device_id = ?", deviceId);
+  const fixes = count(db, "fixes WHERE family_id = @family AND device_id = ?", deviceId);
+  const events = count(db, "place_events WHERE family_id = @family AND device_id = ?", deviceId);
   const places = listPlaces(db, deviceId);
-  const checks = count(db, "commands WHERE device_id = ? AND kind = 'locate_now'", deviceId);
+  const checks = count(db, "commands WHERE family_id = @family AND device_id = ? AND kind = 'locate_now'", deviceId);
   const s = locationSettings(db, deviceId);
   const on = s !== null && (s.mode !== "off" || s.keepOn || s.lost !== null);
   const goes = [
@@ -196,7 +196,7 @@ function locationKept(db: DB, deviceId: string): Omit<Kept, "fingerprint"> {
 }
 
 function callsKept(db: DB, deviceId: string): Omit<Kept, "fingerprint"> {
-  const records = count(db, "call_records WHERE device_id = ?", deviceId);
+  const records = count(db, "call_records WHERE family_id = @family AND device_id = ?", deviceId);
   const s = callSettings(db, deviceId);
   const rules = listContacts(db, deviceId).length + listNumbers(db, deviceId, "private").length + listNumbers(db, deviceId, "blocked").length;
   return {
@@ -215,9 +215,9 @@ function callsKept(db: DB, deviceId: string): Omit<Kept, "fingerprint"> {
 }
 
 function networkKept(db: DB, deviceId: string): Omit<Kept, "fingerprint"> {
-  const days = count(db, "network_days WHERE device_id = ?", deviceId);
+  const days = count(db, "network_days WHERE family_id = @family AND device_id = ?", deviceId);
   const on = networkSettings(db, deviceId)?.enabled === true;
-  const privateSites = count(db, "network_private_domains WHERE device_id = ?", deviceId);
+  const privateSites = count(db, "network_private_domains WHERE family_id = @family AND device_id = ?", deviceId);
   return {
     category: "network",
     title: COLLECTED_TITLES.network,
@@ -231,7 +231,7 @@ function networkKept(db: DB, deviceId: string): Omit<Kept, "fingerprint"> {
 }
 
 function mobileDataKept(db: DB, deviceId: string): Omit<Kept, "fingerprint"> {
-  const days = count(db, "mobile_data_days WHERE device_id = ?", deviceId);
+  const days = count(db, "mobile_data_days WHERE family_id = @family AND device_id = ?", deviceId);
   const on = mobileDataSettings(db, deviceId)?.measure === true;
   const wifiOnly = wifiOnlyPackages(db, deviceId).length;
   return {
@@ -250,13 +250,13 @@ function mobileDataKept(db: DB, deviceId: string): Omit<Kept, "fingerprint"> {
 
 function requestsKept(db: DB, deviceId: string, now: number): Omit<Kept, "fingerprint"> {
   const recent = now - PHONE_KEEPS_REQUESTS_MS;
-  const closed = `requests WHERE device_id = ? AND NOT ${KEPT_REQUEST}`;
+  const closed = `requests WHERE family_id = @family AND device_id = ? AND NOT ${KEPT_REQUEST}`;
   const words = count(db, `${closed} AND ${KID_WORDS}`, deviceId);
   const notes = count(db, `${closed} AND note IS NOT NULL`, deviceId);
   const old = count(db, `${closed} AND received_at < ? AND asked_at < ?`, deviceId, recent, recent);
   const bare = count(db, `${closed} AND (received_at >= ? OR asked_at >= ?)`, deviceId, recent, recent);
-  const shared = count(db, `fixes WHERE device_id = ? AND reason = 'help' AND request_id IN (SELECT id FROM ${closed})`, deviceId, deviceId);
-  const waiting = count(db, `requests WHERE device_id = ? AND ${KEPT_REQUEST}`, deviceId);
+  const shared = count(db, `fixes WHERE family_id = @family AND device_id = ? AND reason = 'help' AND request_id IN (SELECT id FROM ${closed})`, deviceId, deviceId);
+  const waiting = count(db, `requests WHERE family_id = @family AND device_id = ? AND ${KEPT_REQUEST}`, deviceId);
   const goes = [
     ...(words ? [`what the kid wrote in ${plural(words, "request")}`] : []),
     ...(notes ? [`your notes on ${plural(notes, "answer")} (they go from the kid's phone too)`] : []),
@@ -312,53 +312,53 @@ export type Deleted = Record<string, number>;
 
 function deleteApps(db: DB, deviceId: string): Deleted {
   return {
-    app_changes: db.prepare("DELETE FROM app_events WHERE device_id = ?").run(deviceId).changes,
-    reviews: db.prepare("DELETE FROM reviews WHERE device_id = ?").run(deviceId).changes,
+    app_changes: db.prepare("DELETE FROM app_events WHERE app_events.family_id = @family AND device_id = ?").run(deviceId).changes,
+    reviews: db.prepare("DELETE FROM reviews WHERE reviews.family_id = @family AND device_id = ?").run(deviceId).changes,
     removed_apps: db.prepare(`DELETE FROM ${REMOVED_APPS}`).run(deviceId).changes,
-    app_lists: db.prepare("DELETE FROM snapshots WHERE device_id = ?").run(deviceId).changes,
+    app_lists: db.prepare("DELETE FROM snapshots WHERE snapshots.family_id = @family AND device_id = ?").run(deviceId).changes,
   };
 }
 
 function deleteScreenTime(db: DB, deviceId: string): Deleted {
   // usage_apps goes with its day.
-  return { days: db.prepare("DELETE FROM usage_days WHERE device_id = ?").run(deviceId).changes };
+  return { days: db.prepare("DELETE FROM usage_days WHERE usage_days.family_id = @family AND device_id = ?").run(deviceId).changes };
 }
 
 function deleteLocation(db: DB, deviceId: string): Deleted {
   return {
-    fixes: db.prepare("DELETE FROM fixes WHERE device_id = ?").run(deviceId).changes,
-    place_events: db.prepare("DELETE FROM place_events WHERE device_id = ?").run(deviceId).changes,
-    places: db.prepare("DELETE FROM places WHERE device_id = ?").run(deviceId).changes,
-    checks: db.prepare("DELETE FROM commands WHERE device_id = ? AND kind = 'locate_now'").run(deviceId).changes,
+    fixes: db.prepare("DELETE FROM fixes WHERE fixes.family_id = @family AND device_id = ?").run(deviceId).changes,
+    place_events: db.prepare("DELETE FROM place_events WHERE place_events.family_id = @family AND device_id = ?").run(deviceId).changes,
+    places: db.prepare("DELETE FROM places WHERE places.family_id = @family AND device_id = ?").run(deviceId).changes,
+    checks: db.prepare("DELETE FROM commands WHERE commands.family_id = @family AND device_id = ? AND kind = 'locate_now'").run(deviceId).changes,
   };
 }
 
 function deleteCalls(db: DB, deviceId: string): Deleted {
-  return { call_records: db.prepare("DELETE FROM call_records WHERE device_id = ?").run(deviceId).changes };
+  return { call_records: db.prepare("DELETE FROM call_records WHERE call_records.family_id = @family AND device_id = ?").run(deviceId).changes };
 }
 
 function deleteNetwork(db: DB, deviceId: string): Deleted {
   // network_lookups go with their day.
-  return { network_days: db.prepare("DELETE FROM network_days WHERE device_id = ?").run(deviceId).changes };
+  return { network_days: db.prepare("DELETE FROM network_days WHERE network_days.family_id = @family AND device_id = ?").run(deviceId).changes };
 }
 
 function deleteMobileData(db: DB, deviceId: string): Deleted {
   // mobile_data_apps go with their day.
-  return { mobile_data_days: db.prepare("DELETE FROM mobile_data_days WHERE device_id = ?").run(deviceId).changes };
+  return { mobile_data_days: db.prepare("DELETE FROM mobile_data_days WHERE mobile_data_days.family_id = @family AND device_id = ?").run(deviceId).changes };
 }
 
 function deleteRequests(db: DB, deviceId: string, now: number): Deleted {
   const recent = now - PHONE_KEEPS_REQUESTS_MS;
-  const closed = `device_id = ? AND NOT ${KEPT_REQUEST}`;
+  const closed = `family_id = @family AND device_id = ? AND NOT ${KEPT_REQUEST}`;
   const words = count(db, `requests WHERE ${closed} AND ${KID_WORDS}`, deviceId);
   const notes = count(db, `requests WHERE ${closed} AND note IS NOT NULL`, deviceId);
-  const shared = db.prepare(`DELETE FROM fixes WHERE device_id = ? AND reason = 'help' AND request_id IN (SELECT id FROM requests WHERE ${closed})`).run(deviceId, deviceId).changes;
-  const old = db.prepare(`DELETE FROM requests WHERE ${closed} AND received_at < ? AND asked_at < ?`).run(deviceId, recent, recent).changes;
+  const shared = db.prepare(`DELETE FROM fixes WHERE fixes.family_id = @family AND device_id = ? AND reason = 'help' AND request_id IN (SELECT id FROM requests WHERE requests.family_id = @family AND ${closed})`).run(deviceId, deviceId).changes;
+  const old = db.prepare(`DELETE FROM requests WHERE requests.family_id = @family AND ${closed} AND received_at < ? AND asked_at < ?`).run(deviceId, recent, recent).changes;
   // The rest the kid's phone still shows: a bare record (what was asked, when, and the answer), so
   // it still shows the answer and doesn't offer it as waiting again. A contact request needs a
   // name: its number, which (like an app's package) is what was asked, not the kid's words.
   db.prepare(
-    `UPDATE requests SET reason = NULL, note = NULL, contact_name = CASE WHEN kind = 'contact' THEN contact_number ELSE contact_name END WHERE ${closed}`,
+    `UPDATE requests SET reason = NULL, note = NULL, contact_name = CASE WHEN kind = 'contact' THEN contact_number ELSE contact_name END WHERE requests.family_id = @family AND ${closed}`,
   ).run(deviceId);
   return { words, notes, shared_fixes: shared, old_requests: old };
 }

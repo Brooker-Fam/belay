@@ -42,7 +42,7 @@ export const NETWORK_REMINDER =
   "A lookup is a fact about an app, not a verdict about the kid: apps look names up by themselves, for ads, updates and their own services, and a name looked up isn't a page visited. Report it plainly, don't guess why, and never speculate about the kid's private life from it. Belay never notes 988's websites, or the websites a parent made private for a phone, so read nothing into a website that isn't here.";
 
 export function registerNetworkTools(server: McpServer, deps: Deps, caller: Caller): void {
-  const { db } = deps;
+  const { db } = caller;
   const ai: Changer = { kind: "ai", parentId: caller.parentId, clientName: caller.clientName };
   const tz = () => getSettings(db).timezone;
   const iso = (ms: number) => isoInZone(ms, tz());

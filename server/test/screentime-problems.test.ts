@@ -15,13 +15,13 @@ import { device, deviceCall, enrollPhone, testServer } from "./helpers.js";
 
 async function family() {
   const t = testServer();
-  const parent = await createParent(t.deps.db, t.now(), { name: "Sam", username: "sam", password: "correct horse battery staple" });
+  const parent = await createParent(t.db, t.now(), { name: "Sam", username: "sam", password: "correct horse battery staple" });
   const phone = await enrollPhone(t, "Alex's phone");
   const sam = { kind: "parent", parentId: parent.id } as const;
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
   const report = (measured: boolean, limits: { id: string; state: "open" | "used_up" | "extra" }[], usageAccess = measured) =>
     deviceCall(t, phone.token, "checkin", { status: device({ enforcement: { policy_version: 1, screen_time: { day: "2026-11-16", measured, limits } } }, { usage_access: usageAccess }) });
-  const problems = () => getDevice(t.deps.db, phone.deviceId, getSettings(t.deps.db), t.now())?.problems ?? [];
+  const problems = () => getDevice(t.db, phone.deviceId, getSettings(t.db), t.now())?.problems ?? [];
   return { t, phone, sam, ctx, report, problems };
 }
 
@@ -51,7 +51,7 @@ describe("Belay can't count screen time", () => {
     const { t, phone, report, problems, sam, ctx } = await family();
     setPhoneSettings(ctx(), phone.deviceId, { measure: true }, sam);
     await report(false, []);
-    const view = getDevice(t.deps.db, phone.deviceId, getSettings(t.deps.db), t.now());
+    const view = getDevice(t.db, phone.deviceId, getSettings(t.db), t.now());
     expect(problems()).toHaveLength(1);
     expect(digestItems({ phones: view ? [view] : [], requests: 0, proposals: 0, server: [], now: t.now() })).toEqual(["Belay can't count screen time on a phone: usage access is off"]);
   });

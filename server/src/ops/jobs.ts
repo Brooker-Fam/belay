@@ -26,11 +26,11 @@ export async function opsTick(deps: Deps): Promise<void> {
   const opts = opsOptions(deps);
   const env = opts.env ?? process.env;
   await step(deps, "database size sample", () => {
-    sampleDatabaseSize(deps.db, deps.now());
+    sampleDatabaseSize(deps.server, deps.now());
   });
   await step(deps, "daily backup", () =>
     runDailyBackup({
-      db: deps.db,
+      db: deps.server,
       dataDir: deps.config.dataDir,
       now: deps.now,
       passphrase: () => backupPassphrase(env),

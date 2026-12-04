@@ -31,16 +31,16 @@ const day = (entries: unknown[], over: Record<string, unknown> = {}) => ({ day: 
 
 async function family(opts: { on?: boolean } = {}) {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Alex's phone");
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
   const parent = { kind: "parent", parentId: sam.parent.id } as const;
   const ai = { kind: "ai", parentId: sam.parent.id, clientName: "Claude" } as const;
   if (opts.on) setNetworkLog(ctx(), phone.deviceId, true, parent);
   const network = (days: unknown[], token = phone.token) => deviceCall(t, token, "network", { days });
-  const kept = (deviceId = phone.deviceId) => networkDays(t.deps.db, deviceId).flatMap((d) => d.entries.map((e) => `${d.day} ${e.package} ${e.domain} ${e.lookups}`));
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const kept = (deviceId = phone.deviceId) => networkDays(t.db, deviceId).flatMap((d) => d.entries.map((e) => `${d.day} ${e.package} ${e.domain} ${e.lookups}`));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   const make = (domain: string, on = true, who: typeof parent | { kind: "server" } = parent) => setPrivateWebsite(ctx(), phone.deviceId, domain, on, who);
   return { t, sam, phone, ctx, parent, ai, network, kept, policy, make };
 }
@@ -118,12 +118,12 @@ describe("the policy's network_log.private_domains", () => {
     // Taking off something that could never be private changes nothing either.
     expect(make("not a name", false)).toMatchObject({ changed: false, result: { already: true } });
     expect(policy().network_log.private_domains).toEqual(["example.org"]);
-    expect(listPrivateWebsites(t.deps.db, phone.deviceId)).toEqual([{ domain: "example.org", addedAt: T0, addedBy: "Sam" }]);
+    expect(listPrivateWebsites(t.db, phone.deviceId)).toEqual([{ domain: "example.org", addedAt: T0, addedBy: "Sam" }]);
   });
 
   it("is checked like a network entry's domain, at most 100", async () => {
     const { t, phone } = await family();
-    const sent = buildPolicy(t.deps.db, phone.deviceId, t.now());
+    const sent = buildPolicy(t.db, phone.deviceId, t.now());
     const withList = (private_domains: unknown) => ({ ...sent, network_log: { enabled: true, private_domains } });
     expect(Policy.parse(withList(["example.org", "xn--bcher-kva.example"])).network_log.private_domains).toEqual(["example.org", "xn--bcher-kva.example"]);
     expect(Policy.parse(withList(Array.from({ length: 100 }, (_, i) => `site${i}.example`))).network_log.private_domains).toHaveLength(100);
@@ -138,11 +138,11 @@ describe("the policy's network_log.private_domains", () => {
     const { phone, t, policy, make } = await family();
     expect(() => make("example")).toThrow(RuleRefused);
     expect(() => make("988lifeline.org")).toThrow("Belay never notes 988's websites anyway, so there's no need to add one.");
-    const insert = t.deps.db.prepare("INSERT INTO network_private_domains (device_id, domain, added_at) VALUES (?, ?, ?)");
+    const insert = t.db.prepare("INSERT INTO network_private_domains (family_id, device_id, domain, added_at) VALUES (@family, ?, ?, ?)");
     for (let i = 0; i < LIMITS.maxPrivateDomains; i++) insert.run(phone.deviceId, `site${i}.example`, T0);
     const version = policy().version;
     expect(() => make("one-more.example")).toThrow("A phone can have at most 100 private websites.");
-    expect(privateDomainsOf(t.deps.db, phone.deviceId)).toHaveLength(100);
+    expect(privateDomainsOf(t.db, phone.deviceId)).toHaveLength(100);
     expect(policy().version).toBe(version);
     // Taking one off still works.
     expect(make("site0.example", false).changed).toBe(true);
@@ -153,7 +153,7 @@ describe("what the server keeps", () => {
   it("making a website private deletes what the server kept of it, and of the names under it, and nothing else", async () => {
     const { t, phone, network, kept, make } = await family({ on: true });
     const other = await enrollPhone(t, "Sam's tablet");
-    setNetworkLog({ db: t.deps.db, now: t.now() }, other.deviceId, true, { kind: "server" });
+    setNetworkLog({ db: t.db, now: t.now() }, other.deviceId, true, { kind: "server" });
     const sent = [
       entry("com.example.chat", "example.org", 9),
       entry("com.example.chat", "chat.example.org", 2),
@@ -170,7 +170,7 @@ describe("what the server keeps", () => {
     // Another phone's private websites are its own.
     expect(kept(other.deviceId)).toHaveLength(6);
     // The days themselves stay, with what else was looked up.
-    expect(networkDays(t.deps.db, phone.deviceId).map((d) => d.day)).toEqual([TODAY, "2026-11-15"]);
+    expect(networkDays(t.db, phone.deviceId).map((d) => d.day)).toEqual([TODAY, "2026-11-15"]);
   });
 
   it("drops a private website that arrives anyway, in any form, before the body is checked, without a word in its log", async () => {
@@ -210,7 +210,7 @@ describe("what the server keeps", () => {
     const { t, phone, ctx, parent, network, make, policy } = await family({ on: true });
     make("example.org");
     await network([day([entry("com.example.chat", "example.com", 2)])]);
-    const before = keptFor(t.deps.db, phone.deviceId, "network", t.now());
+    const before = keptFor(t.db, phone.deviceId, "network", t.now());
     expect(before.stays).toEqual(["The private websites, which network logging never notes: they're this phone's rules."]);
     expect(JSON.stringify(before)).not.toContain("example.org");
     stopCollecting(ctx(), phone.deviceId, "network", parent, before.fingerprint);
@@ -223,11 +223,11 @@ describe("who chooses the private websites", () => {
     const { t, phone, ai, policy, make } = await family();
     make("example.org");
     for (const on of [true, false]) {
-      expect(() => setPrivateWebsite({ db: t.deps.db, now: t.now() }, phone.deviceId, "example.net", on, ai as never)).toThrow(/^Only a parent chooses the private websites/);
-      expect(() => setPrivateWebsite({ db: t.deps.db, now: t.now() }, phone.deviceId, "example.org", on, ai as never)).toThrow(/^Only a parent/);
+      expect(() => setPrivateWebsite({ db: t.db, now: t.now() }, phone.deviceId, "example.net", on, ai as never)).toThrow(/^Only a parent chooses the private websites/);
+      expect(() => setPrivateWebsite({ db: t.db, now: t.now() }, phone.deviceId, "example.org", on, ai as never)).toThrow(/^Only a parent/);
     }
     expect(policy().network_log.private_domains).toEqual(["example.org"]);
-    expect(listAudit(t.deps.db, { limit: 10, includeReads: true }).filter((e) => e.actor === "ai")).toEqual([]);
+    expect(listAudit(t.db, { limit: 10, includeReads: true }).filter((e) => e.actor === "ai")).toEqual([]);
   });
 
   it("is in the activity log with a count, never a name", async () => {
@@ -235,14 +235,14 @@ describe("who chooses the private websites", () => {
     make("https://www.example.org/help");
     make("example.net", true, { kind: "server" });
     make("example.org", false);
-    const entries = listAudit(t.deps.db, { limit: 10, includeReads: true }).filter((e) => e.action.startsWith("network."));
+    const entries = listAudit(t.db, { limit: 10, includeReads: true }).filter((e) => e.action.startsWith("network."));
     expect(entries.map((e) => [e.actor, e.action, e.detail])).toEqual([
       ["parent", "network.private_removed", { count: 1, version: 3 }],
       ["server", "network.private_added", { count: 1, version: 2 }],
       ["parent", "network.private_added", { count: 1, version: 1 }],
     ]);
     expect(entries.every((e) => e.deviceId === phone.deviceId)).toBe(true);
-    const rows = JSON.stringify(t.deps.db.prepare("SELECT * FROM audit_log").all());
+    const rows = JSON.stringify(t.deps.server.prepare("SELECT * FROM audit_log").all());
     expect(rows).not.toMatch(/example\.(org|net)/);
     const html = await (await get(t, "/activity", sam.cookie)).text();
     expect(html).toContain("made a website private: network logging never notes it (Alex&#39;s phone)");
@@ -297,7 +297,7 @@ describe("the private websites on the parent page", () => {
     expect(policy().network_log.private_domains).toEqual([]);
     ({ html } = await page(`${base}?saved=private_website_removed`));
     expect(html).toContain("Taken off the private websites: while network logging is on, the phone notes it again.");
-    expect(listAudit(t.deps.db, { limit: 2, includeReads: false }).map((e) => [e.actor, e.action])).toEqual([
+    expect(listAudit(t.db, { limit: 2, includeReads: false }).map((e) => [e.actor, e.action])).toEqual([
       ["parent", "network.private_removed"],
       ["parent", "network.private_added"],
     ]);
@@ -330,12 +330,12 @@ describe("the private websites on the parent page", () => {
   it("at 100, the form to add one goes; on a disconnected phone, both forms do", async () => {
     const { t, phone, base, page, make } = await pages();
     make("example.org");
-    const insert = t.deps.db.prepare("INSERT INTO network_private_domains (device_id, domain, added_at) VALUES (?, ?, ?)");
+    const insert = t.db.prepare("INSERT INTO network_private_domains (family_id, device_id, domain, added_at) VALUES (@family, ?, ?, ?)");
     for (let i = 1; i < LIMITS.maxPrivateDomains; i++) insert.run(phone.deviceId, `site${i}.example`, T0);
     let { html } = await page(base);
     expect(html).not.toContain(`action="${base}/network/private"`);
     expect(html).toContain(`action="${base}/network/private/remove"`);
-    t.deps.db.prepare("UPDATE devices SET revoked_at = ? WHERE id = ?").run(t.now(), phone.deviceId);
+    t.deps.server.prepare("UPDATE devices SET revoked_at = ? WHERE id = ?").run(t.now(), phone.deviceId);
     ({ html } = await page(base));
     expect(html).toContain('<strong class="pkg">example.org</strong>');
     expect(html).not.toContain(`action="${base}/network/private/remove"`);
@@ -347,7 +347,7 @@ describe("the CLI's private-website command", () => {
     const out: string[] = [];
     const err: string[] = [];
     const code = await runCommand(argv, {
-      db: t.deps.db,
+      server: t.deps.server,
       config: t.deps.config,
       now: t.now(),
       out: (line) => out.push(line),
@@ -373,7 +373,7 @@ describe("the CLI's private-website command", () => {
     const removed = await cli(t, "private-website", "Alex's phone", "--remove", "example.org");
     expect(removed.out).toBe("Alex's phone: example.org isn't a private website any more (rules version 3).");
     expect((await cli(t, "private-website", "Alex's phone", "--remove", "example.org")).out).toBe("Alex's phone: example.org wasn't a private website.");
-    expect(listAudit(t.deps.db, { limit: 2, includeReads: false }).map((e) => [e.actor, e.action, e.detail])).toEqual([
+    expect(listAudit(t.db, { limit: 2, includeReads: false }).map((e) => [e.actor, e.action, e.detail])).toEqual([
       ["server", "network.private_removed", { count: 1, version: 3 }],
       ["server", "network.private_added", { count: 1, version: 2 }],
     ]);
@@ -396,9 +396,9 @@ describe("AI apps and the private websites", () => {
   /** A family with every AI category on, network logging on, and an AI app connected. */
   async function connected(privateSites: string[]) {
     const f = await family({ on: true });
-    updateSettings(f.t.deps.db, { aiScopes: { network: true, apps: true, calls: true, location: true } });
+    updateSettings(f.t.db, { aiScopes: { network: true, apps: true, calls: true, location: true } });
     for (const site of privateSites) f.make(site);
-    const { token } = createPersonalToken(f.t.deps.db, f.t.now(), f.sam.parent.id, "Claude", MCP);
+    const { token } = createPersonalToken(f.t.db, f.t.now(), f.sam.parent.id, "Claude", MCP);
     const client = new Client({ name: "belay-test", version: "1.0.0" });
     await client.connect(
       new StreamableHTTPClientTransport(new URL(MCP), {
@@ -451,7 +451,7 @@ describe("AI apps and the private websites", () => {
     // There's no proposal for them either.
     const proposed = await call("propose_change", { device: "Alex's phone", change: { kind: "private_websites" }, reason: "The parent asked." });
     expect(proposed.isError).toBe(true);
-    expect(t.deps.db.prepare("SELECT COUNT(*) AS n FROM proposals WHERE device_id = ?").get(phone.deviceId)).toEqual({ n: 0 });
+    expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM proposals WHERE device_id = ?").get(phone.deviceId)).toEqual({ n: 0 });
     expect(policy().network_log.private_domains).toEqual(["example.net", "example.org"]);
   });
 });

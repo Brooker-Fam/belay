@@ -14,9 +14,9 @@ import { deviceCall, enrollPhone, fix, testServer, T0, type TestServer } from ".
 
 async function family() {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   const phone = await enrollPhone(t, "CI phone");
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   return { t, phone, policy };
 }
 
@@ -24,7 +24,7 @@ async function cli(t: TestServer, ...argv: string[]) {
   const out: string[] = [];
   const err: string[] = [];
   const code = await runCommand(argv, {
-    db: t.deps.db,
+    server: t.deps.server,
     config: t.deps.config,
     now: t.now(),
     out: (line) => out.push(line),
@@ -49,7 +49,7 @@ describe("the CLI's location commands", () => {
     expect((await cli(t, "location", "CI phone", "--mode", "on_demand")).out).toBe(
       "CI phone: location is on demand: Belay shares where the phone is only when a parent checks, kept on, with GPS only (rules version 3).",
     );
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "server", action: "location.changed", deviceName: "CI phone" });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "server", action: "location.changed", deviceName: "CI phone" });
     for (const bad of [
       ["location", "CI phone"],
       ["location", "CI phone", "--mode", "always"],
@@ -102,7 +102,7 @@ describe("the CLI's location commands", () => {
     expect(check.code).toBe(0);
     expect(check.out).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
     expect(policy().commands).toEqual([{ id: check.out, kind: "locate_now", issued_at: t.now(), expires_at: t.now() + 2 * 60_000, via: null }]);
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "server", action: "command.issued", detail: { kind: "locate_now", command: check.out } });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "server", action: "command.issued", detail: { kind: "locate_now", command: check.out } });
   });
 
   it('lost "<phone>" --message <words> [--number], and --off', async () => {
@@ -124,7 +124,7 @@ describe("the CLI's location commands", () => {
     expect(policy().help_seen).toEqual([{ request_id: "request-0001", at: t.now(), by: null }]);
     expect((await cli(t, "help-seen", "CI phone", "request-0001")).out).toMatch(/^CI phone: help request request-0001 was already seen, at 2026-11-16T10:00:00-05:00\.$/);
     expect((await cli(t, "help-seen", "CI phone", "request-9999")).code).toBe(1);
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "server", action: "request.seen" });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "server", action: "request.seen" });
 
     const mom = await cli(t, "parent-number", "CI phone", "--name", "Mom", "--number", "+15555550100");
     expect(mom.out).toBe("CI phone: the emergency card lists Mom (+15555550100) (rules version 2).");

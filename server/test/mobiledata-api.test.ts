@@ -15,7 +15,7 @@ import { changeWifiOnly, setMobileDataMeasure } from "../src/family/mobiledata/c
 import { bytesInWords, mobileDataDays, mobileDataSettings } from "../src/family/mobiledata/store.js";
 import { buildPolicy, type PolicyContext } from "../src/family/policy.js";
 import { ALL_PROPOSAL_KINDS } from "../src/family/proposals.js";
-import { loadMigrations, migrate } from "../src/db.js";
+import { familyDb, loadMigrations, migrate } from "../src/db.js";
 import { cleanUp } from "../src/maintenance.js";
 import { updateSettings } from "../src/settings.js";
 import { device, deviceCall, enrollPhone, pkg, signIn, snapshot, testServer, T0 } from "./helpers.js";
@@ -42,15 +42,15 @@ const day = (over: Record<string, unknown> = {}) => ({
 
 async function family(opts: { measure?: boolean } = {}) {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Alex's phone");
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
   const parent = { kind: "parent", parentId: sam.parent.id } as const;
   if (opts.measure) setMobileDataMeasure(ctx(), phone.deviceId, true, parent);
   const send = (body: unknown, token = phone.token) => deviceCall(t, token, "mobile-data", body);
-  const kept = () => mobileDataDays(t.deps.db, phone.deviceId).map((d) => ({ day: d.day, mobile: d.mobileBytes, android: d.androidBytes, apps: d.apps.map((a) => `${a.package} ${a.bytes}`) }));
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const kept = () => mobileDataDays(t.db, phone.deviceId).map((d) => ({ day: d.day, mobile: d.mobileBytes, android: d.androidBytes, apps: d.apps.map((a) => `${a.package} ${a.bytes}`) }));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   return { t, sam, phone, ctx, parent, send, kept, policy };
 }
 
@@ -103,7 +103,7 @@ describe("POST /api/v1/mobile-data", () => {
     const res = await send({ days: [day(), day({ day: "2026-11-15" })] });
     expect(await res.json()).toMatchObject({ accepted: 2 });
     expect(kept()).toEqual([]);
-    expect(mobileDataSettings(t.deps.db, phone.deviceId)).toMatchObject({ measure: false, dropped: 2 });
+    expect(mobileDataSettings(t.db, phone.deviceId)).toMatchObject({ measure: false, dropped: 2 });
     expect(t.logs.some((l) => l.includes("2 days of mobile data use its rules didn't ask for"))).toBe(true);
   });
 
@@ -119,13 +119,13 @@ describe("POST /api/v1/mobile-data", () => {
     expect(kept().map((d) => d.day)).toEqual(["2026-11-17"]);
     // The hourly clean-up keeps the family's 90 days, then deletes them; fewer when it says so.
     await send({ days: [day({ day: "2026-09-01" })] });
-    cleanUp(t.deps.db, t.now());
+    cleanUp(t.deps.server, t.now());
     expect(kept().map((d) => d.day)).toEqual(["2026-11-17", "2026-09-01"]);
-    updateSettings(t.deps.db, { mobileDataDays: 30 });
-    cleanUp(t.deps.db, t.now());
+    updateSettings(t.db, { mobileDataDays: 30 });
+    cleanUp(t.deps.server, t.now());
     expect(kept().map((d) => d.day)).toEqual(["2026-11-17"]);
     t.advance(2 * DAY);
-    cleanUp(t.deps.db, t.now());
+    cleanUp(t.deps.server, t.now());
     expect(kept().map((d) => d.day)).toEqual(["2026-11-17"]);
   });
 
@@ -134,7 +134,7 @@ describe("POST /api/v1/mobile-data", () => {
     await deviceCall(t, phone.token, "inventory", snapshot([pkg("com.example.video", { label: "Video Tube" })], T0));
     changeWifiOnly(ctx(), phone.deviceId, { add: ["com.example.video"], remove: [] }, parent);
     await send({ days: [day()] });
-    const before = keptFor(t.deps.db, phone.deviceId, "mobile_data", t.now());
+    const before = keptFor(t.db, phone.deviceId, "mobile_data", t.now());
     expect(before).toMatchObject({
       goes: ["1 day of mobile data use: how much mobile data each app used, and how much the phone used on Wi-Fi"],
       stopping: "Measuring mobile data turns off: the phone stops sending how much mobile data each app uses.",
@@ -157,7 +157,7 @@ describe("the policy and the report", () => {
     expect(policy()).toMatchObject({ version: version + 1, mobile_data: { wifi_only: [], measure: true } });
     expect(setMobileDataMeasure(ctx(), phone.deviceId, true, parent).result.already).toBe(true);
     expect(policy().version).toBe(version + 1);
-    const actions = t.deps.db.prepare("SELECT action FROM audit_log WHERE action LIKE 'mobile_data.%'").all();
+    const actions = t.deps.server.prepare("SELECT action FROM audit_log WHERE action LIKE 'mobile_data.%'").all();
     expect(actions).toEqual([{ action: "mobile_data.measure_on" }]);
     // Only a person: the types say so, and it's checked at run time too.
     expect(() => setMobileDataMeasure(ctx(), phone.deviceId, false, { kind: "ai", parentId: parent.parentId, clientName: "Claude" } as never)).toThrow(/Only a parent/);
@@ -204,19 +204,20 @@ describe("migration 15 (mobile data)", () => {
     migrate(db);
     expect(db.pragma("user_version", { simple: true })).toBe(loadMigrations().at(-1)?.version);
     expect(db.prepare("SELECT id, kind, status, parent_id FROM proposals").all()).toEqual([{ id: "p-1", kind: "calls", status: "pending", parent_id: "parent-1" }]);
-    // Every kind the code has, and no other.
-    const insert = db.prepare("INSERT INTO proposals (id, device_id, kind, reason, client_name, created_at) VALUES (?, 'phone-1', ?, 'x', 'Claude', 0)");
+    // Every kind the code has, and no other (in the family migration 020 made).
+    const fam = familyDb(db, (db.prepare("SELECT id FROM families").get() as { id: string }).id);
+    const insert = fam.prepare("INSERT INTO proposals (family_id, id, device_id, kind, reason, client_name, created_at) VALUES (@family, ?, 'phone-1', ?, 'x', 'Claude', 0)");
     for (const kind of ALL_PROPOSAL_KINDS) insert.run(`p-${kind}`, kind);
     expect(() => insert.run("p-x", "measure")).toThrow(/CHECK/);
     // The new tables go with the phone.
-    db.prepare("INSERT INTO mobile_data_settings (device_id, measure, changed_at) VALUES ('phone-1', 1, 0)").run();
-    db.prepare("INSERT INTO wifi_only_apps (device_id, package, added_at, added_by, parent_id) VALUES ('phone-1', 'com.example.video', 0, 'parent', 'parent-1')").run();
-    expect(() => db.prepare("INSERT INTO wifi_only_apps (device_id, package, added_at, added_by) VALUES ('phone-1', 'com.example.chat', 0, 'kid')").run()).toThrow(/CHECK/);
-    db.prepare(
-      "INSERT INTO mobile_data_days (device_id, day, zone, from_at, as_of, complete, mobile_bytes, wifi_bytes, android_bytes, removed_bytes, hotspot_bytes, received_at) VALUES ('phone-1', '2026-11-16', 'UTC', 0, 0, 0, 1, 1, 0, 0, 0, 0)",
+    fam.prepare("INSERT INTO mobile_data_settings (family_id, device_id, measure, changed_at) VALUES (@family, 'phone-1', 1, 0)").run();
+    fam.prepare("INSERT INTO wifi_only_apps (family_id, device_id, package, added_at, added_by, parent_id) VALUES (@family, 'phone-1', 'com.example.video', 0, 'parent', 'parent-1')").run();
+    expect(() => fam.prepare("INSERT INTO wifi_only_apps (family_id, device_id, package, added_at, added_by) VALUES (@family, 'phone-1', 'com.example.chat', 0, 'kid')").run()).toThrow(/CHECK/);
+    fam.prepare(
+      "INSERT INTO mobile_data_days (family_id, device_id, day, zone, from_at, as_of, complete, mobile_bytes, wifi_bytes, android_bytes, removed_bytes, hotspot_bytes, received_at) VALUES (@family, 'phone-1', '2026-11-16', 'UTC', 0, 0, 0, 1, 1, 0, 0, 0, 0)",
     ).run();
-    db.prepare("INSERT INTO mobile_data_apps (device_id, day, package, bytes) VALUES ('phone-1', '2026-11-16', 'com.example.video', 1)").run();
-    expect(() => db.prepare("INSERT INTO mobile_data_apps (device_id, day, package, bytes) VALUES ('phone-1', '2026-11-16', 'com.example.chat', 0)").run()).toThrow(/CHECK/);
+    fam.prepare("INSERT INTO mobile_data_apps (family_id, device_id, day, package, bytes) VALUES (@family, 'phone-1', '2026-11-16', 'com.example.video', 1)").run();
+    expect(() => fam.prepare("INSERT INTO mobile_data_apps (family_id, device_id, day, package, bytes) VALUES (@family, 'phone-1', '2026-11-16', 'com.example.chat', 0)").run()).toThrow(/CHECK/);
     db.prepare("DELETE FROM devices WHERE id = 'phone-1'").run();
     for (const table of ["proposals", "mobile_data_settings", "wifi_only_apps", "mobile_data_days", "mobile_data_apps"]) {
       expect(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get(), table).toEqual({ n: 0 });

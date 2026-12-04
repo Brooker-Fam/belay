@@ -81,7 +81,7 @@ describe("RFC 8291 encryption", () => {
 describe("VAPID (RFC 8292)", () => {
   it("signs an ES256 token for the push service's origin, for 12 hours, naming the server", () => {
     const t = testServer();
-    const keys = vapidKeys(t.deps.db);
+    const keys = vapidKeys(t.deps.server);
     const [header, claims, signature] = vapidJwt(keys, "https://fcm.googleapis.com", "https://belay.example.org", T0).split(".") as [string, string, string];
     expect(JSON.parse(unb64(header).toString())).toEqual({ typ: "JWT", alg: "ES256" });
     expect(JSON.parse(unb64(claims).toString())).toEqual({ aud: "https://fcm.googleapis.com", exp: T0 / 1000 + VAPID_EXPIRY_SECONDS, sub: "https://belay.example.org" });
@@ -96,10 +96,10 @@ describe("VAPID (RFC 8292)", () => {
 
   it("makes the key pair once and keeps it in the database", () => {
     const t = testServer();
-    const first = vapidKeys(t.deps.db).publicKey;
-    const row = t.deps.db.prepare("SELECT value FROM settings WHERE key = 'vapid'").get() as { value: string };
+    const first = vapidKeys(t.deps.server).publicKey;
+    const row = t.deps.server.prepare("SELECT value FROM settings WHERE key = 'vapid'").get() as { value: string };
     expect(JSON.parse(row.value)).toMatchObject({ jwk: { kty: "EC", crv: "P-256" } });
-    expect(vapidKeys(t.deps.db).publicKey).toBe(first);
+    expect(vapidKeys(t.deps.server).publicKey).toBe(first);
   });
 });
 
@@ -137,7 +137,7 @@ describe("sending notices", () => {
   it("sends nothing when nobody has turned notifications on", async () => {
     const { t, phone, fetch } = await family();
     expect((await ask(t, phone.token)).status).toBe(200);
-    expect(await sendNotice(t.deps, { title: "Belay", body: "x", url: "/requests" })).toEqual({ sent: 0, removed: 0, failed: 0 });
+    expect(await sendNotice(t.deps, t.db, { title: "Belay", body: "x", url: "/requests" })).toEqual({ sent: 0, removed: 0, failed: 0 });
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -155,8 +155,8 @@ describe("sending notices", () => {
     const alex = await signIn(t, "alex", "Alex");
     const mine = browser();
     const theirs = browser("https://web.push.apple.com/QGuQyavXutnMQPm");
-    saveSubscription(t.deps.db, t.now(), sam.parent.id, mine.input, "Chrome on Android");
-    saveSubscription(t.deps.db, t.now(), alex.parent.id, theirs.input, "Safari on iPhone");
+    saveSubscription(t.db, t.now(), sam.parent.id, mine.input, "Chrome on Android");
+    saveSubscription(t.db, t.now(), alex.parent.id, theirs.input, "Safari on iPhone");
 
     // The phone's request is answered before any push service answers.
     expect((await ask(t, phone.token)).status).toBe(200);
@@ -171,7 +171,7 @@ describe("sending notices", () => {
     expect(toMine?.init.signal).toBeInstanceOf(AbortSignal);
     expect(toMine?.init.headers).toMatchObject({ "content-encoding": "aes128gcm", "content-type": "application/octet-stream", ttl: "86400", urgency: "normal" });
     const auth = /^vapid t=([\w-]+\.[\w-]+\.[\w-]+), k=([\w-]+)$/.exec(toMine?.init.headers.authorization ?? "");
-    expect(auth?.[2]).toBe(vapidKeys(t.deps.db).publicKey);
+    expect(auth?.[2]).toBe(vapidKeys(t.deps.server).publicKey);
     expect(JSON.parse(unb64(auth?.[1]?.split(".")[1] ?? "").toString())).toMatchObject({ aud: "https://fcm.googleapis.com", sub: "https://belay.example.org" });
     const notice = JSON.parse(decrypt(Buffer.from(toMine?.init.body as Uint8Array), mine.keys, mine.auth)) as Record<string, string>;
     // One request: a tap opens its own card on the Requests page.
@@ -185,7 +185,7 @@ describe("sending notices", () => {
 
   it("sends nothing for a request it already has", async () => {
     const { t, sam, phone, fetch } = await family();
-    saveSubscription(t.deps.db, t.now(), sam.parent.id, browser().input, "Chrome on Android");
+    saveSubscription(t.db, t.now(), sam.parent.id, browser().input, "Chrome on Android");
     await ask(t, phone.token);
     await vi.waitFor(() => {
       expect(fetch).toHaveBeenCalledTimes(1);
@@ -197,7 +197,7 @@ describe("sending notices", () => {
 
   it("sends at most six notices an hour about one phone", async () => {
     const { t, sam, phone, fetch } = await family();
-    saveSubscription(t.deps.db, t.now(), sam.parent.id, browser().input, "Chrome on Android");
+    saveSubscription(t.db, t.now(), sam.parent.id, browser().input, "Chrome on Android");
     for (let i = 0; i < 8; i++) await ask(t, phone.token, `request-000${i}`, `com.example.app${i}`);
     await vi.waitFor(() => {
       expect(fetch).toHaveBeenCalledTimes(6);
@@ -213,7 +213,7 @@ describe("sending notices", () => {
 
   it("doesn't tell parents again when the kid asks again for an app already waiting", async () => {
     const { t, sam, phone, fetch } = await family();
-    saveSubscription(t.deps.db, t.now(), sam.parent.id, browser().input, "Chrome on Android");
+    saveSubscription(t.db, t.now(), sam.parent.id, browser().input, "Chrome on Android");
     await ask(t, phone.token, "request-0001");
     await vi.waitFor(() => {
       expect(fetch).toHaveBeenCalledTimes(1);
@@ -233,20 +233,20 @@ describe("sending notices", () => {
     const fine = browser();
     answers.set(gone.input.endpoint, 410);
     answers.set(missing.input.endpoint, 404);
-    for (const b of [gone, missing, fine]) saveSubscription(t.deps.db, t.now(), sam.parent.id, b.input, "Chrome on Android");
-    expect(await sendNotice(t.deps, { title: "Belay", body: "x", url: "/requests" })).toEqual({ sent: 1, removed: 2, failed: 0 });
-    expect(listSubscriptions(t.deps.db).map((s) => [s.endpoint, s.lastSentAt])).toEqual([[fine.input.endpoint, t.now()]]);
+    for (const b of [gone, missing, fine]) saveSubscription(t.db, t.now(), sam.parent.id, b.input, "Chrome on Android");
+    expect(await sendNotice(t.deps, t.db, { title: "Belay", body: "x", url: "/requests" })).toEqual({ sent: 1, removed: 2, failed: 0 });
+    expect(listSubscriptions(t.db).map((s) => [s.endpoint, s.lastSentAt])).toEqual([[fine.input.endpoint, t.now()]]);
   });
 
   it("logs a push service that fails, without the endpoint", async () => {
     const fetch = vi.fn(() => Promise.reject(new TypeError("fetch failed")));
     const { t, sam } = await family(fetch);
     const b = browser();
-    saveSubscription(t.deps.db, t.now(), sam.parent.id, b.input, "Chrome on Android");
-    expect(await sendNotice(t.deps, { title: "Belay", body: "x", url: "/requests" })).toEqual({ sent: 0, removed: 0, failed: 1 });
+    saveSubscription(t.db, t.now(), sam.parent.id, b.input, "Chrome on Android");
+    expect(await sendNotice(t.deps, t.db, { title: "Belay", body: "x", url: "/requests" })).toEqual({ sent: 0, removed: 0, failed: 1 });
     expect(t.logs.join("\n")).toContain("didn't reach a push service");
     expect(t.logs.join("\n")).not.toContain(b.input.endpoint);
-    expect(listSubscriptions(t.deps.db)).toHaveLength(1);
+    expect(listSubscriptions(t.db)).toHaveLength(1);
   });
 });
 
@@ -257,17 +257,17 @@ describe("turning notifications on and off", () => {
     expect((await postForm(t, "/settings/push/subscribe", { ...b.input })).status).toBe(401);
     expect((await postForm(t, "/settings/push/subscribe", { ...b.input }, { cookie: sam.cookie })).status).toBe(403);
     expect((await postForm(t, "/settings/push/subscribe", { ...b.input, _csrf: sam.csrf }, { cookie: sam.cookie, origin: "https://evil.example" })).status).toBe(403);
-    expect(listSubscriptions(t.deps.db)).toEqual([]);
+    expect(listSubscriptions(t.db)).toEqual([]);
     const res = await postForm(t, "/settings/push/subscribe", { ...b.input, _csrf: sam.csrf }, { cookie: sam.cookie, headers: { "user-agent": "Mozilla/5.0 (Linux; Android 16; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36" } });
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("/settings?saved=push_on#notifications");
-    expect(listSubscriptions(t.deps.db, sam.parent.id).map((s) => s.name)).toEqual(["Chrome on Android"]);
+    expect(listSubscriptions(t.db, sam.parent.id).map((s) => s.name)).toEqual(["Chrome on Android"]);
     expect(await (await get(t, "/settings", sam.cookie)).text()).toContain("Chrome on Android");
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ action: "push.subscribed", parentName: "Sam" });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ action: "push.subscribed", parentName: "Sam" });
 
     expect((await postForm(t, "/settings/push/unsubscribe", { endpoint: b.input.endpoint }, { cookie: sam.cookie })).status).toBe(403);
     expect((await postForm(t, "/settings/push/unsubscribe", { endpoint: b.input.endpoint, _csrf: sam.csrf }, { cookie: sam.cookie })).status).toBe(302);
-    expect(listSubscriptions(t.deps.db)).toEqual([]);
+    expect(listSubscriptions(t.db)).toEqual([]);
   });
 
   it("refuses an endpoint that isn't a known push service, like an address on the family's network", async () => {
@@ -276,7 +276,7 @@ describe("turning notifications on and off", () => {
     const res = await postForm(t, "/settings/push/subscribe", { ...b.input, _csrf: sam.csrf }, { cookie: sam.cookie });
     expect(res.status).toBe(400);
     expect(await res.text()).toContain("push service isn&#39;t one Belay sends notices to");
-    expect(listSubscriptions(t.deps.db)).toEqual([]);
+    expect(listSubscriptions(t.db)).toEqual([]);
   });
 
   it("refuses keys that aren't a point on P-256", async () => {
@@ -285,24 +285,24 @@ describe("turning notifications on and off", () => {
     const offCurve = Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 1)]);
     const res = await postForm(t, "/settings/push/subscribe", { ...b.input, p256dh: b64(offCurve), _csrf: sam.csrf }, { cookie: sam.cookie });
     expect(res.status).toBe(400);
-    expect(listSubscriptions(t.deps.db)).toEqual([]);
+    expect(listSubscriptions(t.db)).toEqual([]);
   });
 
   it("lets a parent remove one of their own browsers, not someone else's", async () => {
     const { t, sam } = await family();
     const alex = await signIn(t, "alex", "Alex");
-    const theirs = saveSubscription(t.deps.db, t.now(), alex.parent.id, browser().input, "Safari on iPhone");
-    const mine = saveSubscription(t.deps.db, t.now(), sam.parent.id, browser().input, "Firefox on Windows");
+    const theirs = saveSubscription(t.db, t.now(), alex.parent.id, browser().input, "Safari on iPhone");
+    const mine = saveSubscription(t.db, t.now(), sam.parent.id, browser().input, "Firefox on Windows");
     await postForm(t, `/settings/push/${theirs.id}/remove`, { _csrf: sam.csrf }, { cookie: sam.cookie });
     await postForm(t, `/settings/push/${mine.id}/remove`, { _csrf: sam.csrf }, { cookie: sam.cookie });
-    expect(listSubscriptions(t.deps.db).map((s) => s.name)).toEqual(["Safari on iPhone"]);
+    expect(listSubscriptions(t.db).map((s) => s.name)).toEqual(["Safari on iPhone"]);
   });
 
   it("sends a test notice to the parent's own browsers", async () => {
     const { t, sam, fetch } = await family();
     const alex = await signIn(t, "alex", "Alex");
-    saveSubscription(t.deps.db, t.now(), sam.parent.id, browser().input, "Chrome on Android");
-    saveSubscription(t.deps.db, t.now(), alex.parent.id, browser().input, "Safari on iPhone");
+    saveSubscription(t.db, t.now(), sam.parent.id, browser().input, "Chrome on Android");
+    saveSubscription(t.db, t.now(), alex.parent.id, browser().input, "Safari on iPhone");
     const res = await postForm(t, "/settings/push/test", { _csrf: sam.csrf }, { cookie: sam.cookie });
     expect(await res.text()).toContain("Sent a test notice to 1 browser.");
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -317,7 +317,7 @@ describe("the web app pieces", () => {
     for (const directive of ["script-src 'self'", "connect-src 'self'", "manifest-src 'self'", "worker-src 'self'", "default-src 'none'"]) expect(csp).toContain(directive);
     const html = await page.text();
     expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest"/>');
-    expect(html).toContain(`data-vapid-key="${vapidKeys(t.deps.db).publicKey}"`);
+    expect(html).toContain(`data-vapid-key="${vapidKeys(t.deps.server).publicKey}"`);
     expect(html).not.toMatch(/<script>|<script [^>]*>[^<]/);
 
     const sw = await t.app.request("/sw.js");

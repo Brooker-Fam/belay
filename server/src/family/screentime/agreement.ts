@@ -59,15 +59,15 @@ const toView = (r: Row): AgreementView => ({
   kidAnsweredAt: r.kid_answered_at,
 });
 
-const SELECT = "SELECT a.version, a.sections, a.created_at, p.name AS created_by_name, a.parents_agreed_at, a.kid_answer, a.kid_answered_at FROM agreements a LEFT JOIN parents p ON p.id = a.created_by";
+const SELECT = "SELECT a.version, a.sections, a.created_at, p.name AS created_by_name, a.parents_agreed_at, a.kid_answer, a.kid_answered_at FROM agreements a LEFT JOIN parents p ON p.family_id = a.family_id AND p.id = a.created_by";
 
 /** Every version for the phone, newest first. */
 export function agreementVersions(db: DB, deviceId: string): AgreementView[] {
-  return db.prepare<[string], Row>(`${SELECT} WHERE a.device_id = ? ORDER BY a.version DESC`).all(deviceId).map(toView);
+  return db.prepare<[string], Row>(`${SELECT} WHERE a.family_id = @family AND a.device_id = ? ORDER BY a.version DESC`).all(deviceId).map(toView);
 }
 
 export function currentAgreement(db: DB, deviceId: string): AgreementView | null {
-  const row = db.prepare<[string], Row>(`${SELECT} WHERE a.device_id = ? ORDER BY a.version DESC LIMIT 1`).get(deviceId);
+  const row = db.prepare<[string], Row>(`${SELECT} WHERE a.family_id = @family AND a.device_id = ? ORDER BY a.version DESC LIMIT 1`).get(deviceId);
   return row ? toView(row) : null;
 }
 
@@ -93,8 +93,8 @@ export function cleanSections(sections: Section[]): Section[] {
 
 /** Saves a new version, agreed by the parents as they save it. Returns its number. */
 export function insertAgreement(db: DB, deviceId: string, sections: Section[], now: number, parentId: string | null): number {
-  const version = (db.prepare<[string], { v: number | null }>("SELECT MAX(version) AS v FROM agreements WHERE device_id = ?").get(deviceId)?.v ?? 0) + 1;
-  db.prepare("INSERT INTO agreements (device_id, version, sections, created_at, created_by, parents_agreed_at) VALUES (?, ?, ?, ?, ?, ?)").run(
+  const version = (db.prepare<[string], { v: number | null }>("SELECT MAX(version) AS v FROM agreements WHERE agreements.family_id = @family AND device_id = ?").get(deviceId)?.v ?? 0) + 1;
+  db.prepare("INSERT INTO agreements (family_id, device_id, version, sections, created_at, created_by, parents_agreed_at) VALUES (@family, ?, ?, ?, ?, ?, ?)").run(
     deviceId,
     version,
     JSON.stringify(sections),
@@ -109,7 +109,7 @@ export function insertAgreement(db: DB, deviceId: string, sections: Section[], n
 export function recordKidAnswer(db: DB, deviceId: string, version: number, answer: "agree" | "talk", at: number): boolean {
   return (
     db
-      .prepare("UPDATE agreements SET kid_answer = ?, kid_answered_at = ? WHERE device_id = ? AND version = ? AND (kid_answered_at IS NULL OR kid_answered_at <= ?)")
+      .prepare("UPDATE agreements SET kid_answer = ?, kid_answered_at = ? WHERE agreements.family_id = @family AND device_id = ? AND version = ? AND (kid_answered_at IS NULL OR kid_answered_at <= ?)")
       .run(answer, at, deviceId, version, at).changes === 1
   );
 }

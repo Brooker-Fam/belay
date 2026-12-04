@@ -51,19 +51,19 @@ export interface DeviceRow {
 const DEVICE_SELECT = `SELECT d.*, p.version AS policy_version, p.changed_at AS policy_changed_at,
     f.version_code AS update_version_code, f.version_name AS update_version_name, o.offered_at AS update_offered_at, o.state AS update_state,
     o.problem AS update_problem, o.state_at AS update_state_at, o.installing_at AS update_installing_at, o.done_at AS update_done_at,
-    (SELECT k.used_at FROM recovery_keys k WHERE k.device_id = d.id ORDER BY k.version DESC LIMIT 1) AS recovery_used_at,
+    (SELECT k.used_at FROM recovery_keys k WHERE k.family_id = d.family_id AND k.device_id = d.id ORDER BY k.version DESC LIMIT 1) AS recovery_used_at,
     st.measure AS st_measure,
     COALESCE(st.if_unmeasured, json_extract(sg.rules, '$.if_unmeasured'), 'pause_limited') AS st_if_unmeasured,
     ls.mode AS loc_mode, ls.keep_on AS loc_keep_on, ls.lost_since AS loc_lost_since,
     cs.enabled AS calls_on,
     ns.enabled AS net_on
-  FROM devices d LEFT JOIN policies p ON p.device_id = d.id
-  LEFT JOIN agent_offers o ON o.device_id = d.id LEFT JOIN agent_files f ON f.sha256 = o.sha256
-  LEFT JOIN screen_time_rules st ON st.device_id = d.id
-  LEFT JOIN phone_stages ps ON ps.device_id = d.id LEFT JOIN stages sg ON sg.id = ps.stage_id
-  LEFT JOIN location_settings ls ON ls.device_id = d.id
-  LEFT JOIN call_settings cs ON cs.device_id = d.id
-  LEFT JOIN network_settings ns ON ns.device_id = d.id`;
+  FROM devices d LEFT JOIN policies p ON p.family_id = d.family_id AND p.device_id = d.id
+  LEFT JOIN agent_offers o ON o.family_id = d.family_id AND o.device_id = d.id LEFT JOIN agent_files f ON f.family_id = o.family_id AND f.sha256 = o.sha256
+  LEFT JOIN screen_time_rules st ON st.family_id = d.family_id AND st.device_id = d.id
+  LEFT JOIN phone_stages ps ON ps.family_id = d.family_id AND ps.device_id = d.id LEFT JOIN stages sg ON sg.family_id = ps.family_id AND sg.id = ps.stage_id
+  LEFT JOIN location_settings ls ON ls.family_id = d.family_id AND ls.device_id = d.id
+  LEFT JOIN call_settings cs ON cs.family_id = d.family_id AND cs.device_id = d.id
+  LEFT JOIN network_settings ns ON ns.family_id = d.family_id AND ns.device_id = d.id`;
 
 /** Phase 6: the update a parent offered the phone, and what the phone last said about it. */
 export interface UpdateView {
@@ -201,7 +201,7 @@ function parseFacts(json: string | null): Device | null {
 
 /** What the phone said in its latest check-in or app list (or when it enrolled), or null. */
 export function deviceFacts(db: DB, deviceId: string): Device | null {
-  return parseFacts(db.prepare<[string], { facts: string | null }>("SELECT facts FROM devices WHERE id = ?").get(deviceId)?.facts ?? null);
+  return parseFacts(db.prepare<[string], { facts: string | null }>("SELECT facts FROM devices WHERE devices.family_id = @family AND id = ?").get(deviceId)?.facts ?? null);
 }
 
 export function problemsOf(row: DeviceRow, facts: Device | null, settings: Settings, now: number): Problem[] {
@@ -355,39 +355,39 @@ export function toView(row: DeviceRow, settings: Settings, now: number): DeviceV
 
 export function listDevices(db: DB, settings: Settings, now: number): DeviceView[] {
   return db
-    .prepare<[], DeviceRow>(`${DEVICE_SELECT} ORDER BY d.revoked_at IS NOT NULL, d.name COLLATE NOCASE`)
+    .prepare<[], DeviceRow>(`${DEVICE_SELECT} WHERE d.family_id = @family ORDER BY d.revoked_at IS NOT NULL, d.name COLLATE NOCASE`)
     .all()
     .map((row) => toView(row, settings, now));
 }
 
 export function getDevice(db: DB, id: string, settings: Settings, now: number): DeviceView | null {
-  const row = db.prepare<[string], DeviceRow>(`${DEVICE_SELECT} WHERE d.id = ?`).get(id);
+  const row = db.prepare<[string], DeviceRow>(`${DEVICE_SELECT} WHERE d.family_id = @family AND d.id = ?`).get(id);
   return row ? toView(row, settings, now) : null;
 }
 
 /** A phone by the name a parent or AI client uses for it, ignoring case and surrounding space. */
 export function findDeviceByName(db: DB, name: string): DeviceRow | undefined {
   return db
-    .prepare<[string], DeviceRow>(`${DEVICE_SELECT} WHERE d.name = ? COLLATE NOCASE ORDER BY d.revoked_at IS NOT NULL LIMIT 1`)
+    .prepare<[string], DeviceRow>(`${DEVICE_SELECT} WHERE d.family_id = @family AND d.name = ? COLLATE NOCASE ORDER BY d.revoked_at IS NOT NULL LIMIT 1`)
     .get(name.trim());
 }
 
 export function nameTaken(db: DB, name: string, exceptId?: string): boolean {
-  return !!db.prepare("SELECT 1 FROM devices WHERE name = ? COLLATE NOCASE AND id != ?").get(name.trim(), exceptId ?? "");
+  return !!db.prepare("SELECT 1 FROM devices WHERE devices.family_id = @family AND name = ? COLLATE NOCASE AND id != ?").get(name.trim(), exceptId ?? "");
 }
 
 export function renameDevice(db: DB, id: string, name: string): void {
-  db.prepare("UPDATE devices SET name = ? WHERE id = ?").run(name.trim(), id);
+  db.prepare("UPDATE devices SET name = ? WHERE devices.family_id = @family AND id = ?").run(name.trim(), id);
 }
 
 /** The phone's token stops working at once. Its history stays; Reconnect gives it a new token. */
 export function revokeDevice(db: DB, id: string, now: number): boolean {
-  return db.prepare("UPDATE devices SET token_hash = NULL, revoked_at = ? WHERE id = ? AND revoked_at IS NULL").run(now, id).changes === 1;
+  return db.prepare("UPDATE devices SET token_hash = NULL, revoked_at = ? WHERE devices.family_id = @family AND id = ? AND revoked_at IS NULL").run(now, id).changes === 1;
 }
 
 /** Deletes a disconnected phone and everything recorded about it. */
 export function deleteDevice(db: DB, id: string): boolean {
-  return db.prepare("DELETE FROM devices WHERE id = ? AND revoked_at IS NOT NULL").run(id).changes === 1;
+  return db.prepare("DELETE FROM devices WHERE devices.family_id = @family AND id = ? AND revoked_at IS NOT NULL").run(id).changes === 1;
 }
 
 /** "37.2, patch 2026-11-05 (12 days old)" */

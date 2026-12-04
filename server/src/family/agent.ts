@@ -129,8 +129,8 @@ async function addOne(
   }
   await rename(temporary, agentPath(dir, sha256));
   db.prepare(
-    `INSERT INTO agent_files (sha256, size, version_code, version_name, added_at, added_by) VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT (sha256) DO UPDATE SET version_name = COALESCE(excluded.version_name, agent_files.version_name)`,
+    `INSERT INTO agent_files (family_id, sha256, size, version_code, version_name, added_at, added_by) VALUES (@family, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (family_id, sha256) DO UPDATE SET version_name = COALESCE(excluded.version_name, agent_files.version_name)`,
   ).run(sha256, size, version.code, version.name, now, by.parentId);
   const file = getAgentFile(db, sha256);
   if (!file) throw new Error("agent file vanished");
@@ -153,14 +153,14 @@ export function pruneAgentFiles(db: DB, dir: string, keep: number = KEEP_AGENT_F
   const old = db
     .prepare<[string, number], { sha256: string }>(
       `SELECT sha256 FROM agent_files f
-       WHERE NOT EXISTS (SELECT 1 FROM agent_offers o WHERE o.sha256 = f.sha256)
+       WHERE f.family_id = @family AND NOT EXISTS (SELECT 1 FROM agent_offers o WHERE o.family_id = f.family_id AND o.sha256 = f.sha256)
        ORDER BY f.sha256 = ? DESC, added_at DESC, version_code DESC LIMIT -1 OFFSET ?`,
     )
     .all(except ?? "", keep)
     .map((r) => r.sha256);
   // The rows go in one transaction (an offer made meanwhile keeps its row), and each file goes
   // only if its row did, at once, with nothing in between: never a file whose row is still there.
-  const remove = db.prepare("DELETE FROM agent_files WHERE sha256 = ? AND NOT EXISTS (SELECT 1 FROM agent_offers o WHERE o.sha256 = ?)");
+  const remove = db.prepare("DELETE FROM agent_files WHERE agent_files.family_id = @family AND sha256 = ? AND NOT EXISTS (SELECT 1 FROM agent_offers o WHERE o.family_id = @family AND o.sha256 = ?)");
   const deleted = db.transaction(() => old.filter((sha256) => remove.run(sha256, sha256).changes === 1)).immediate();
   for (const sha256 of deleted) {
     if (!getAgentFile(db, sha256)) rmSync(agentPath(dir, sha256), { force: true });
@@ -196,14 +196,14 @@ export function cleanAgentTemp(dir: string, now: number, olderThanMs = 3_600_000
 }
 
 export function getAgentFile(db: DB, sha256: string): AgentFile | null {
-  const row = db.prepare<[string], FileRow>("SELECT sha256, size, version_code, version_name, added_at FROM agent_files WHERE sha256 = ?").get(sha256);
+  const row = db.prepare<[string], FileRow>("SELECT sha256, size, version_code, version_name, added_at FROM agent_files WHERE agent_files.family_id = @family AND sha256 = ?").get(sha256);
   return row ? toFile(row) : null;
 }
 
 /** Newest version first. */
 export function listAgentFiles(db: DB): AgentFile[] {
   return db
-    .prepare<[], FileRow>("SELECT sha256, size, version_code, version_name, added_at FROM agent_files ORDER BY version_code DESC, added_at DESC")
+    .prepare<[], FileRow>("SELECT sha256, size, version_code, version_name, added_at FROM agent_files WHERE agent_files.family_id = @family ORDER BY version_code DESC, added_at DESC")
     .all()
     .map(toFile);
 }
@@ -249,7 +249,7 @@ export function currentOffer(db: DB, deviceId: string): Offer | null {
     .prepare<[string], OfferRow>(
       `SELECT f.sha256, f.size, f.version_code, f.version_name, f.added_at, o.offered_at, p.name AS offered_by_name, o.state, o.problem, o.state_at,
               o.reported_at, o.installing_at, o.done_at
-       FROM agent_offers o JOIN agent_files f ON f.sha256 = o.sha256 LEFT JOIN parents p ON p.id = o.offered_by WHERE o.device_id = ?`,
+       FROM agent_offers o JOIN agent_files f ON f.family_id = o.family_id AND f.sha256 = o.sha256 LEFT JOIN parents p ON p.family_id = o.family_id AND p.id = o.offered_by WHERE o.family_id = @family AND o.device_id = ?`,
     )
     .get(deviceId);
   if (!row) return null;
@@ -286,7 +286,7 @@ export function offerAgent(ctx: PolicyContext, deviceId: string, sha256: string,
   return changePolicy(ctx, deviceId, who, (log) => {
     ctx.db
       .prepare(
-        `INSERT INTO agent_offers (device_id, sha256, offered_at, offered_by) VALUES (?, ?, ?, ?)
+        `INSERT INTO agent_offers (family_id, device_id, sha256, offered_at, offered_by) VALUES (@family, ?, ?, ?, ?)
          ON CONFLICT (device_id) DO UPDATE SET sha256 = excluded.sha256, offered_at = excluded.offered_at, offered_by = excluded.offered_by,
            state = NULL, problem = NULL, state_at = NULL, reported_at = NULL, installing_at = NULL, done_at = NULL, failure_told_at = NULL`,
       )
@@ -302,7 +302,7 @@ export function withdrawOffer(ctx: PolicyContext, deviceId: string, who: Person)
   return changePolicy(ctx, deviceId, who, (log) => {
     const offer = currentOffer(ctx.db, deviceId);
     if (!offer) return { withdrawn: false };
-    ctx.db.prepare("DELETE FROM agent_offers WHERE device_id = ?").run(deviceId);
+    ctx.db.prepare("DELETE FROM agent_offers WHERE agent_offers.family_id = @family AND device_id = ?").run(deviceId);
     log("agent.withdrawn", { version_code: offer.file.versionCode, version_name: offer.file.versionName ?? undefined });
     return { withdrawn: true };
   });

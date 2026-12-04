@@ -42,7 +42,7 @@ describe("the simulated phone", () => {
     parentId = () => parent.parent.id;
     cookie = parent.cookie;
     form = async (path, fields) => postForm(t, path, { _csrf: parent.csrf, ...fields }, { cookie: parent.cookie });
-    const { code } = createEnrollmentCode(t.deps.db, t.now(), { deviceName: PHONE_NAME, createdBy: parent.parent.id });
+    const { code } = createEnrollmentCode(t.db, t.now(), { deviceName: PHONE_NAME, createdBy: parent.parent.id });
     phone = new SimPhone({
       server: ORIGIN,
       zone: ZONE,
@@ -62,19 +62,19 @@ describe("the simulated phone", () => {
   });
 
   const deviceId = () => phone.state.deviceId ?? "";
-  const reported = () => getDevice(t.deps.db, deviceId(), getSettings(t.deps.db), t.now())?.enforcement ?? null;
+  const reported = () => getDevice(t.db, deviceId(), getSettings(t.db), t.now())?.enforcement ?? null;
 
   it("enrolls and reports its apps and health", () => {
-    const device = getDevice(t.deps.db, deviceId(), getSettings(t.deps.db), t.now());
+    const device = getDevice(t.db, deviceId(), getSettings(t.db), t.now());
     expect(device?.name).toBe(PHONE_NAME);
     expect(device?.status).toBe("ok");
-    expect(listApps(t.deps.db, deviceId(), { includeSystem: true }).length).toBe(FIRST_APPS.length);
+    expect(listApps(t.db, deviceId(), { includeSystem: true }).length).toBe(FIRST_APPS.length);
   });
 
   it("applies an app approval a parent makes on the parent page within seconds, over the long-poll", async () => {
     expect((await form(`/devices/${deviceId()}/protect`, {})).status).toBe(302);
     phone.start({ rebooted: false });
-    await until(() => reported()?.policy_version === policyVersion(t.deps.db, deviceId()));
+    await until(() => reported()?.policy_version === policyVersion(t.db, deviceId()));
     expect(phone.state.policy?.apps.new_apps).toBe("ask");
 
     // The kid installs a chat app: it waits for a parent, and asks, with why.
@@ -91,7 +91,7 @@ describe("the simulated phone", () => {
     const started = Date.now();
     const res = await form(`/devices/${deviceId()}/requests/${requestId ?? ""}/answer`, { answer: "approved", back: "requests", note: "OK, for the club." });
     expect(res.headers.get("location")).toBe("/requests?saved=answer_approved");
-    const version = policyVersion(t.deps.db, deviceId());
+    const version = policyVersion(t.db, deviceId());
     await until(() => reported()?.policy_version === version);
     expect(Date.now() - started).toBeLessThan(5000);
     expect(phone.suspended().has(APPS.lanternChat.package)).toBe(false);
@@ -102,21 +102,21 @@ describe("the simulated phone", () => {
 
   it("runs a lock now, and says in its own words that it can't check where it is", async () => {
     expect((await form(`/devices/${deviceId()}/lock`, { minutes: "15" })).status).toBe(302);
-    await until(() => listCommands(t.deps.db, deviceId(), t.now(), { kind: "lock_now" })[0]?.state === "done");
+    await until(() => listCommands(t.db, deviceId(), t.now(), { kind: "lock_now" })[0]?.state === "done");
     // A pause came with it: every app but the never-blocked ones is held.
     expect([...phone.suspended().values()].every((why) => why === "paused")).toBe(true);
     expect(phone.suspended().size).toBeGreaterThan(5);
     expect(lines).toContainEqual(expect.stringMatching(/apps are paused\. Locked the screen \(lock now\)\.$/));
     // Its result, reported, leaves the rules: a new version with nothing new for the phone.
-    await until(() => reported()?.policy_version === policyVersion(t.deps.db, deviceId()) && phone.state.policy?.commands.length === 0);
+    await until(() => reported()?.policy_version === policyVersion(t.db, deviceId()) && phone.state.policy?.commands.length === 0);
     expect(lines.at(-1)).toMatch(/: applied the rules \(version \d+\): nothing new on the phone\.$/);
 
     expect((await form(`/devices/${deviceId()}/location`, { mode: "on_demand", provider: "gps" })).status).toBe(302);
     await until(() => reported()?.location?.problem === SAYS.noGps);
     expect(lines).toContainEqual(expect.stringMatching(/Location is on, but it has no GPS: it can't share where it is\.$/));
     expect((await form(`/devices/${deviceId()}/location/check`, {})).status).toBe(302);
-    await until(() => listCommands(t.deps.db, deviceId(), t.now(), { kind: "locate_now" })[0]?.state === "failed");
-    expect(listCommands(t.deps.db, deviceId(), t.now(), { kind: "locate_now" })[0]?.problem).toBe(SAYS.noGps);
+    await until(() => listCommands(t.db, deviceId(), t.now(), { kind: "locate_now" })[0]?.state === "failed");
+    expect(listCommands(t.db, deviceId(), t.now(), { kind: "locate_now" })[0]?.problem).toBe(SAYS.noGps);
   });
 
   it("notices its pause run out as the clock moves, says so and checks in", async () => {
@@ -171,17 +171,17 @@ describe("the simulated phone", () => {
     // A made-up APK: the server stores and offers it without reading it (docs/protocol.md).
     const apk = join(agents, "belay.apk");
     writeFileSync(apk, Buffer.concat([Buffer.from("PK\x03\x04", "latin1"), randomBytes(4096)]));
-    const { file } = await addAgentFile(t.deps.db, t.deps.config.agentsDir, t.now(), apk, { code: 7, name: "0.6.0" }, { parentId: parentId() });
+    const { file } = await addAgentFile(t.db, t.deps.config.agentsDir, t.now(), apk, { code: 7, name: "0.6.0" }, { parentId: parentId() });
     expect((await form(`/devices/${deviceId()}/update`, { sha256: file.sha256 })).status).toBe(302);
-    await until(() => currentOffer(t.deps.db, deviceId())?.state === "failed");
-    expect(currentOffer(t.deps.db, deviceId())?.problem).toBe(SAYS.noUpdate);
+    await until(() => currentOffer(t.db, deviceId())?.state === "failed");
+    expect(currentOffer(t.db, deviceId())?.problem).toBe(SAYS.noUpdate);
     expect(lines).toContainEqual(expect.stringMatching(/Couldn't install Belay 0\.6\.0: it can't install a new version\.$/));
   });
 
   it("says it can't log the network, as a problem the phone's page shows", async () => {
     expect((await form(`/devices/${deviceId()}/network`, { on: "1" })).status).toBe(302);
     await until(() => reported()?.network_log?.enabled === false);
-    const device = getDevice(t.deps.db, deviceId(), getSettings(t.deps.db), t.now());
+    const device = getDevice(t.db, deviceId(), getSettings(t.db), t.now());
     expect(device?.problems.map((p) => p.fromPhone)).toContain(SAYS.noNetworkLog);
     expect(lines).toContainEqual(expect.stringMatching(/Network logging is on, but it can't note which websites its apps look up\.$/));
   });
@@ -195,7 +195,7 @@ describe("the simulated phone", () => {
     expect(page).toContain("On the phone: it can't use mobile data.");
     // Measuring it: the phone has none to count, and says so as its problem.
     expect((await form(`/devices/${deviceId()}/mobile-data/measure`, { on: "1" })).status).toBe(302);
-    await until(() => getDevice(t.deps.db, deviceId(), getSettings(t.deps.db), t.now())?.problems.some((p) => p.fromPhone === SAYS.noMobileData) ?? false);
+    await until(() => getDevice(t.db, deviceId(), getSettings(t.db), t.now())?.problems.some((p) => p.fromPhone === SAYS.noMobileData) ?? false);
     expect(lines).toContainEqual(expect.stringMatching(/Measuring mobile data is on, but it has no mobile data: it can't count what its apps use\.$/));
     // Back on mobile data.
     expect((await form(`/devices/${deviceId()}/mobile-data/wifi-only/remove`, { package: APPS.lyricLoop.package })).status).toBe(302);
@@ -207,7 +207,7 @@ describe("the simulated phone", () => {
     const added = await form("/caregivers", { name: "Grandma", phone: [deviceId()], can: ["status", "pause"], until: "2026-11-19T18:00" });
     expect(added.status).toBe(200);
     await until(() => lines.at(-1)?.endsWith("Robin sees who else can look after the phone: Grandma.") ?? false);
-    expect(reported()?.policy_version).toBe(policyVersion(t.deps.db, deviceId()));
+    expect(reported()?.policy_version).toBe(policyVersion(t.db, deviceId()));
   });
 
   it("sends only what the device API's schemas accept", () => {

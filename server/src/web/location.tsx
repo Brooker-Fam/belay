@@ -4,6 +4,7 @@
  * form here is a signed-in parent's, with the session's CSRF token. Each change goes through
  * family/location/changes.ts or family/kidside-changes.ts, which log it and bump the policy.
  */
+import type { DB } from "../db.js";
 import { type Context, Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Deps } from "../deps.js";
@@ -20,7 +21,7 @@ import { unseenHelp } from "../family/requests.js";
 import { getSettings } from "../settings.js";
 import { LocationPage } from "./pages/location.js";
 import type { Where } from "./pages/help.js";
-import { all, first, render, type WebEnv } from "./routes.js";
+import { all, fam, first, render, type WebEnv } from "./routes.js";
 import type { View } from "./ui.js";
 
 type WebContext = Context<WebEnv>;
@@ -53,8 +54,7 @@ export function parseCenter(text: string): { lat: number; lng: number } | null {
 }
 
 /** How the parent pages describe a fix: by the phone's places, and a link to the family's map site. */
-export function whereFor(deps: Deps): Where {
-  const { db } = deps;
+export function whereFor(db: DB): Where {
   const site = getSettings(db).mapSite;
   return {
     describe: (deviceId, fix) => describeFix(fix, listPlaces(db, deviceId)).words,
@@ -63,10 +63,9 @@ export function whereFor(deps: Deps): Where {
 }
 
 export function locationWebRoutes(deps: Deps, h: LocationWebHelpers): Hono<WebEnv> {
-  const { db } = deps;
   const app = new Hono<WebEnv>();
-  const ctx = (): PolicyContext => ({
-    db,
+  const ctx = (c: WebContext): PolicyContext => ({
+    db: fam(c),
     now: deps.now(),
     changed: (id) => {
       deps.waiters.changed(id);
@@ -77,10 +76,14 @@ export function locationWebRoutes(deps: Deps, h: LocationWebHelpers): Hono<WebEn
     if (!session) throw new Error("no session");
     return { kind: "parent", parentId: session.parent.id } as const;
   };
-  const deviceOf = (c: WebContext) => getDevice(db, c.req.param("id") ?? "", getSettings(db), deps.now());
+  const deviceOf = (c: WebContext) => {
+    const db = fam(c);
+    return getDevice(db, c.req.param("id") ?? "", getSettings(db), deps.now());
+  };
   const noPhone = (c: WebContext) => h.message(c, "No such phone", "It may have been deleted.", 404, { href: "/", label: "Back to phones" });
 
   const page = (c: WebContext, deviceId: string, extra: { error?: string; checked?: string } = {}, status: ContentfulStatusCode = 200) => {
+    const db = fam(c);
     const now = deps.now();
     const device = getDevice(db, deviceId, getSettings(db), now);
     if (!device) return noPhone(c);
@@ -102,7 +105,7 @@ export function locationWebRoutes(deps: Deps, h: LocationWebHelpers): Hono<WebEn
           help: phoneHelp(db, device.id),
           familyNumbers: getSettings(db).parentNumbers,
           unseenHelp: unseenHelp(db, device.id),
-          where: whereFor(deps),
+          where: whereFor(db),
           checked,
         }}
         message={extra.error ? undefined : SAVED[c.req.query("saved") ?? ""]}
@@ -153,7 +156,7 @@ export function locationWebRoutes(deps: Deps, h: LocationWebHelpers): Hono<WebEn
           hours: start === "" ? null : { start, end },
           ...(everyText === "" ? {} : { everyMinutes: Number(everyText) }),
         };
-        setLocation(ctx(), deviceId, update, asParent(c));
+        setLocation(ctx(c), deviceId, update, asParent(c));
         return "sharing";
       },
       "sharing",
@@ -166,12 +169,13 @@ export function locationWebRoutes(deps: Deps, h: LocationWebHelpers): Hono<WebEn
    * comes. Then the page shows it.
    */
   app.post("/devices/:id/location/check", async (c) => {
+    const db = fam(c);
     const device = deviceOf(c);
     if (!device) return noPhone(c);
     if (device.revokedAt !== null) return page(c, device.id, { error: "This phone is disconnected, so it can't answer." }, 400);
     let command: string;
     try {
-      command = locateNow(ctx(), device.id, asParent(c)).result.command;
+      command = locateNow(ctx(c), device.id, asParent(c)).result.command;
     } catch (error) {
       if (error instanceof RuleRefused) return page(c, device.id, { error: error.message }, 400);
       throw error;
@@ -181,35 +185,38 @@ export function locationWebRoutes(deps: Deps, h: LocationWebHelpers): Hono<WebEn
   });
 
   app.post("/devices/:id/location/places", (c) =>
-    change(
-      c,
-      (body, deviceId) => {
-        const useFix = first(body, "use_fix") === "1";
-        let center: { lat: number; lng: number } | null;
-        if (useFix) {
-          // Never one Android says an app made up.
-          const fix = latestFix(db, deviceId, { real: true });
-          if (!fix) throw new FormProblem("Belay has no fix for this phone yet: paste the coordinates instead.");
-          center = { lat: fix.lat, lng: fix.lng };
-        } else {
-          center = parseCenter(first(body, "center"));
-          if (!center) throw new FormProblem("Paste the center as a latitude and a longitude, like 40.10000, -73.20000, or use where the phone is now.");
-        }
-        const radius = Number(first(body, "radius"));
-        const notify = all(body, "notify").filter((n): n is Notify => n === "arrive" || n === "leave");
-        const id = first(body, "id");
-        savePlace(ctx(), deviceId, { ...(id ? { id } : {}), name: first(body, "name"), lat: center.lat, lng: center.lng, radiusM: radius, notify }, asParent(c));
-        return "place";
-      },
-      "places",
-    ),
+    {
+    const db = fam(c);
+    return change(
+        c,
+        (body, deviceId) => {
+          const useFix = first(body, "use_fix") === "1";
+          let center: { lat: number; lng: number } | null;
+          if (useFix) {
+            // Never one Android says an app made up.
+            const fix = latestFix(db, deviceId, { real: true });
+            if (!fix) throw new FormProblem("Belay has no fix for this phone yet: paste the coordinates instead.");
+            center = { lat: fix.lat, lng: fix.lng };
+          } else {
+            center = parseCenter(first(body, "center"));
+            if (!center) throw new FormProblem("Paste the center as a latitude and a longitude, like 40.10000, -73.20000, or use where the phone is now.");
+          }
+          const radius = Number(first(body, "radius"));
+          const notify = all(body, "notify").filter((n): n is Notify => n === "arrive" || n === "leave");
+          const id = first(body, "id");
+          savePlace(ctx(c), deviceId, { ...(id ? { id } : {}), name: first(body, "name"), lat: center.lat, lng: center.lng, radiusM: radius, notify }, asParent(c));
+          return "place";
+        },
+        "places",
+      );
+  },
   );
 
   app.post("/devices/:id/location/places/:pid/remove", (c) =>
     change(
       c,
       (_body, deviceId) => {
-        removePlace(ctx(), deviceId, c.req.param("pid"), asParent(c));
+        removePlace(ctx(c), deviceId, c.req.param("pid"), asParent(c));
         return "place_removed";
       },
       "places",
@@ -221,10 +228,10 @@ export function locationWebRoutes(deps: Deps, h: LocationWebHelpers): Hono<WebEn
       c,
       (body, deviceId) => {
         if (first(body, "off") === "1") {
-          setLost(ctx(), deviceId, null, asParent(c));
+          setLost(ctx(c), deviceId, null, asParent(c));
           return "lost_off";
         }
-        setLost(ctx(), deviceId, { message: first(body, "message"), number: first(body, "number") || null }, asParent(c));
+        setLost(ctx(c), deviceId, { message: first(body, "message"), number: first(body, "number") || null }, asParent(c));
         return "lost_on";
       },
       "lost",
@@ -236,7 +243,7 @@ export function locationWebRoutes(deps: Deps, h: LocationWebHelpers): Hono<WebEn
       c,
       (body, deviceId) => {
         const number = first(body, "number").replace(/[\s().-]/g, "");
-        setKidNumber(ctx(), deviceId, number || null, asParent(c));
+        setKidNumber(ctx(c), deviceId, number || null, asParent(c));
         return "kid_number";
       },
       "numbers",
@@ -248,14 +255,14 @@ export function locationWebRoutes(deps: Deps, h: LocationWebHelpers): Hono<WebEn
       c,
       (body, deviceId) => {
         if (first(body, "family") === "1") {
-          setPhoneParentNumbers(ctx(), deviceId, null, asParent(c));
+          setPhoneParentNumbers(ctx(c), deviceId, null, asParent(c));
           return "numbers";
         }
         const names = all(body, "name");
         const numbers = all(body, "number");
         const list = names.map((name, i) => ({ name: name.trim(), number: (numbers[i] ?? "").trim() })).filter((p) => p.name || p.number);
         if (list.some((p) => !p.name || !p.number)) throw new FormProblem("Give each number a name, and each name a number.");
-        setPhoneParentNumbers(ctx(), deviceId, list, asParent(c));
+        setPhoneParentNumbers(ctx(c), deviceId, list, asParent(c));
         return "numbers";
       },
       "numbers",
@@ -268,7 +275,7 @@ export function locationWebRoutes(deps: Deps, h: LocationWebHelpers): Hono<WebEn
     if (!device) return noPhone(c);
     const body = await c.req.parseBody({ all: true });
     const note = first(body, "note");
-    const done = markHelpSeen(ctx(), device.id, c.req.param("requestId"), asParent(c), note || null);
+    const done = markHelpSeen(ctx(c), device.id, c.req.param("requestId"), asParent(c), note || null);
     if (!done.result) return h.message(c, "No such help request", "It may have been deleted with its phone.", 404, { href: "/requests", label: "Back to requests" });
     const back = first(body, "back");
     if (back === "location") return c.redirect(`/devices/${device.id}/location?saved=seen`);

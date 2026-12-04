@@ -34,7 +34,7 @@ export function setMobileDataMeasure(ctx: PolicyContext, deviceId: string, on: b
     const { db, now } = ctx;
     if ((mobileDataSettings(db, deviceId)?.measure ?? false) === on) return { already: true };
     db.prepare(
-      `INSERT INTO mobile_data_settings (device_id, measure, measure_since, changed_at, changed_by) VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO mobile_data_settings (family_id, device_id, measure, measure_since, changed_at, changed_by) VALUES (@family, ?, ?, ?, ?, ?)
        ON CONFLICT (device_id) DO UPDATE SET measure = excluded.measure, measure_since = COALESCE(excluded.measure_since, mobile_data_settings.measure_since),
          changed_at = excluded.changed_at, changed_by = excluded.changed_by`,
     ).run(deviceId, on ? 1 : 0, on ? now : null, now, who.kind === "parent" ? who.parentId : null);
@@ -45,7 +45,7 @@ export function setMobileDataMeasure(ctx: PolicyContext, deviceId: string, on: b
 
 /** Whether the phone has ever reported this app (it's in its app list, now or before a removal). */
 function reported(db: DB, deviceId: string, pkg: string): boolean {
-  return !!db.prepare("SELECT 1 FROM apps WHERE device_id = ? AND package = ?").get(deviceId, pkg);
+  return !!db.prepare("SELECT 1 FROM apps WHERE apps.family_id = @family AND device_id = ? AND package = ?").get(deviceId, pkg);
 }
 
 /**
@@ -56,7 +56,7 @@ export function wifiOnlyRefusal(db: DB, deviceId: string, pkg: string, who: Chan
   const why = never(pkg);
   if (why) return `${pkg} can't be Wi-Fi only. ${why}`;
   // The phone never restricts Android's own parts (system apps without an icon), like the ones it never blocks.
-  const app = db.prepare<[string, string], { system: number; launchable: number }>("SELECT system, launchable FROM apps WHERE device_id = ? AND package = ?").get(deviceId, pkg);
+  const app = db.prepare<[string, string], { system: number; launchable: number }>("SELECT system, launchable FROM apps WHERE apps.family_id = @family AND device_id = ? AND package = ?").get(deviceId, pkg);
   if (app && app.system === 1 && app.launchable === 0) return `${pkg} can't be Wi-Fi only. It's one of Android's own parts, which calls and texts may need.`;
   if (who.kind === "ai" && !reported(db, deviceId, pkg)) {
     return `${pkg} isn't an app this phone has reported: an AI app makes only the phone's own apps Wi-Fi only. A parent can add any app, on the phone's Mobile data page.`;
@@ -102,14 +102,14 @@ export function changeWifiOnly(
     const classification = classifyWifiOnlyChange(before, after);
     const added = classification.changes.find((c) => c.kind === "added")?.packages ?? [];
     const removed = classification.changes.find((c) => c.kind === "removed")?.packages ?? [];
-    const insert = db.prepare("INSERT INTO wifi_only_apps (device_id, package, added_at, added_by, parent_id, client_name) VALUES (?, ?, ?, ?, ?, ?)");
+    const insert = db.prepare("INSERT INTO wifi_only_apps (family_id, device_id, package, added_at, added_by, parent_id, client_name) VALUES (@family, ?, ?, ?, ?, ?, ?)");
     for (const pkg of added) {
       insert.run(deviceId, pkg, now, who.kind, who.kind === "server" ? null : who.parentId, who.kind === "ai" ? who.clientName : null);
     }
-    const drop = db.prepare("DELETE FROM wifi_only_apps WHERE device_id = ? AND package = ?");
+    const drop = db.prepare("DELETE FROM wifi_only_apps WHERE wifi_only_apps.family_id = @family AND device_id = ? AND package = ?");
     for (const pkg of removed) drop.run(deviceId, pkg);
     const labels = (pkgs: string[]) =>
-      pkgs.map((pkg) => db.prepare<[string, string], { label: string }>("SELECT label FROM apps WHERE device_id = ? AND package = ?").get(deviceId, pkg)?.label ?? pkg);
+      pkgs.map((pkg) => db.prepare<[string, string], { label: string }>("SELECT label FROM apps WHERE apps.family_id = @family AND device_id = ? AND package = ?").get(deviceId, pkg)?.label ?? pkg);
     const proposal = opts.proposalId ? { proposal: opts.proposalId } : {};
     if (added.length) log("mobile_data.wifi_only_added", { packages: added, apps: labels(added), ...proposal });
     if (removed.length) log("mobile_data.wifi_only_removed", { packages: removed, apps: labels(removed), ...proposal });

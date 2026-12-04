@@ -24,7 +24,6 @@ import {
   listParents,
   listSessions,
   loadSession,
-  parentCount,
   passwordProblem,
   removeParent,
   setPassword,
@@ -36,6 +35,7 @@ import {
 import { browserKind } from "../auth/browsers.js";
 import { signedIn } from "../auth/signins.js";
 import { newId } from "../crypto.js";
+import { type DB, familyDb } from "../db.js";
 import type { Deps } from "../deps.js";
 import { cancelCode, createEnrollmentCode, pendingCodes } from "../device/enroll.js";
 import { LIMITS as DEVICE_LIMITS, packageName } from "../device/schemas.js";
@@ -105,6 +105,7 @@ import {
   isDemoDatabase,
   updateSettings,
 } from "../settings.js";
+import { FAMILY_OFF, createFamily, familyOf, operatorFamily, serverParentCount, serverTimezone } from "../tenancy.js";
 import { sameName } from "../text.js";
 import { isValidTimeZone } from "../time.js";
 import type { Assets } from "./assets.js";
@@ -133,9 +134,20 @@ import { startWebRoutes } from "./start.js";
 import type { View } from "./ui.js";
 import { FormReader, UploadError, type UploadProblem } from "./upload.js";
 
-export type WebEnv = { Bindings: Bindings; Variables: { session: Session | null } };
+/** `db`: the signed-in parent's family's handle (fam, below); null before sign-in. */
+export type WebEnv = { Bindings: Bindings; Variables: { session: Session | null; db: DB | null } };
 type WebContext = Context<WebEnv>;
 type Form = Record<string, string | File | (string | File)[]>;
+
+/**
+ * The signed-in parent's family's handle (tenancy.ts): every page below sign-in reads and changes
+ * only that family, and nothing of another family is reachable from it.
+ */
+export function fam(c: Context<WebEnv>): DB {
+  const db = c.var.db;
+  if (!db) throw new Error("A page needs a signed-in parent's family");
+  return db;
+}
 
 const COOKIE = "belay";
 const NAME_MAX = 60;
@@ -303,21 +315,23 @@ export function sessionCookie(deps: Deps) {
 }
 
 export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
-  const { db, config } = deps;
+  const { config } = deps;
   const app = new Hono<WebEnv>();
   const cookie = sessionCookie(deps);
 
   const view = (c: WebContext): View => {
+    const db = c.var.db;
     const session = c.var.session;
     return {
       parentName: session?.parent.name ?? null,
       csrf: session?.csrf ?? "",
-      tz: getSettings(db).timezone,
+      // Before sign-in there's no family yet: the server's own timezone.
+      tz: db ? getSettings(db).timezone : serverTimezone(deps.server),
       now: deps.now(),
       path: c.req.path,
       assets: assets.urls,
-      waiting: session ? { requests: pendingRequestCount(db), proposals: pendingProposalCount(db) } : undefined,
-      demo: config.demoBanner && isDemoDatabase(db),
+      waiting: session && db ? { requests: pendingRequestCount(db), proposals: pendingProposalCount(db) } : undefined,
+      demo: config.demoBanner && isDemoDatabase(deps.server),
     };
   };
   const message = (c: WebContext, title: string, text: string, status: ContentfulStatusCode = 200, link?: { href: string; label: string }) =>
@@ -328,7 +342,13 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   app.use(
     "*",
     createMiddleware<WebEnv>(async (c, next) => {
-      c.set("session", loadSession(db, cookie.get(c), deps.now()));
+      // The cookie's family (tenancy.ts), then the session within that family only. A family the
+      // operator turned off has no sessions that work: signing in again says why.
+      const family = familyOf.session(deps.server, cookie.get(c));
+      const db = family && !family.disabled ? familyDb(deps.server, family.id) : null;
+      const session = db ? loadSession(db, cookie.get(c), deps.now()) : null;
+      c.set("session", session);
+      c.set("db", session ? db : null);
       if (c.req.method === "POST" && !sameOrigin(c, config.publicUrl)) {
         return message(c, "That didn't come from here", `For safety, use Belay's pages at ${config.publicUrl}.`, 403);
       }
@@ -338,10 +358,17 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
 
   // ── Setup, sign-in, invites ──────────────────────────────────────────
 
+  /** An invite's family (tenancy.ts), "off" when the operator turned it off, or null for no such invite. */
+  const inviteFamily = (c: WebContext): DB | "off" | null => {
+    const family = familyOf.invite(deps.server, c.req.param("token"));
+    if (!family) return null;
+    return family.disabled ? "off" : familyDb(deps.server, family.id);
+  };
+
   app.get("/setup", (c) => {
-    if (parentCount(db) > 0) return c.redirect("/login");
+    if (serverParentCount(deps.server) > 0) return c.redirect("/login");
     const token = c.req.query("token") ?? "";
-    if (!setupTokenValid(db, token, deps.now())) {
+    if (!setupTokenValid(deps.server, token, deps.now())) {
       return message(c, "This setup link doesn't work", "It may have expired. Restart the server, or run the setup-link command (docs/server.md), for a new one.", 400);
     }
     return render(c, <SetupPage view={view(c)} token={token} />);
@@ -360,19 +387,24 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     if (problem) return render(c, <SetupPage view={view(c)} token={token} error={problem} values={values} />, 400);
     const passwordHash = await hashPassword(password);
     const now = deps.now();
-    const parentId = db.transaction(() => {
-      if (!setupTokenValid(db, token, now)) return null;
+    const made = deps.server.transaction(() => {
+      if (!setupTokenValid(deps.server, token, now)) return null;
+      // The server's first family, its operator's: the one made before anyone signed in (a server
+      // from before families, or create-code on the command line), or a new one.
+      const first = operatorFamily(deps.server);
+      const db = first ? familyDb(deps.server, first.id) : createFamily(deps.server, now, "setup", { operator: true });
       const id = newId();
-      db.prepare("INSERT INTO parents (id, name, username, password_hash, created_at) VALUES (?, ?, ?, ?, ?)").run(id, values.name, values.username, passwordHash, now);
-      clearSetupToken(db);
-      return id;
+      db.prepare("INSERT INTO parents (family_id, id, name, username, password_hash, created_at) VALUES (@family, ?, ?, ?, ?, ?)").run(id, values.name, values.username, passwordHash, now);
+      clearSetupToken(deps.server);
+      return { db, id };
     }).immediate();
-    if (!parentId) return message(c, "This setup link doesn't work", "Belay may already be set up.", 400, { href: "/login", label: "Sign in" });
+    if (!made) return message(c, "This setup link doesn't work", "Belay may already be set up.", 400, { href: "/login", label: "Sign in" });
+    const { db, id: parentId } = made;
     updateSettings(db, { timezone: values.timezone });
     const browser = browserKind(c.req.header("user-agent"));
     const session = createSession(db, now, parentId, browser);
     cookie.set(c, session.cookie);
-    signedIn(deps, { kind: "parent", parent: { id: parentId, name: values.name }, how: "setup", sessionId: session.id }, browser);
+    signedIn(deps, db, { kind: "parent", parent: { id: parentId, name: values.name }, how: "setup", sessionId: session.id }, browser);
     deps.log("The first parent account was created.");
     // The Phones page, where Getting started walks the new family through the rest.
     return c.redirect("/");
@@ -380,7 +412,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
 
   app.get("/login", (c) => {
     if (c.var.session) return c.redirect(safeNext(c.req.query("next")));
-    if (parentCount(db) === 0) return message(c, "Belay isn't set up yet", "Open the setup link from the server's log to create the first parent account.");
+    if (serverParentCount(deps.server) === 0) return message(c, "Belay isn't set up yet", "Open the setup link from the server's log to create the first parent account.");
     return render(c, <LoginPage view={view(c)} next={safeNext(c.req.query("next"))} />);
   });
 
@@ -397,26 +429,37 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
       c.header("Retry-After", String(limited.retryAfterSeconds));
       return render(c, <LoginPage view={view(c)} username={username} next={next} error="Too many tries. Wait 15 minutes, then try again." />, 429);
     }
+    // The username's family (usernames are the whole server's, tenancy.ts), and the password
+    // checked within it. An unknown username takes as long as a wrong password.
+    const family = familyOf.parentUsername(deps.server, username);
+    const db = family ? familyDb(deps.server, family.id) : null;
     const parent = await checkPassword(db, username, password);
-    if (!parent) {
+    if (!parent || !db) {
       deps.limits.loginPerClient.hit(client);
       deps.limits.loginPerUser.hit(username.toLowerCase());
       return render(c, <LoginPage view={view(c)} username={username} next={next} error="That username and password don't match." />, 401);
     }
+    // Only someone who knows the password learns that the operator turned the family off.
+    if (family?.disabled) return message(c, "Belay is turned off", FAMILY_OFF, 403);
     // Every parent hears of it at once, with the kind of browser (auth/signins.ts: the second bypass audit's B1).
     const browser = browserKind(c.req.header("user-agent"));
     const session = createSession(db, deps.now(), parent.id, browser);
     cookie.set(c, session.cookie);
-    signedIn(deps, { kind: "parent", parent, how: "password", sessionId: session.id }, browser);
+    signedIn(deps, db, { kind: "parent", parent, how: "password", sessionId: session.id }, browser);
     return c.redirect(next);
   });
 
   app.get("/invite/:token", (c) => {
-    if (!inviteValid(db, c.req.param("token"), deps.now())) return message(c, "This invite doesn't work", "It was used already or expired. Ask for a new one.", 400);
+    const db = inviteFamily(c);
+    if (db === "off") return message(c, "Belay is turned off", FAMILY_OFF, 403);
+    if (!db || !inviteValid(db, c.req.param("token"), deps.now())) return message(c, "This invite doesn't work", "It was used already or expired. Ask for a new one.", 400);
     return render(c, <InvitePage view={view(c)} token={c.req.param("token")} />);
   });
 
   app.post("/invite/:token", async (c) => {
+    const db = inviteFamily(c);
+    if (db === "off") return message(c, "Belay is turned off", FAMILY_OFF, 403);
+    if (!db) return message(c, "This invite doesn't work", "It was used already or expired. Ask for a new one.", 400);
     const token = c.req.param("token");
     const form = await c.req.parseBody({ all: true });
     const values = { name: first(form, "name"), username: first(form, "username") };
@@ -424,22 +467,22 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     const problem =
       (!values.name || values.name.length > NAME_MAX ? "Enter your name." : null) ??
       usernameProblem(values.username) ??
-      (usernameTaken(db, values.username) ? "That username is taken." : null) ??
+      (usernameTaken(deps.server, values.username) ? "That username is taken." : null) ??
       passwordProblem(password, typeof form.repeat === "string" ? form.repeat : "");
     if (problem) return render(c, <InvitePage view={view(c)} token={token} error={problem} values={values} />, 400);
     const passwordHash = await hashPassword(password);
     const now = deps.now();
     const parentId = db.transaction(() => {
-      if (!useInvite(db, token, now) || usernameTaken(db, values.username)) return null;
+      if (!useInvite(db, token, now) || usernameTaken(deps.server, values.username)) return null;
       const id = newId();
-      db.prepare("INSERT INTO parents (id, name, username, password_hash, created_at) VALUES (?, ?, ?, ?, ?)").run(id, values.name, values.username, passwordHash, now);
+      db.prepare("INSERT INTO parents (family_id, id, name, username, password_hash, created_at) VALUES (@family, ?, ?, ?, ?, ?)").run(id, values.name, values.username, passwordHash, now);
       return id;
     }).immediate();
     if (!parentId) return message(c, "This invite doesn't work", "It was used already or expired. Ask for a new one.", 400);
     const browser = browserKind(c.req.header("user-agent"));
     const session = createSession(db, now, parentId, browser);
     cookie.set(c, session.cookie);
-    signedIn(deps, { kind: "parent", parent: { id: parentId, name: values.name }, how: "invite", sessionId: session.id }, browser);
+    signedIn(deps, db, { kind: "parent", parent: { id: parentId, name: values.name }, how: "invite", sessionId: session.id }, browser);
     return c.redirect("/");
   });
 
@@ -469,12 +512,14 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   const form = (c: WebContext) => c.req.parseBody({ all: true });
 
   app.post("/logout", (c) => {
+    const db = fam(c);
     endSession(db, me(c).idHash);
     cookie.clear(c);
     return c.redirect("/login");
   });
 
   app.get("/", (c) => {
+    const db = fam(c);
     const now = deps.now();
     const settings = getSettings(db);
     const devices = listDevices(db, settings, now).map((device) => ({
@@ -485,7 +530,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     }));
     const pending = pendingCodes(db, now).filter((p) => !p.deviceId);
     // A new family's first page: Getting started, its first step adding the phone.
-    const start = gettingStarted(deps, me(c).parent.id);
+    const start = gettingStarted(deps, db, me(c).parent.id);
     return render(
       c,
       <DevicesPage
@@ -499,10 +544,13 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     );
   });
 
-  const deviceOr404 = (c: WebContext) => getDevice(db, c.req.param("id") ?? "", getSettings(db), deps.now());
+  const deviceOr404 = (c: WebContext) => {
+    const db = fam(c);
+    return getDevice(db, c.req.param("id") ?? "", getSettings(db), deps.now());
+  };
 
   /** A phone's rules, as its page shows them. */
-  const phoneRules = (deviceId: string): PhoneRules => {
+  const phoneRules = (db: DB, deviceId: string): PhoneRules => {
     const rules = getRules(db, deviceId);
     const decisions = currentDecisions(db, deviceId);
     const never = neverBlockedOn(db, deviceId);
@@ -516,7 +564,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     };
     const present = new Set(
       db
-        .prepare<[string], { package: string }>("SELECT package FROM apps WHERE device_id = ? AND present = 1")
+        .prepare<[string], { package: string }>("SELECT package FROM apps WHERE apps.family_id = @family AND device_id = ? AND present = 1")
         .all(deviceId)
         .map((r) => r.package),
     );
@@ -542,9 +590,10 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   };
 
   const showDevice = (c: WebContext, device: DeviceView, extra: { message?: string; error?: string } = {}, status: ContentfulStatusCode = 200) => {
+    const db = fam(c);
     const filter = { q: c.req.query("q") ?? "", system: c.req.query("system") === "1", permission: c.req.query("permission") ?? "" };
     const apps = listApps(db, device.id, { query: filter.q, includeSystem: filter.system, permission: filter.permission || undefined });
-    const phone = phoneRules(device.id);
+    const phone = phoneRules(db, device.id);
     // The kid's requests first, then apps waiting for a decision, then apps to review.
     const requested = new Set(phone.openRequests.map((r) => r.package));
     const rank = (a: App) => (requested.has(a.package) ? 0 : phone.ruleOf(a).state === "waiting" ? 1 : a.unreviewed ? 2 : 3);
@@ -577,6 +626,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   });
 
   app.get("/devices/:id/apps/:package", (c) => {
+    const db = fam(c);
     const device = deviceOr404(c);
     const app = device && getApp(db, device.id, c.req.param("package"));
     if (!device || !app) return message(c, "No such app", "This phone has never had it.", 404, { href: "/", label: "Back to phones" });
@@ -589,7 +639,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
         app={app}
         reviews={reviewHistory(db, device.id, app.package)}
         changes={changes}
-        rule={phoneRules(device.id).ruleOf(app)}
+        rule={phoneRules(db, device.id).ruleOf(app)}
         history={decisionHistory(db, device.id, app.package)}
         requests={listAppRequests(db, { deviceId: device.id, package: app.package, limit: 20 })}
         message={SAVED[c.req.query("saved") ?? ""]}
@@ -599,8 +649,8 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
 
   // ── Rules ──────────────────────────────────────────────────────────
 
-  const policyContext = (): PolicyContext => ({
-    db,
+  const policyContext = (c: WebContext): PolicyContext => ({
+    db: fam(c),
     now: deps.now(),
     changed: (id) => {
       deps.waiters.changed(id);
@@ -613,18 +663,19 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   app.post("/devices/:id/protect", (c) => {
     const device = deviceOr404(c);
     if (!device) return noPhone(c);
-    protect(policyContext(), device.id, asParent(c));
+    protect(policyContext(c), device.id, asParent(c));
     return backTo(c, device, "protected", "rules");
   });
 
   app.post("/devices/:id/unprotect", (c) => {
     const device = deviceOr404(c);
     if (!device) return noPhone(c);
-    unprotect(policyContext(), device.id, asParent(c));
+    unprotect(policyContext(c), device.id, asParent(c));
     return backTo(c, device, "unprotected", "rules");
   });
 
   app.post("/devices/:id/new-apps", async (c) => {
+    const db = fam(c);
     const device = deviceOr404(c);
     if (!device) return noPhone(c);
     const body = await form(c);
@@ -636,7 +687,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
       const again = askAgainSummary(db, device.id);
       if (again && (again.installedMeanwhile.length || again.waitingBefore.length)) return render(c, <AskAgainPage view={view(c)} device={device} again={again} />);
     }
-    const done = setNewApps(policyContext(), device.id, mode, asParent(c), confirmed ? { allow: all(body, "allow") } : {});
+    const done = setNewApps(policyContext(c), device.id, mode, asParent(c), confirmed ? { allow: all(body, "allow") } : {});
     return backTo(c, device, mode === "allow" ? "new_apps_allow" : done.result.firstTime || !done.changed ? "new_apps_ask" : "new_apps_ask_again", "new-apps");
   });
 
@@ -650,6 +701,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
    * browser, which shows an answer once it has sent the file, shows the words.
    */
   app.post("/devices/:id/update/add", async (c) => {
+    const db = fam(c);
     const device = deviceOr404(c);
     if (!device) return noPhone(c);
     const session = me(c);
@@ -694,6 +746,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
 
   /** A version of Belay on the server, from a phone's page: what it is, and the button to offer it to that phone. */
   app.get("/devices/:id/versions/:sha256", (c) => {
+    const db = fam(c);
     const device = deviceOr404(c);
     if (!device) return noPhone(c);
     const file = getAgentFile(db, c.req.param("sha256"));
@@ -702,19 +755,20 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   });
 
   app.post("/devices/:id/update", async (c) => {
+    const db = fam(c);
     const device = deviceOr404(c);
     if (!device) return noPhone(c);
     if (device.revokedAt !== null) return showDevice(c, device, { error: "This phone is disconnected, so it can't be updated." }, 400);
     const sha256 = first(await form(c), "sha256");
     if (!getAgentFile(db, sha256)) return showDevice(c, device, { error: "Choose a version of Belay that's on the server." }, 400);
-    const done = offerAgent(policyContext(), device.id, sha256, asParent(c));
+    const done = offerAgent(policyContext(c), device.id, sha256, asParent(c));
     return backTo(c, device, done.result.notNewerThan === null ? "update_offered" : "update_not_newer", "update");
   });
 
   app.post("/devices/:id/update/withdraw", (c) => {
     const device = deviceOr404(c);
     if (!device) return noPhone(c);
-    withdrawOffer(policyContext(), device.id, asParent(c));
+    withdrawOffer(policyContext(c), device.id, asParent(c));
     return backTo(c, device, "update_withdrawn", "update");
   });
 
@@ -724,7 +778,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     const device = deviceOr404(c);
     if (!device) return noPhone(c);
     if (device.revokedAt !== null) return showDevice(c, device, { error: "This phone is disconnected, so it wouldn't get that." }, 400);
-    const done = issueCommand(policyContext(), device.id, "remove_other_users", asParent(c));
+    const done = issueCommand(policyContext(c), device.id, "remove_other_users", asParent(c));
     return backTo(c, device, done.result.already ? "command_waiting" : "command_sent", "users");
   });
 
@@ -735,7 +789,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     const pkg = first(body, "package");
     const byAi = first(body, "ai") === "1";
     if (!byAi && !packageName.safeParse(pkg).success) return showDevice(c, device, { error: "Choose an app to clear." }, 400);
-    clearPreDecisions(policyContext(), device.id, byAi ? { byAi: true } : { package: pkg }, asParent(c));
+    clearPreDecisions(policyContext(c), device.id, byAi ? { byAi: true } : { package: pkg }, asParent(c));
     return backTo(c, device, "cleared", "before-install");
   });
 
@@ -750,7 +804,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     const state = allow ? "allowed" : "blocked";
     const note = first(body, "note");
     if (note.length > LIMITS.decisionNote) return showDevice(c, device, { error: `Keep the note under ${LIMITS.decisionNote} characters.` }, 400);
-    decideApp(policyContext(), device.id, pkg, state, asParent(c), { note: note || null });
+    decideApp(policyContext(c), device.id, pkg, state, asParent(c), { note: note || null });
     if (first(body, "back") === "app") return c.redirect(`/devices/${device.id}/apps/${encodeURIComponent(pkg)}?saved=${state}`);
     return backTo(c, device, state, "apps");
   });
@@ -763,18 +817,19 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     const note = first(body, "note");
     if (minutes !== "until" && !PAUSE_MINUTES.has(minutes)) return showDevice(c, device, { error: "Choose how long to pause the phone." }, 400);
     if (note.length > LIMITS.pauseNote) return showDevice(c, device, { error: `Keep the note under ${LIMITS.pauseNote} characters.` }, 400);
-    pausePhone(policyContext(), device.id, { minutes: minutes === "until" ? null : Number(minutes), note: note || null }, asParent(c));
+    pausePhone(policyContext(c), device.id, { minutes: minutes === "until" ? null : Number(minutes), note: note || null }, asParent(c));
     return backTo(c, device, "paused", "pause");
   });
 
   app.post("/devices/:id/resume", (c) => {
     const device = deviceOr404(c);
     if (!device) return noPhone(c);
-    resumePhone(policyContext(), device.id, asParent(c));
+    resumePhone(policyContext(c), device.id, asParent(c));
     return backTo(c, device, "resumed", "pause");
   });
 
   app.post("/devices/:id/restrictions", async (c) => {
+    const db = fam(c);
     const device = deviceOr404(c);
     if (!device) return noPhone(c);
     const body = await form(c);
@@ -787,11 +842,12 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
       return showDevice(c, device, { error: "Activate the phone's line first, and tick that it works: once eSIMs are locked, none can be added or downloaded." }, 400);
     }
     const changes = Object.fromEntries([...SAFE_RESTRICTIONS, ...LOCK_RESTRICTIONS].map((r) => [r, locks.has(r)]));
-    setRestrictions(policyContext(), device.id, changes, asParent(c));
+    setRestrictions(policyContext(c), device.id, changes, asParent(c));
     return backTo(c, device, "rules", "locks");
   });
 
   app.post("/devices/:id/hardening", async (c) => {
+    const db = fam(c);
     const device = deviceOr404(c);
     if (!device) return noPhone(c);
     const body = await form(c);
@@ -812,8 +868,8 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     // Phase 6: turning on a lock that can strand the phone makes its recovery key, in the same request, if it has none to use.
     const locking = (factoryReset && !rules.restrictions.factory_reset) || (debugging && !rules.restrictions.debugging);
     const made = db.transaction(() => {
-      setHardening(policyContext(), device.id, { factoryReset, debugging, frpAccounts: accounts.ids, ...(play ? { playAccounts: play } : {}) }, asParent(c));
-      return locking && !usableKey(recoveryState(db, device.id)) ? makePhoneRecoveryKey(policyContext(), device.id, asParent(c)).result : null;
+      setHardening(policyContext(c), device.id, { factoryReset, debugging, frpAccounts: accounts.ids, ...(play ? { playAccounts: play } : {}) }, asParent(c));
+      return locking && !usableKey(recoveryState(db, device.id)) ? makePhoneRecoveryKey(policyContext(c), device.id, asParent(c)).result : null;
     }).immediate();
     if (made) return render(c, <RecoveryKeyPage view={view(c)} device={device} grouped={made.grouped} replaced={made.replaced} because="hardening" />);
     return backTo(c, device, "rules", "hardening");
@@ -823,7 +879,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     const device = deviceOr404(c);
     if (!device) return noPhone(c);
     if (device.revokedAt !== null) return showDevice(c, device, { error: "This phone is disconnected, so a new key wouldn't reach it." }, 400);
-    const made = makePhoneRecoveryKey(policyContext(), device.id, asParent(c)).result;
+    const made = makePhoneRecoveryKey(policyContext(c), device.id, asParent(c)).result;
     return render(c, <RecoveryKeyPage view={view(c)} device={device} grouped={made.grouped} replaced={made.replaced} because="asked" />);
   });
 
@@ -832,12 +888,12 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     if (!device) return noPhone(c);
     const body = await form(c);
     if (first(body, "end") === "1") {
-      setMaintenance(policyContext(), device.id, null, asParent(c));
+      setMaintenance(policyContext(c), device.id, null, asParent(c));
       return backTo(c, device, "maintenance_off", "maintenance");
     }
     const hours = first(body, "hours");
     if (!MAINTENANCE_HOURS.has(hours)) return showDevice(c, device, { error: "Choose 1, 4 or 24 hours." }, 400);
-    setMaintenance(policyContext(), device.id, deps.now() + Number(hours) * 3_600_000, asParent(c));
+    setMaintenance(policyContext(c), device.id, deps.now() + Number(hours) * 3_600_000, asParent(c));
     return backTo(c, device, "maintenance_on", "maintenance");
   });
 
@@ -873,7 +929,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
         url_blocklist: blocked.list,
       };
     }
-    setWeb(policyContext(), device.id, { privateDns, chrome, hideBrowsers: checked("hide_browsers") }, asParent(c));
+    setWeb(policyContext(c), device.id, { privateDns, chrome, hideBrowsers: checked("hide_browsers") }, asParent(c));
     return backTo(c, device, "rules", "web");
   });
 
@@ -882,7 +938,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     if (!device) return noPhone(c);
     const text = first(await form(c), "message");
     if (text.length > LIMITS.supportMessage) return showDevice(c, device, { error: `Keep it under ${LIMITS.supportMessage} characters.` }, 400);
-    setSupportMessage(policyContext(), device.id, text || null, asParent(c));
+    setSupportMessage(policyContext(c), device.id, text || null, asParent(c));
     return backTo(c, device, "rules", "support");
   });
 
@@ -903,7 +959,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     const contact = first(body, "contact_form") === "1" ? { name: first(body, "contact_name"), calls: first(body, "contact_calls") === "1", texts: first(body, "contact_texts") === "1" } : undefined;
     let done: ReturnType<typeof answerRequest>;
     try {
-      done = answerRequest(policyContext(), device.id, c.req.param("requestId"), answer, asParent(c), note || null, { ...(give ? { minutes: Number(give) } : {}), ...(contact ? { contact } : {}) });
+      done = answerRequest(policyContext(c), device.id, c.req.param("requestId"), answer, asParent(c), note || null, { ...(give ? { minutes: Number(give) } : {}), ...(contact ? { contact } : {}) });
     } catch (error) {
       if (error instanceof RuleRefused && first(body, "back") === "requests") return requestsPage(c, { error: `Nothing changed. ${error.message}` }, 400);
       throw error;
@@ -928,11 +984,12 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   });
 
   const requestsPage = (c: WebContext, extra: { error?: string } = {}, status: ContentfulStatusCode = 200) => {
+    const db = fam(c);
     const now = deps.now();
     const phones = listDevices(db, getSettings(db), now).length;
     const known = new Set(
       db
-        .prepare<[], { key: string }>("SELECT DISTINCT a.device_id || ' ' || a.package AS key FROM apps a JOIN requests r ON r.device_id = a.device_id AND r.package = a.package")
+        .prepare<[], { key: string }>("SELECT DISTINCT a.device_id || ' ' || a.package AS key FROM apps a JOIN requests r ON r.family_id = a.family_id AND r.device_id = a.device_id AND r.package = a.package WHERE a.family_id = @family")
         .all()
         .map((r) => r.key),
     );
@@ -955,7 +1012,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
         known={known}
         limitName={limitName}
         kidNumber={(deviceId) => phoneHelp(db, deviceId).kidNumber}
-        where={whereFor(deps)}
+        where={whereFor(db)}
         contacts={{
           existing: (deviceId, number) => contactWithNumber(db, deviceId, number)?.name ?? null,
           blocked: (deviceId, number) => hasNumber(db, deviceId, "blocked", number),
@@ -971,6 +1028,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   app.get("/requests", (c) => requestsPage(c));
 
   const proposalsPage = (c: WebContext, extra: { message?: string; error?: string } = {}, status: ContentfulStatusCode = 200) => {
+    const db = fam(c);
     const now = deps.now();
     const proposals = listProposals(db, { limit: 200 });
     const stale = new Map(
@@ -1005,7 +1063,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     if (note.length > LIMITS.answerNote) return proposalsPage(c, { error: `Keep the note under ${LIMITS.answerNote} characters.` }, 400);
     let done: ReturnType<typeof approveProposal>;
     try {
-      done = approveProposal(policyContext(), c.req.param("id"), me(c).parent.id, note || null);
+      done = approveProposal(policyContext(c), c.req.param("id"), me(c).parent.id, note || null);
     } catch (error) {
       if (error instanceof RuleRefused) return proposalsPage(c, { error: `Nothing changed. ${error.message}` }, 400);
       throw error;
@@ -1016,12 +1074,14 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   });
 
   app.post("/proposals/:id/reject", (c) => {
+    const db = fam(c);
     const done = rejectProposal(db, deps.now(), c.req.param("id"), me(c).parent.id);
     if (!done.ok) return proposalsPage(c, { error: done.reason }, 400);
     return c.redirect("/proposals?saved=proposal_rejected");
   });
 
   app.post("/devices/:id/review", async (c) => {
+    const db = fam(c);
     const device = deviceOr404(c);
     if (!device) return message(c, "No such phone", "It may have been deleted.", 404);
     const body = await form(c);
@@ -1038,6 +1098,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   });
 
   app.post("/devices/:id/rename", async (c) => {
+    const db = fam(c);
     const device = deviceOr404(c);
     if (!device) return message(c, "No such phone", "It may have been deleted.", 404);
     const name = first(await form(c), "name");
@@ -1049,6 +1110,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   });
 
   app.post("/devices/:id/disconnect", (c) => {
+    const db = fam(c);
     const device = deviceOr404(c);
     if (!device) return message(c, "No such phone", "It may have been deleted.", 404);
     const now = deps.now();
@@ -1059,6 +1121,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   });
 
   app.post("/devices/:id/delete", (c) => {
+    const db = fam(c);
     const device = deviceOr404(c);
     if (!device) return c.redirect("/");
     if (!deleteDevice(db, device.id)) return message(c, "Disconnect it first", "Only a disconnected phone can be deleted.", 400);
@@ -1067,6 +1130,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   });
 
   const codePage = async (c: WebContext, deviceName: string, deviceId: string | null) => {
+    const db = fam(c);
     const now = deps.now();
     const parentId = me(c).parent.id;
     const made = createEnrollmentCode(db, now, { deviceName, createdBy: parentId, deviceId });
@@ -1086,6 +1150,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   });
 
   app.get("/timeline", (c) => {
+    const db = fam(c);
     const settings = getSettings(db);
     const devices = listDevices(db, settings, deps.now()).map((d) => ({ id: d.id, name: d.name }));
     const filter = { device: c.req.query("device") ?? "", system: c.req.query("system") === "1" };
@@ -1095,9 +1160,13 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     return render(c, <TimelinePage view={view(c)} changes={changes.slice(0, limit)} devices={devices} filter={filter} next={next} />);
   });
 
-  app.get("/add", (c) => render(c, <AddPage view={view(c)} pending={pendingCodes(db, deps.now())} />));
+  app.get("/add", (c) => {
+    const db = fam(c);
+    return render(c, <AddPage view={view(c)} pending={pendingCodes(db, deps.now())} />);
+  });
 
   app.post("/add", async (c) => {
+    const db = fam(c);
     const name = first(await form(c), "name");
     if (!name || name.length > NAME_MAX) {
       return render(c, <AddPage view={view(c)} pending={pendingCodes(db, deps.now())} error={`Name the phone, in 1 to ${NAME_MAX} characters.`} />, 400);
@@ -1109,12 +1178,14 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   });
 
   app.post("/add/cancel", async (c) => {
+    const db = fam(c);
     if (cancelCode(db, first(await form(c), "code"))) audit(db, deps.now(), { kind: "parent", parentId: me(c).parent.id }, "code.cancelled");
     return c.redirect("/add");
   });
 
   const settingsPage = (c: WebContext, extra: { message?: string; error?: string } = {}, status: ContentfulStatusCode = 200) => {
-    const start = gettingStarted(deps, me(c).parent.id);
+    const db = fam(c);
+    const start = gettingStarted(deps, db, me(c).parent.id);
     return render(
       c,
       <SettingsPage
@@ -1124,7 +1195,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
         meId={me(c).parent.id}
         grants={listGrants(db)}
         mcpUrl={`${config.publicUrl}/mcp`}
-        push={{ publicKey: vapidKeys(db).publicKey, browsers: listSubscriptions(db, me(c).parent.id) }}
+        push={{ publicKey: vapidKeys(deps.server).publicKey, browsers: listSubscriptions(db, me(c).parent.id) }}
         signedIn={{ browsers: listSessions(db, me(c).parent.id, deps.now()), current: me(c).id }}
         digest={<DigestCard view={view(c)} digest={getDigest(db)} meId={me(c).parent.id} browsers={listSubscriptions(db, me(c).parent.id).length} />}
         start={start.hiddenAt !== null && start.essential.done < start.essential.of ? <StartHiddenCard view={view(c)} /> : undefined}
@@ -1188,7 +1259,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     const aiScopes = Object.fromEntries(Object.keys(AI_SCOPES).map((k) => [k, chosen.has(k)])) as Record<AiScope, boolean>;
     // What AI apps may read is the policy's ai_reads, for the kid's screen: each phone's policy follows.
     changeFamilySettings(
-      policyContext(),
+      policyContext(c),
       {
         timezone,
         silentHours,
@@ -1214,7 +1285,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     const list = names.map((name, i) => ({ name: name.trim(), number: (numbers[i] ?? "").trim() })).filter((p) => p.name || p.number);
     if (list.some((p) => !p.name || !p.number)) return settingsPage(c, { error: "Give each number a name, and each name a number." }, 400);
     try {
-      changeFamilySettings(policyContext(), { parentNumbers: list }, asParent(c));
+      changeFamilySettings(policyContext(c), { parentNumbers: list }, asParent(c));
     } catch (error) {
       if (error instanceof RuleRefused) return settingsPage(c, { error: error.message }, 400);
       throw error;
@@ -1223,6 +1294,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   });
 
   app.post("/settings/password", async (c) => {
+    const db = fam(c);
     const body = await form(c);
     const session = me(c);
     const current = typeof body.current === "string" ? body.current : "";
@@ -1243,6 +1315,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   });
 
   app.post("/settings/sign-out-everywhere", (c) => {
+    const db = fam(c);
     const session = me(c);
     endAllSessions(db, session.parent.id);
     cookie.clear(c);
@@ -1252,6 +1325,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
 
   /** Signs one of this parent's own browsers out, from Settings → Your account (the second bypass audit's B1); never another parent's. */
   app.post("/settings/browsers/:id/sign-out", (c) => {
+    const db = fam(c);
     const session = me(c);
     const id = c.req.param("id");
     const ended = endSessionById(db, session.parent.id, id);
@@ -1265,6 +1339,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   });
 
   app.post("/settings/invite", (c) => {
+    const db = fam(c);
     const now = deps.now();
     const parentId = me(c).parent.id;
     const token = createInvite(db, now, parentId);
@@ -1276,6 +1351,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   });
 
   app.post("/settings/parents/:id/remove", (c) => {
+    const db = fam(c);
     const session = me(c);
     const target = getParent(db, c.req.param("id"));
     if (!target || target.id === session.parent.id) return c.redirect("/settings");
@@ -1286,6 +1362,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   });
 
   app.post("/settings/tokens", async (c) => {
+    const db = fam(c);
     const name = first(await form(c), "name");
     if (!name || name.length > NAME_MAX) return settingsPage(c, { error: `Name the token, in 1 to ${NAME_MAX} characters.` }, 400);
     const now = deps.now();
@@ -1308,6 +1385,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   // ── Notifications (Web Push) ───────────────────────────────────────
 
   app.post("/settings/push/subscribe", async (c) => {
+    const db = fam(c);
     const body = await form(c);
     const input = { endpoint: first(body, "endpoint"), p256dh: first(body, "p256dh"), auth: first(body, "auth") };
     const problem = subscriptionProblem(input);
@@ -1320,6 +1398,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   });
 
   app.post("/settings/push/unsubscribe", async (c) => {
+    const db = fam(c);
     const endpoint = first(await form(c), "endpoint");
     const parentId = me(c).parent.id;
     const removed = endpoint ? removeSubscription(db, parentId, { endpoint }) : null;
@@ -1328,6 +1407,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   });
 
   app.post("/settings/push/:id/remove", (c) => {
+    const db = fam(c);
     const parentId = me(c).parent.id;
     const removed = removeSubscription(db, parentId, { id: c.req.param("id") });
     if (removed) audit(db, deps.now(), { kind: "parent", parentId }, "push.unsubscribed", { detail: { browser: removed.name } });
@@ -1338,7 +1418,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     // A few an hour, as a caregiver's (the seventh review's J9).
     const limited = testNoticeLimited(deps.limits, `parent:${me(c).parent.id}`);
     if (limited) return settingsPage(c, { error: limited }, 429);
-    const result = await sendNotice(deps, { title: "Belay", body: "A test notice from Belay's Settings page.", url: "/settings" }, { parentId: me(c).parent.id });
+    const result = await sendNotice(deps, fam(c), { title: "Belay", body: "A test notice from Belay's Settings page.", url: "/settings" }, { parentId: me(c).parent.id });
     const message =
       result.sent > 0
         ? `Sent a test notice to ${result.sent} browser${result.sent === 1 ? "" : "s"}.`
@@ -1349,6 +1429,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   });
 
   app.post("/settings/ai/:id/revoke", (c) => {
+    const db = fam(c);
     const grant = getGrant(db, c.req.param("id"));
     const now = deps.now();
     if (grant && revokeGrant(db, grant.id, now)) {
@@ -1379,6 +1460,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   app.route("/", startWebRoutes(deps));
 
   app.get("/activity", (c) => {
+    const db = fam(c);
     const includeReads = c.req.query("reads") === "1";
     const before = Number(c.req.query("before") ?? "");
     const limit = 200;
@@ -1392,7 +1474,8 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   app.onError((err, c) => {
     if (!(err instanceof RuleRefused)) throw err;
     const id = /^\/devices\/([^/]+)\//.exec(c.req.path)?.[1];
-    const device = id ? getDevice(db, decodeURIComponent(id), getSettings(db), deps.now()) : null;
+    const db = c.var.db;
+    const device = id && db ? getDevice(db, decodeURIComponent(id), getSettings(db), deps.now()) : null;
     if (device) return showDevice(c, device, { error: err.message }, 400);
     return message(c, "That wasn't saved", err.message, 400);
   });

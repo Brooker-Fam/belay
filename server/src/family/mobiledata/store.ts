@@ -36,7 +36,7 @@ interface SettingsRow {
 /** The phone's measuring switch; null when no parent ever turned it on (off). */
 export function mobileDataSettings(db: DB, deviceId: string): MobileDataSettings | null {
   const row = db
-    .prepare<[string], SettingsRow>("SELECT measure, measure_since, changed_at, dropped, dropped_at FROM mobile_data_settings WHERE device_id = ?")
+    .prepare<[string], SettingsRow>("SELECT measure, measure_since, changed_at, dropped, dropped_at FROM mobile_data_settings WHERE mobile_data_settings.family_id = @family AND device_id = ?")
     .get(deviceId);
   return row ? { measure: row.measure === 1, measureSince: row.measure_since, changedAt: row.changed_at, dropped: row.dropped, droppedAt: row.dropped_at } : null;
 }
@@ -58,7 +58,7 @@ export function wifiOnlyApps(db: DB, deviceId: string): WifiOnlyApp[] {
   return db
     .prepare<[string], { package: string; added_at: number; added_by: WifiOnlyAddedBy; parent_name: string | null; client_name: string | null }>(
       `SELECT w.package, w.added_at, w.added_by, p.name AS parent_name, w.client_name FROM wifi_only_apps w
-       LEFT JOIN parents p ON p.id = w.parent_id WHERE w.device_id = ? ORDER BY w.package`,
+       LEFT JOIN parents p ON p.family_id = w.family_id AND p.id = w.parent_id WHERE w.family_id = @family AND w.device_id = ? ORDER BY w.package`,
     )
     .all(deviceId)
     .map((r) => ({ package: r.package, addedAt: r.added_at, addedBy: r.added_by, parentName: r.parent_name, clientName: r.client_name }));
@@ -67,7 +67,7 @@ export function wifiOnlyApps(db: DB, deviceId: string): WifiOnlyApp[] {
 /** The phone's Wi-Fi-only apps' packages, sorted: the policy's `mobile_data.wifi_only`. */
 export function wifiOnlyPackages(db: DB, deviceId: string): string[] {
   return db
-    .prepare<[string], { package: string }>("SELECT package FROM wifi_only_apps WHERE device_id = ? ORDER BY package")
+    .prepare<[string], { package: string }>("SELECT package FROM wifi_only_apps WHERE wifi_only_apps.family_id = @family AND device_id = ? ORDER BY package")
     .all(deviceId)
     .map((r) => r.package);
 }
@@ -106,18 +106,18 @@ export function saveMobileDataDays(db: DB, deviceId: string, days: MobileDataDay
     const s = mobileDataSettings(db, deviceId);
     if (!s?.measure) {
       out.dropped = days.length;
-      if (s && days.length) db.prepare("UPDATE mobile_data_settings SET dropped = dropped + ?, dropped_at = ? WHERE device_id = ?").run(days.length, now, deviceId);
+      if (s && days.length) db.prepare("UPDATE mobile_data_settings SET dropped = dropped + ?, dropped_at = ? WHERE mobile_data_settings.family_id = @family AND device_id = ?").run(days.length, now, deviceId);
       return out;
     }
     const upsert = db.prepare(
-      `INSERT INTO mobile_data_days (device_id, day, zone, from_at, as_of, complete, mobile_bytes, wifi_bytes, android_bytes, removed_bytes, hotspot_bytes, received_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO mobile_data_days (family_id, device_id, day, zone, from_at, as_of, complete, mobile_bytes, wifi_bytes, android_bytes, removed_bytes, hotspot_bytes, received_at)
+       VALUES (@family, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (device_id, day) DO UPDATE SET zone = excluded.zone, from_at = excluded.from_at, as_of = excluded.as_of, complete = excluded.complete,
          mobile_bytes = excluded.mobile_bytes, wifi_bytes = excluded.wifi_bytes, android_bytes = excluded.android_bytes,
          removed_bytes = excluded.removed_bytes, hotspot_bytes = excluded.hotspot_bytes, received_at = excluded.received_at`,
     );
-    const clear = db.prepare("DELETE FROM mobile_data_apps WHERE device_id = ? AND day = ?");
-    const add = db.prepare("INSERT INTO mobile_data_apps (device_id, day, package, bytes) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET bytes = bytes + excluded.bytes");
+    const clear = db.prepare("DELETE FROM mobile_data_apps WHERE mobile_data_apps.family_id = @family AND device_id = ? AND day = ?");
+    const add = db.prepare("INSERT INTO mobile_data_apps (family_id, device_id, day, package, bytes) VALUES (@family, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET bytes = bytes + excluded.bytes");
     for (const d of days) {
       if (!validDay(d.day) || d.day > latestUsageDay(now, d.zone) || d.day < opts.oldest) continue;
       const kept = d.apps.filter((a) => a.bytes > 0 && !opts.never(a.package));
@@ -175,10 +175,10 @@ export function mobileDataDays(db: DB, deviceId: string, opts: { from?: string; 
   const rows = db
     .prepare<[string, string, string, number], DayRow>(
       `SELECT day, zone, from_at, as_of, complete, mobile_bytes, wifi_bytes, android_bytes, removed_bytes, hotspot_bytes, received_at
-       FROM mobile_data_days WHERE device_id = ? AND day >= ? AND day <= ? ORDER BY day DESC LIMIT ?`,
+       FROM mobile_data_days WHERE mobile_data_days.family_id = @family AND device_id = ? AND day >= ? AND day <= ? ORDER BY day DESC LIMIT ?`,
     )
     .all(deviceId, opts.from ?? "0000-00-00", opts.to ?? "9999-99-99", opts.limit ?? 100);
-  const apps = db.prepare<[string, string], MobileDataAppView>("SELECT package, bytes FROM mobile_data_apps WHERE device_id = ? AND day = ? ORDER BY bytes DESC, package");
+  const apps = db.prepare<[string, string], MobileDataAppView>("SELECT package, bytes FROM mobile_data_apps WHERE mobile_data_apps.family_id = @family AND device_id = ? AND day = ? ORDER BY bytes DESC, package");
   return rows.map((r) => ({
     day: r.day,
     zone: r.zone,
@@ -197,7 +197,7 @@ export function mobileDataDays(db: DB, deviceId: string, opts: { from?: string; 
 
 /** How many days the server keeps for the phone, and the oldest. */
 export function mobileDataKept(db: DB, deviceId: string): { days: number; oldest: string | null } {
-  const row = db.prepare<[string], { n: number; oldest: string | null }>("SELECT COUNT(*) AS n, MIN(day) AS oldest FROM mobile_data_days WHERE device_id = ?").get(deviceId);
+  const row = db.prepare<[string], { n: number; oldest: string | null }>("SELECT COUNT(*) AS n, MIN(day) AS oldest FROM mobile_data_days WHERE mobile_data_days.family_id = @family AND device_id = ?").get(deviceId);
   return { days: row?.n ?? 0, oldest: row?.oldest ?? null };
 }
 
@@ -206,7 +206,7 @@ export function mobileDataKept(db: DB, deviceId: string): { days: number; oldest
  * no phone can have counted yet. Returns the days deleted.
  */
 export function pruneMobileData(db: DB, now: number, days: number): number {
-  return db.prepare("DELETE FROM mobile_data_days WHERE day < ? OR day > ?").run(mobileDataCutoff(now, days), latestUsageDay(now, "")).changes;
+  return db.prepare("DELETE FROM mobile_data_days WHERE mobile_data_days.family_id = @family AND (day < ? OR day > ?)").run(mobileDataCutoff(now, days), latestUsageDay(now, "")).changes;
 }
 
 /** "350 MB", "1.2 GB", "0 bytes": a day's bytes, in decimal units as phones show data plans. */

@@ -41,10 +41,10 @@ async function family() {
   const t = testServer({ fetch: fetch as unknown as typeof globalThis.fetch });
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Alex's phone");
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
   const parent = { kind: "parent", parentId: sam.parent.id } as const;
   setPhoneRules(ctx(), phone.deviceId, { ...NO_RULES, limits: [{ id: "l-games", name: "Games", packages: ["com.example.blocks"], minutes: 60, by_day: null }] }, parent);
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   return { t, sam, phone, ctx, parent, fetch, policy };
 }
 
@@ -59,11 +59,11 @@ describe("more time", () => {
     const keys = createECDH("prime256v1");
     keys.generateKeys();
     const auth = randomBytes(16);
-    saveSubscription(t.deps.db, t.now(), sam.parent.id, { endpoint: "https://fcm.googleapis.com/fcm/send/abc", p256dh: b64(keys.getPublicKey()), auth: b64(auth) }, "Chrome on Android");
+    saveSubscription(t.db, t.now(), sam.parent.id, { endpoint: "https://fcm.googleapis.com/fcm/send/abc", p256dh: b64(keys.getPublicKey()), auth: b64(auth) }, "Chrome on Android");
     const res = await moreTime(t, phone.token, "request-0001", { package: "com.example.blocks", reason: "One more\u0007 level, please" });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ accepted: 1 });
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")).toMatchObject({
+    expect(getRequest(t.db, phone.deviceId, "request-0001")).toMatchObject({
       kind: "more_time",
       limitId: "l-games",
       minutes: 15,
@@ -76,18 +76,18 @@ describe("more time", () => {
     });
     const body = fetch.mock.calls[0]?.[1]?.body as Uint8Array;
     expect(JSON.parse(decrypt(Buffer.from(body), keys, auth))).toEqual({ title: "Belay", body: 'Alex\'s phone asks for 15 more minutes for Games: "One more level, please"', url: "/requests#request-request-0001" });
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "phone", action: "request.made", detail: { kind: "more_time", limit: "Games", minutes: 15 } });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "phone", action: "request.made", detail: { kind: "more_time", limit: "Games", minutes: 15 } });
   });
 
   it("asking again for the same limit takes the waiting one's place, with the kid's words", async () => {
     const { t, phone, policy } = await family();
     await moreTime(t, phone.token, "request-0001", { reason: "Almost done" });
     await moreTime(t, phone.token, "request-0002", { minutes: 30 });
-    expect(listRequests(t.deps.db, { deviceId: phone.deviceId }).map((r) => [r.id, r.status, r.reason])).toEqual([["request-0002", "pending", "Almost done"]]);
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")?.status).toBe("superseded");
+    expect(listRequests(t.db, { deviceId: phone.deviceId }).map((r) => [r.id, r.status, r.reason])).toEqual([["request-0002", "pending", "Almost done"]]);
+    expect(getRequest(t.db, phone.deviceId, "request-0001")?.status).toBe("superseded");
     // The same id again updates the reason while it waits.
     await moreTime(t, phone.token, "request-0002", { minutes: 30, reason: "Two more levels" });
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0002")?.reason).toBe("Two more levels");
+    expect(getRequest(t.db, phone.deviceId, "request-0002")?.reason).toBe("Two more levels");
     expect(policy().requests.map((r) => r.id)).toEqual(["request-0002"]);
   });
 
@@ -117,7 +117,7 @@ describe("more time", () => {
     ]) {
       expect((await deviceCall(t, phone.token, "requests", { requests: [bad] })).status, JSON.stringify(bad)).toBe(400);
     }
-    expect(listRequests(t.deps.db)).toEqual([]);
+    expect(listRequests(t.db)).toEqual([]);
   });
 
   it("the notice for several requests at once counts them", () => {
@@ -157,13 +157,13 @@ describe("the family agreement's answers", () => {
     const { t, phone, ctx, parent, policy } = await family();
     saveAgreement(ctx(), phone.deviceId, [{ title: "Phones at dinner", text: "In the basket." }], parent);
     expect((await agreement(t, phone.token, "request-0001", "talk", { reason: "Can we talk about weekends?" })).status).toBe(200);
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")).toMatchObject({ kind: "agreement", version: 1, answer: "talk", status: "pending" });
+    expect(getRequest(t.db, phone.deviceId, "request-0001")).toMatchObject({ kind: "agreement", version: 1, answer: "talk", status: "pending" });
     expect(policy().agreement?.kid_agreed_at).toBeNull();
     // Agreeing later takes the "let's talk" one's place.
     t.advance(60_000);
     await agreement(t, phone.token, "request-0002", "agree");
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")?.status).toBe("superseded");
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0002")).toMatchObject({ status: "approved", answeredBy: null });
+    expect(getRequest(t.db, phone.deviceId, "request-0001")?.status).toBe("superseded");
+    expect(getRequest(t.db, phone.deviceId, "request-0002")).toMatchObject({ status: "approved", answeredBy: null });
     expect(policy().agreement?.kid_agreed_at).toBe(t.now());
     // An answer to a version that doesn't exist is kept, and changes no agreement.
     expect((await agreement(t, phone.token, "request-0003", "agree", { version: 7 })).status).toBe(200);
@@ -196,7 +196,7 @@ describe("the Requests page", () => {
     expect(p.screen_time?.extra).toMatchObject([{ limit_id: "l-games", minutes: 30, day: "2026-11-16", request_id: "request-0001" }]);
     const after = await (await get(t, "/requests?saved=answer_more_time", sam.cookie)).text();
     expect(after).toContain("More time for Games: 30 minutes given");
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", action: "request.answered", detail: { kind: "more_time", limit: "Games", minutes: 30 } });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", action: "request.answered", detail: { kind: "more_time", limit: "Games", minutes: 30 } });
   });
 
   it("answers the kid who wants to talk about the agreement", async () => {
@@ -207,6 +207,6 @@ describe("the Requests page", () => {
     expect(page).toContain("Wants to talk about the family agreement");
     const res = await postForm(t, `/devices/${phone.deviceId}/requests/request-0001/answer`, { _csrf: sam.csrf, answer: "talk", note: "Saturday, after lunch", back: "requests" }, { cookie: sam.cookie });
     expect(res.headers.get("location")).toBe("/requests?saved=answer_other_talk");
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")).toMatchObject({ status: "talk", note: "Saturday, after lunch" });
+    expect(getRequest(t.db, phone.deviceId, "request-0001")).toMatchObject({ status: "talk", note: "Saturday, after lunch" });
   });
 });

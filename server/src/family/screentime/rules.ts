@@ -142,7 +142,7 @@ interface RulesRow {
 }
 
 export function phoneRow(db: DB, deviceId: string): { settings: PhoneSettings; own: OwnRules; changedAt: number | null } {
-  const row = db.prepare<[string], RulesRow>("SELECT * FROM screen_time_rules WHERE device_id = ?").get(deviceId);
+  const row = db.prepare<[string], RulesRow>("SELECT * FROM screen_time_rules WHERE screen_time_rules.family_id = @family AND device_id = ?").get(deviceId);
   if (!row) return { settings: { ...DEFAULT_PHONE_SETTINGS }, own: structuredClone(NO_OWN), changedAt: null };
   const exempt = json(row.exempt) as { add?: unknown; remove?: unknown } | undefined;
   const add = packages.safeParse(exempt?.add);
@@ -164,8 +164,8 @@ export function phoneRow(db: DB, deviceId: string): { settings: PhoneSettings; o
 
 export function savePhoneRow(db: DB, deviceId: string, settings: PhoneSettings, own: OwnRules, now: number): void {
   db.prepare(
-    `INSERT INTO screen_time_rules (device_id, measure, zone, day_starts, limits, schedules, exempt, if_unmeasured, self_serve, warn_before, changed_at)
-     VALUES (@device_id, @measure, @zone, @day_starts, @limits, @schedules, @exempt, @if_unmeasured, @self_serve, @warn_before, @now)
+    `INSERT INTO screen_time_rules (family_id, device_id, measure, zone, day_starts, limits, schedules, exempt, if_unmeasured, self_serve, warn_before, changed_at)
+     VALUES (@family, @device_id, @measure, @zone, @day_starts, @limits, @schedules, @exempt, @if_unmeasured, @self_serve, @warn_before, @now)
      ON CONFLICT (device_id) DO UPDATE SET measure = excluded.measure, zone = excluded.zone, day_starts = excluded.day_starts,
        limits = excluded.limits, schedules = excluded.schedules, exempt = excluded.exempt, if_unmeasured = excluded.if_unmeasured,
        self_serve = excluded.self_serve, warn_before = excluded.warn_before, changed_at = excluded.changed_at`,
@@ -210,7 +210,7 @@ interface StageRow {
   off_belay: number;
 }
 
-const STAGE_SELECT = "SELECT s.*, p.name AS updated_by_name FROM stages s LEFT JOIN parents p ON p.id = s.updated_by";
+const STAGE_SELECT = "SELECT s.*, p.name AS updated_by_name FROM stages s LEFT JOIN parents p ON p.family_id = s.family_id AND p.id = s.updated_by";
 
 const toStage = (r: StageRow): StageView => ({
   id: r.id,
@@ -226,29 +226,29 @@ const toStage = (r: StageRow): StageView => ({
 
 /** The family's stages, first one first. */
 export function listStages(db: DB): StageView[] {
-  return db.prepare<[], StageRow>(`${STAGE_SELECT} ORDER BY s.number`).all().map(toStage);
+  return db.prepare<[], StageRow>(`${STAGE_SELECT} WHERE s.family_id = @family ORDER BY s.number`).all().map(toStage);
 }
 
 export function getStage(db: DB, id: string): StageView | null {
-  const row = db.prepare<[string], StageRow>(`${STAGE_SELECT} WHERE s.id = ?`).get(id);
+  const row = db.prepare<[string], StageRow>(`${STAGE_SELECT} WHERE s.family_id = @family AND s.id = ?`).get(id);
   return row ? toStage(row) : null;
 }
 
 /** A stage by its name, ignoring case and surrounding space. */
 export function findStageByName(db: DB, name: string): StageView | null {
-  const row = db.prepare<[string], StageRow>(`${STAGE_SELECT} WHERE s.name = ? COLLATE NOCASE`).get(name.trim());
+  const row = db.prepare<[string], StageRow>(`${STAGE_SELECT} WHERE s.family_id = @family AND s.name = ? COLLATE NOCASE`).get(name.trim());
   return row ? toStage(row) : null;
 }
 
 /** Phase 11: Off belay, the family's last stage (every family has it, from migration 8). */
 export function offBelayStage(db: DB): StageView | null {
-  const row = db.prepare<[], StageRow>(`${STAGE_SELECT} WHERE s.off_belay = 1`).get();
+  const row = db.prepare<[], StageRow>(`${STAGE_SELECT} WHERE s.family_id = @family AND s.off_belay = 1`).get();
   return row ? toStage(row) : null;
 }
 
 /** The stage after this one (the next number up), if any. */
 export function nextStage(db: DB, number: number): StageView | null {
-  const row = db.prepare<[number], StageRow>(`${STAGE_SELECT} WHERE s.number > ? ORDER BY s.number LIMIT 1`).get(number);
+  const row = db.prepare<[number], StageRow>(`${STAGE_SELECT} WHERE s.family_id = @family AND s.number > ? ORDER BY s.number LIMIT 1`).get(number);
   return row ? toStage(row) : null;
 }
 
@@ -261,7 +261,7 @@ export interface PhoneStage {
 export function phoneStage(db: DB, deviceId: string): PhoneStage | null {
   const row = db
     .prepare<[string], { stage_id: string; since: number; set_by_name: string | null }>(
-      "SELECT ps.stage_id, ps.since, p.name AS set_by_name FROM phone_stages ps LEFT JOIN parents p ON p.id = ps.set_by WHERE ps.device_id = ?",
+      "SELECT ps.stage_id, ps.since, p.name AS set_by_name FROM phone_stages ps LEFT JOIN parents p ON p.family_id = ps.family_id AND p.id = ps.set_by WHERE ps.family_id = @family AND ps.device_id = ?",
     )
     .get(deviceId);
   const stage = row ? getStage(db, row.stage_id) : null;
@@ -272,7 +272,7 @@ export function phoneStage(db: DB, deviceId: string): PhoneStage | null {
 export function phonesOnStage(db: DB, stageId: string): { id: string; name: string }[] {
   return db
     .prepare<[string], { id: string; name: string }>(
-      "SELECT d.id, d.name FROM phone_stages ps JOIN devices d ON d.id = ps.device_id WHERE ps.stage_id = ? ORDER BY d.name COLLATE NOCASE",
+      "SELECT d.id, d.name FROM phone_stages ps JOIN devices d ON d.family_id = ps.family_id AND d.id = ps.device_id WHERE ps.family_id = @family AND ps.stage_id = ? ORDER BY d.name COLLATE NOCASE",
     )
     .all(stageId);
 }
@@ -378,7 +378,7 @@ export function phoneRules(db: DB, deviceId: string): PhoneRules {
 
 /** The zone the phone's days follow now: its rules' zone, "phone" being the zone it last reported. */
 export function phoneZone(db: DB, deviceId: string, settings: PhoneSettings): string {
-  const facts = db.prepare<[string], { tz: string | null }>("SELECT json_extract(facts, '$.timezone') AS tz FROM devices WHERE id = ?").get(deviceId);
+  const facts = db.prepare<[string], { tz: string | null }>("SELECT json_extract(facts, '$.timezone') AS tz FROM devices WHERE devices.family_id = @family AND id = ?").get(deviceId);
   return resolveZone(settings.zone, facts?.tz ?? null, getSettings(db).timezone);
 }
 
@@ -397,7 +397,7 @@ export function extraSince(db: DB, deviceId: string, fromDay: string): ExtraView
   return db
     .prepare<[string, string], { id: string; limit_id: string; minutes: number; day: string; request_id: string | null; package: string | null; given_at: number; given_by_name: string | null }>(
       `SELECT x.id, x.limit_id, x.minutes, x.day, x.request_id, x.package, x.given_at, p.name AS given_by_name FROM extra_time x
-       LEFT JOIN parents p ON p.id = x.given_by WHERE x.device_id = ? AND x.day >= ? ORDER BY x.given_at DESC, x.rowid DESC LIMIT 100`,
+       LEFT JOIN parents p ON p.family_id = x.family_id AND p.id = x.given_by WHERE x.family_id = @family AND x.device_id = ? AND x.day >= ? ORDER BY x.given_at DESC, x.rowid DESC LIMIT 100`,
     )
     .all(deviceId, fromDay)
     .reverse()
@@ -413,7 +413,7 @@ export function insertExtra(
   givenBy: string | null,
 ): string {
   const id = newRuleId("x");
-  db.prepare("INSERT INTO extra_time (id, device_id, limit_id, package, minutes, day, request_id, given_at, given_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
+  db.prepare("INSERT INTO extra_time (family_id, id, device_id, limit_id, package, minutes, day, request_id, given_at, given_by) VALUES (@family, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
     id,
     deviceId,
     e.limitId,
@@ -446,13 +446,13 @@ export function screenTimeFor(db: DB, deviceId: string, now: number, phone = pho
 
 /** An app's name on this phone, from its app list (or a request), else its package name. */
 export function phoneLabels(db: DB, deviceId: string): Labels {
-  const find = db.prepare<[string, string], { label: string }>("SELECT label FROM apps WHERE device_id = ? AND package = ?");
+  const find = db.prepare<[string, string], { label: string }>("SELECT label FROM apps WHERE apps.family_id = @family AND device_id = ? AND package = ?");
   return (pkg) => find.get(deviceId, pkg)?.label ?? pkg;
 }
 
 /** An app's name on any of the family's phones, for a stage's words. */
 export function familyLabels(db: DB): Labels {
-  const find = db.prepare<[string], { label: string }>("SELECT label FROM apps WHERE package = ? ORDER BY present DESC, install_seen_at DESC LIMIT 1");
+  const find = db.prepare<[string], { label: string }>("SELECT label FROM apps WHERE apps.family_id = @family AND package = ? ORDER BY present DESC, install_seen_at DESC LIMIT 1");
   return (pkg) => find.get(pkg)?.label ?? pkg;
 }
 

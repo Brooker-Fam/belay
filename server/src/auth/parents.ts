@@ -1,7 +1,9 @@
 /** Parent accounts: first-run setup, sign-in, invites for a second parent, sessions. */
 import { hash, verify } from "@node-rs/argon2";
 import { newId, randomToken, safeEqual, sha256 } from "../crypto.js";
-import type { DB } from "../db.js";
+import type { DB, ServerDb } from "../db.js";
+import { serverSetting, setServerSetting } from "../settings.js";
+import { parentUsernameTaken, serverParentCount } from "../tenancy.js";
 
 /** OWASP's argon2id baseline: 19 MiB, 2 passes, 1 lane. (`algorithm: 2` is Algorithm.Argon2id, a const enum.) */
 const ARGON2 = { algorithm: 2, memoryCost: 19_456, timeCost: 2, parallelism: 1 } as const;
@@ -49,36 +51,66 @@ export function usernameProblem(username: string): string | null {
   return null;
 }
 
+/**
+ * How many passwords the server hashes or checks at once. Each takes 19 MiB for a moment, so on a
+ * small machine (Fly's free one has 512 MB) a flood of sign-ins or sign-ups waits its turn here
+ * instead of running it out of memory (hosted-belay.md, "Limits").
+ */
+export const ARGON2_AT_ONCE = 4;
+let running = 0;
+const queue: (() => void)[] = [];
+
+async function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
+  // A finished one hands its place straight to the next in line.
+  if (running >= ARGON2_AT_ONCE) await new Promise<void>((go) => queue.push(go));
+  else running++;
+  try {
+    return await work();
+  } finally {
+    const next = queue.shift();
+    if (next) next();
+    else running--;
+  }
+}
+
 export function hashPassword(password: string): Promise<string> {
-  return hash(password, ARGON2);
+  return oneAtATime(() => hash(password, ARGON2));
+}
+
+/** Checks a password against its argon2id hash (false for a hash that can't be read). */
+export function passwordMatches(passwordHash: string, password: string): Promise<boolean> {
+  return oneAtATime(() => verify(passwordHash, password).catch(() => false));
 }
 
 let dummyHash: Promise<string> | undefined;
 
-/** Checks a password; for an unknown username it still does the work, so timing says nothing. */
-export async function checkPassword(db: DB, username: string, password: string): Promise<Parent | null> {
+/**
+ * Checks a password, in the family the username is in (tenancy.ts's familyOf.parentUsername; null
+ * when no family has it). For an unknown username it still does the work, so timing says nothing.
+ */
+export async function checkPassword(db: DB | null, username: string, password: string): Promise<Parent | null> {
   const row = db
-    .prepare<[string], { id: string; name: string; username: string; password_hash: string; created_at: number }>(
-      "SELECT id, name, username, password_hash, created_at FROM parents WHERE username = ?",
+    ?.prepare<[string], { id: string; name: string; username: string; password_hash: string; created_at: number }>(
+      "SELECT id, name, username, password_hash, created_at FROM parents WHERE parents.family_id = @family AND username = ?",
     )
     .get(username.trim());
   if (!row) {
     dummyHash ??= hashPassword(randomToken(16));
-    await verify(await dummyHash, password).catch(() => false);
+    await passwordMatches(await dummyHash, password);
     return null;
   }
-  const ok = await verify(row.password_hash, password).catch(() => false);
+  const ok = await passwordMatches(row.password_hash, password);
   return ok ? { id: row.id, name: row.name, username: row.username, createdAt: row.created_at } : null;
 }
 
 export function parentCount(db: DB): number {
-  return (db.prepare("SELECT COUNT(*) AS n FROM parents").get() as { n: number }).n;
+  return (db.prepare("SELECT COUNT(*) AS n FROM parents WHERE parents.family_id = @family").get() as { n: number }).n;
 }
 
 export function listParents(db: DB): Parent[] {
   return db
     .prepare<[], { id: string; name: string; username: string; created_at: number }>(
-      "SELECT id, name, username, created_at FROM parents ORDER BY created_at",
+      "SELECT id, name, username, created_at FROM parents WHERE parents.family_id = @family ORDER BY created_at",
     )
     .all()
     .map((r) => ({ id: r.id, name: r.name, username: r.username, createdAt: r.created_at }));
@@ -86,19 +118,20 @@ export function listParents(db: DB): Parent[] {
 
 export function getParent(db: DB, id: string): Parent | null {
   const r = db
-    .prepare<[string], { id: string; name: string; username: string; created_at: number }>("SELECT id, name, username, created_at FROM parents WHERE id = ?")
+    .prepare<[string], { id: string; name: string; username: string; created_at: number }>("SELECT id, name, username, created_at FROM parents WHERE parents.family_id = @family AND id = ?")
     .get(id);
   return r ? { id: r.id, name: r.name, username: r.username, createdAt: r.created_at } : null;
 }
 
-export function usernameTaken(db: DB, username: string): boolean {
-  return !!db.prepare("SELECT 1 FROM parents WHERE username = ?").get(username.trim());
+/** Whether a parent already has this username: usernames are the whole server's, since the sign-in page doesn't know the family first. */
+export function usernameTaken(server: ServerDb, username: string): boolean {
+  return parentUsernameTaken(server, username);
 }
 
 export async function createParent(db: DB, now: number, input: { name: string; username: string; password: string }): Promise<Parent> {
   const passwordHash = await hashPassword(input.password);
   const parent = { id: newId(), name: input.name.trim(), username: input.username.trim(), createdAt: now };
-  db.prepare("INSERT INTO parents (id, name, username, password_hash, created_at) VALUES (?, ?, ?, ?, ?)").run(
+  db.prepare("INSERT INTO parents (family_id, id, name, username, password_hash, created_at) VALUES (@family, ?, ?, ?, ?, ?)").run(
     parent.id,
     parent.name,
     parent.username,
@@ -109,14 +142,14 @@ export async function createParent(db: DB, now: number, input: { name: string; u
 }
 
 export async function setPassword(db: DB, parentId: string, password: string): Promise<void> {
-  db.prepare("UPDATE parents SET password_hash = ? WHERE id = ?").run(await hashPassword(password), parentId);
+  db.prepare("UPDATE parents SET password_hash = ? WHERE parents.family_id = @family AND id = ?").run(await hashPassword(password), parentId);
 }
 
 /** Removes a parent, their sessions and their AI connections. Refuses to remove the last one. */
 export function removeParent(db: DB, parentId: string): boolean {
   return db.transaction(() => {
     if (parentCount(db) <= 1) return false;
-    return db.prepare("DELETE FROM parents WHERE id = ?").run(parentId).changes === 1;
+    return db.prepare("DELETE FROM parents WHERE parents.family_id = @family AND id = ?").run(parentId).changes === 1;
   }).immediate();
 }
 
@@ -127,40 +160,38 @@ export function removeParent(db: DB, parentId: string): boolean {
  * server's log (or by `belay-server setup-link`). There is no default password, and someone
  * who finds a new server on the internet can't claim it.
  */
-export function newSetupToken(db: DB, now: number): string {
+export function newSetupToken(server: ServerDb, now: number): string {
   const token = randomToken(32);
-  db.prepare("INSERT INTO settings (key, value) VALUES ('setup_token', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(
-    JSON.stringify({ hash: sha256(token), expires_at: now + SETUP_TTL_MS }),
-  );
+  setServerSetting(server, "setup_token", { hash: sha256(token), expires_at: now + SETUP_TTL_MS });
   return token;
 }
 
-export function setupTokenValid(db: DB, token: string, now: number): boolean {
-  if (parentCount(db) > 0 || !token) return false;
-  const row = db.prepare<[], { value: string }>("SELECT value FROM settings WHERE key = 'setup_token'").get();
-  if (!row) return false;
-  const saved = JSON.parse(row.value) as { hash: string; expires_at: number };
+/** The setup link works while the server has no parent at all, in any family (hosted-belay.md: it makes the first family). */
+export function setupTokenValid(server: ServerDb, token: string, now: number): boolean {
+  if (serverParentCount(server) > 0 || !token) return false;
+  const saved = serverSetting(server, "setup_token") as { hash?: unknown; expires_at?: unknown } | undefined;
+  if (typeof saved?.hash !== "string" || typeof saved.expires_at !== "number") return false;
   return saved.expires_at > now && safeEqual(saved.hash, sha256(token));
 }
 
-export function clearSetupToken(db: DB): void {
-  db.prepare("DELETE FROM settings WHERE key = 'setup_token'").run();
+export function clearSetupToken(server: ServerDb): void {
+  server.prepare("DELETE FROM settings WHERE key = 'setup_token'").run();
 }
 
 // ── Invites ─────────────────────────────────────────────────────────────
 
 export function createInvite(db: DB, now: number, createdBy: string): string {
   const token = randomToken(32);
-  db.prepare("INSERT INTO invites (token_hash, created_by, created_at, expires_at) VALUES (?, ?, ?, ?)").run(sha256(token), createdBy, now, now + INVITE_TTL_MS);
+  db.prepare("INSERT INTO invites (family_id, token_hash, created_by, created_at, expires_at) VALUES (@family, ?, ?, ?, ?)").run(sha256(token), createdBy, now, now + INVITE_TTL_MS);
   return token;
 }
 
 export function inviteValid(db: DB, token: string, now: number): boolean {
-  return !!db.prepare("SELECT 1 FROM invites WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?").get(sha256(token), now);
+  return !!db.prepare("SELECT 1 FROM invites WHERE invites.family_id = @family AND token_hash = ? AND used_at IS NULL AND expires_at > ?").get(sha256(token), now);
 }
 
 export function useInvite(db: DB, token: string, now: number): boolean {
-  return db.prepare("UPDATE invites SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?").run(now, sha256(token), now).changes === 1;
+  return db.prepare("UPDATE invites SET used_at = ? WHERE invites.family_id = @family AND token_hash = ? AND used_at IS NULL AND expires_at > ?").run(now, sha256(token), now).changes === 1;
 }
 
 // ── Sessions ────────────────────────────────────────────────────────────
@@ -174,7 +205,7 @@ export function createSession(db: DB, now: number, parentId: string, browser: st
   const cookie = randomToken(32);
   const csrf = randomToken(32);
   const id = newId();
-  db.prepare("INSERT INTO sessions (id_hash, id, parent_id, csrf, browser, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+  db.prepare("INSERT INTO sessions (family_id, id_hash, id, parent_id, csrf, browser, created_at, expires_at) VALUES (@family, ?, ?, ?, ?, ?, ?, ?)").run(
     sha256(cookie),
     id,
     parentId,
@@ -183,7 +214,7 @@ export function createSession(db: DB, now: number, parentId: string, browser: st
     now,
     now + SESSION_TTL_MS,
   );
-  db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(now);
+  db.prepare("DELETE FROM sessions WHERE sessions.family_id = @family AND expires_at <= ?").run(now);
   return { cookie, csrf, id };
 }
 
@@ -192,8 +223,8 @@ export function loadSession(db: DB, cookie: string | undefined, now: number): Se
   const idHash = sha256(cookie);
   const row = db
     .prepare<[string, number], { csrf: string; session_id: string; id: string; name: string; username: string; created_at: number }>(
-      `SELECT s.csrf, s.id AS session_id, p.id, p.name, p.username, p.created_at FROM sessions s JOIN parents p ON p.id = s.parent_id
-       WHERE s.id_hash = ? AND s.expires_at > ?`,
+      `SELECT s.csrf, s.id AS session_id, p.id, p.name, p.username, p.created_at FROM sessions s JOIN parents p ON p.family_id = s.family_id AND p.id = s.parent_id
+       WHERE s.family_id = @family AND s.id_hash = ? AND s.expires_at > ?`,
     )
     .get(idHash, now);
   if (!row) return null;
@@ -201,14 +232,14 @@ export function loadSession(db: DB, cookie: string | undefined, now: number): Se
 }
 
 export function endSession(db: DB, idHash: string): void {
-  db.prepare("DELETE FROM sessions WHERE id_hash = ?").run(idHash);
+  db.prepare("DELETE FROM sessions WHERE sessions.family_id = @family AND id_hash = ?").run(idHash);
 }
 
 /** A parent's signed-in browsers, newest first: their sessions that haven't expired. */
 export function listSessions(db: DB, parentId: string, now: number): SignedInBrowser[] {
   return db
     .prepare<[string, number], { id: string; browser: string | null; created_at: number; expires_at: number }>(
-      "SELECT id, browser, created_at, expires_at FROM sessions WHERE parent_id = ? AND expires_at > ? ORDER BY created_at DESC, rowid DESC",
+      "SELECT id, browser, created_at, expires_at FROM sessions WHERE sessions.family_id = @family AND parent_id = ? AND expires_at > ? ORDER BY created_at DESC, rowid DESC",
     )
     .all(parentId, now)
     .map((r) => ({ id: r.id, browser: r.browser, createdAt: r.created_at, expiresAt: r.expires_at }));
@@ -218,15 +249,15 @@ export function listSessions(db: DB, parentId: string, now: number): SignedInBro
 export function endSessionById(db: DB, parentId: string, id: string): SignedInBrowser | null {
   const row = db
     .prepare<[string, string], { id: string; browser: string | null; created_at: number; expires_at: number }>(
-      "SELECT id, browser, created_at, expires_at FROM sessions WHERE id = ? AND parent_id = ?",
+      "SELECT id, browser, created_at, expires_at FROM sessions WHERE sessions.family_id = @family AND id = ? AND parent_id = ?",
     )
     .get(id, parentId);
   if (!row) return null;
-  db.prepare("DELETE FROM sessions WHERE id = ? AND parent_id = ?").run(id, parentId);
+  db.prepare("DELETE FROM sessions WHERE sessions.family_id = @family AND id = ? AND parent_id = ?").run(id, parentId);
   return { id: row.id, browser: row.browser, createdAt: row.created_at, expiresAt: row.expires_at };
 }
 
 /** Signs a parent out on every browser, except `keep` when given. */
 export function endAllSessions(db: DB, parentId: string, keep?: string): number {
-  return db.prepare("DELETE FROM sessions WHERE parent_id = ? AND id_hash != ?").run(parentId, keep ?? "").changes;
+  return db.prepare("DELETE FROM sessions WHERE sessions.family_id = @family AND parent_id = ? AND id_hash != ?").run(parentId, keep ?? "").changes;
 }

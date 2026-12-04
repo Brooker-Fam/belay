@@ -30,12 +30,12 @@ const rules = (over: Partial<RuleSet> = {}): RuleSet => ({ ...structuredClone(NO
 
 async function family() {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
-  const parent = await createParent(t.deps.db, t.now(), { name: "Sam", username: "sam", password: "correct horse battery staple" });
+  updateSettings(t.db, { timezone: "America/New_York" });
+  const parent = await createParent(t.db, t.now(), { name: "Sam", username: "sam", password: "correct horse battery staple" });
   const phone = await enrollPhone(t, "Alex's phone");
   const sam = { kind: "parent", parentId: parent.id } as const;
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now(), changed: (id) => { t.deps.waiters.changed(id); } });
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now(), changed: (id) => { t.deps.waiters.changed(id); } });
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   return { t, parent, phone, sam, ctx, policy };
 }
 
@@ -91,7 +91,7 @@ describe("a phone's screen_time", () => {
     expect(policy().screen_time?.limits[0]?.minutes).toBe(60);
     setPhoneRules(ctx(), phone.deviceId, rules({ limits: [games({ minutes: 30 })] }), claude);
     expect(policy().screen_time?.limits[0]?.minutes).toBe(30);
-    expect(listAudit(server.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({
+    expect(listAudit(server.db, { limit: 1, includeReads: false })[0]).toMatchObject({
       actor: "ai",
       action: "screen_time.changed",
       detail: { effect: "tightens", changes: ["Games: 30 min a day instead of 1 h, every day"] },
@@ -136,7 +136,7 @@ describe("stages", () => {
     moveToStage(ctx(), phone.deviceId, starter.id, sam);
     // Games lowered for this phone alone.
     setPhoneRules(ctx(), phone.deviceId, rules({ limits: [games({ minutes: 45 })], schedules: [bedtime()] }), sam);
-    expect(phoneRules(server.deps.db, phone.deviceId).origin("l-games")).toBe("changed");
+    expect(phoneRules(server.db, phone.deviceId).origin("l-games")).toBe("changed");
     const before = policy().version;
     // The stage gains a limit: the phone gets it, and keeps its own Games.
     const chat: Limit = { id: "l-chat", name: "Chat", packages: ["com.example.chat"], minutes: 30, by_day: null };
@@ -149,7 +149,7 @@ describe("stages", () => {
     expect(policy().screen_time?.limits).toEqual([chat]);
     // A limit of the phone's own stays through all that.
     setPhoneRules(ctx(), phone.deviceId, rules({ limits: [chat, games({ id: "l-mine", name: "Racing", packages: ["com.example.racer"] })], schedules: [bedtime()] }), sam);
-    expect(phoneRules(server.deps.db, phone.deviceId).origin("l-mine")).toBe("own");
+    expect(phoneRules(server.db, phone.deviceId).origin("l-mine")).toBe("own");
     // Putting back the stage's rules clears the phone's own.
     resetToStage(ctx(), phone.deviceId, sam);
     expect(policy().screen_time?.limits).toEqual([chat]);
@@ -166,14 +166,14 @@ describe("stages", () => {
     moveToStage(ctx(), phone.deviceId, null, sam);
     expect(policy().stage).toBeNull();
     expect(policy().screen_time).toMatchObject({ limits: explorer.rules.limits, schedules: explorer.rules.schedules });
-    expect(listAudit(server.deps.db, { limit: 3, includeReads: false }).map((e) => e.action)).toContain("stage.moved");
+    expect(listAudit(server.db, { limit: 3, includeReads: false }).map((e) => e.action)).toContain("stage.moved");
   });
 
   it("numbers: a new stage at a taken number goes in before it, and a stage moving there swaps", async () => {
     const { t: server, ctx, sam, starter, explorer } = await staged();
     const middle = saveStage(ctx(), null, { name: "Middle", number: 2, how: null, rules: rules() }, sam).stage;
-    const db = server.deps.db;
-    const numbers = () => Object.fromEntries(db.prepare<[], { name: string; number: number }>("SELECT name, number FROM stages").all().map((s) => [s.name, s.number]));
+    const db = server.db;
+    const numbers = () => Object.fromEntries(db.prepare<[], { name: string; number: number }>("SELECT name, number FROM stages WHERE family_id = @family").all().map((s) => [s.name, s.number]));
     expect(numbers()).toEqual({ Starter: 1, Middle: 2, Explorer: 3, "Off belay": 4 });
     saveStage(ctx(), explorer.id, { name: "Explorer", number: 1, how: null, rules: explorer.rules }, sam);
     expect(numbers()).toEqual({ Starter: 3, Middle: 2, Explorer: 1, "Off belay": 4 });
@@ -199,7 +199,7 @@ describe("extra time for the phone's day", () => {
     setPhoneRules(ctx(), phone.deviceId, rules({ limits: [games()] }), sam);
     // Tuesday 3:00 a.m. in Los Angeles (11:00 UTC): still Monday's day there.
     t.advance(Date.UTC(2026, 10, 17, 11, 0) - T0);
-    expect(phoneDay(t.deps.db, phone.deviceId, t.now())).toBe("2026-11-16");
+    expect(phoneDay(t.db, phone.deviceId, t.now())).toBe("2026-11-16");
     expect((await moreTime(t, phone.token, "request-0001", "l-games", 15, "One more level")).status).toBe(200);
     const done = answerRequest(ctx(), phone.deviceId, "request-0001", "approved", sam, "OK, just today", { minutes: 30 });
     expect(done.result).toMatchObject({ kind: "more_time", minutes: 30, day: "2026-11-16" });
@@ -231,7 +231,7 @@ describe("extra time for the phone's day", () => {
   it("days follow the zone and DST: the day clocks go back has 25 hours", async () => {
     const { t, ctx, sam, phone } = await family();
     setPhoneSettings(ctx(), phone.deviceId, { zone: "America/New_York", measure: true }, sam);
-    const day = (ms: number) => phoneDay(t.deps.db, phone.deviceId, ms);
+    const day = (ms: number) => phoneDay(t.db, phone.deviceId, ms);
     expect(day(Date.UTC(2026, 10, 2, 4, 30))).toBe("2026-11-01"); // 11:30 p.m. EST, the 25-hour day
     expect(day(Date.UTC(2026, 10, 2, 5, 0))).toBe("2026-11-02");
     expect(day(Date.UTC(2026, 2, 9, 3, 59))).toBe("2026-03-08"); // 11:59 p.m. EDT, the 23-hour day

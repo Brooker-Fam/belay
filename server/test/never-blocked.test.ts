@@ -25,10 +25,10 @@ async function family() {
     "inventory",
     snapshot([pkg("com.example.maps", { label: "Trail Maps" }), pkg("com.example.keyboard", { label: "Swirl Keys" }), pkg("com.google.android.inputmethod.latin", { label: "Gboard", system: true })], T0),
   );
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
   const parent = { kind: "parent", parentId: sam.parent.id } as const;
   const claude = { kind: "ai", parentId: sam.parent.id, clientName: "Claude" } as const;
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   /** The phone reports what it never blocks, as it resolves the roles on that phone. */
   const report = (neverBlocked: string[]) =>
     deviceCall(t, phone.token, "checkin", { status: device({ device_time: t.now(), enforcement: { policy_version: 0, applied_at: t.now(), never_blocked: neverBlocked } }) });
@@ -36,7 +36,7 @@ async function family() {
 }
 
 async function mcp(t: TestServer, parentId: string) {
-  const { token } = createPersonalToken(t.deps.db, t.now(), parentId, "Claude", MCP);
+  const { token } = createPersonalToken(t.db, t.now(), parentId, "Claude", MCP);
   const client = new Client({ name: "belay-test", version: "1.0.0" });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(MCP), {
@@ -68,7 +68,7 @@ describe("apps the phone never blocks", () => {
     ] as const) {
       for (const who of [parent, claude, { kind: "server" } as const]) expect(() => decideApp(ctx(), phone.deviceId, name, "blocked", who)).toThrow(why);
     }
-    for (const name of NEVER_BLOCKED.keys()) expect(neverBlockedReason(t.deps.db, phone.deviceId, name)).not.toBeNull();
+    for (const name of NEVER_BLOCKED.keys()) expect(neverBlockedReason(t.db, phone.deviceId, name)).not.toBeNull();
     expect(policy()).toMatchObject({ version: 0, apps: { decisions: [] } });
     // Allowing one, or clearing a decision, is fine: only blocking is refused.
     decideApp(ctx(), phone.deviceId, "com.google.android.inputmethod.latin", "allowed", parent);
@@ -81,11 +81,11 @@ describe("apps the phone never blocks", () => {
     const why = "The phone says it never blocks this app: it's one the phone needs, like its dialer, texting app or keyboard, so 911 and 988 always work.";
     expect(() => decideApp(ctx(), phone.deviceId, "com.example.keyboard", "blocked", claude)).toThrow(why);
     expect(() => decideApp(ctx(), phone.deviceId, "com.example.keyboard", "blocked", parent)).toThrow(why);
-    expect(nothingToLoosen(t.deps.db, phone.deviceId, { kind: "allow_app", package: "com.example.keyboard" }, t.now())).toContain("Belay never blocks it");
+    expect(nothingToLoosen(t.db, phone.deviceId, { kind: "allow_app", package: "com.example.keyboard" }, t.now())).toContain("Belay never blocks it");
     // A later report without it: the kid switched keyboards, so it can be blocked again.
     await report(["family.brooker.belay"]);
     decideApp(ctx(), phone.deviceId, "com.example.keyboard", "blocked", claude);
-    expect(neverBlockedReason(t.deps.db, phone.deviceId, "com.example.keyboard")).toBeNull();
+    expect(neverBlockedReason(t.db, phone.deviceId, "com.example.keyboard")).toBeNull();
   });
 
   it("over MCP: block_app refuses the packages 911 and 988 depend on, and says why", async () => {
@@ -126,7 +126,7 @@ describe("apps the phone never blocks", () => {
     expect(page).not.toContain('name="block"');
     const err: string[] = [];
     const code = await runCommand(["decide", "Sam's phone", "com.android.messaging", "block"], {
-      db: t.deps.db,
+      server: t.deps.server,
       config: t.deps.config,
       now: t.now(),
       out: () => undefined,

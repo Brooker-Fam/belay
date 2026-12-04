@@ -80,13 +80,13 @@ function toCommand(r: CommandRow, now: number): Command {
 
 const SELECT = `SELECT c.id, c.kind, c.issued_at, c.expires_at, p.name AS issued_by_name, c.client_name, c.caregiver_name, c.result, c.result_at, c.problem,
     c.reported_at, c.replaced_at
-  FROM commands c LEFT JOIN parents p ON p.id = c.issued_by`;
+  FROM commands c LEFT JOIN parents p ON p.family_id = c.family_id AND p.id = c.issued_by`;
 
 /** The phone's commands, newest first; of one kind, if given. */
 export function listCommands(db: DB, deviceId: string, now: number, opts: { kind?: CommandKind; limit?: number } = {}): Command[] {
   return db
     .prepare<[string, string | null, string | null, number], CommandRow>(
-      `${SELECT} WHERE c.device_id = ? AND (? IS NULL OR c.kind = ?) ORDER BY c.issued_at DESC, c.rowid DESC LIMIT ?`,
+      `${SELECT} WHERE c.family_id = @family AND c.device_id = ? AND (? IS NULL OR c.kind = ?) ORDER BY c.issued_at DESC, c.rowid DESC LIMIT ?`,
     )
     .all(deviceId, opts.kind ?? null, opts.kind ?? null, opts.limit ?? 10)
     .map((r) => toCommand(r, now));
@@ -112,7 +112,7 @@ export function issueCommand(
   return changePolicy(ctx, deviceId, who, (log) => {
     const waiting = kind !== "remove_other_users" ? undefined : listCommands(db, deviceId, now, { kind, limit: 50 }).find((c) => c.state === "waiting");
     if (waiting) return { command: waiting, already: true };
-    db.prepare("UPDATE commands SET replaced_at = ? WHERE device_id = ? AND kind = ? AND result IS NULL AND replaced_at IS NULL").run(now, deviceId, kind);
+    db.prepare("UPDATE commands SET replaced_at = ? WHERE commands.family_id = @family AND device_id = ? AND kind = ? AND result IS NULL AND replaced_at IS NULL").run(now, deviceId, kind);
     const id = insertCommandRow(db, deviceId, kind, now, now + lifetime, who);
     log("command.issued", { kind, command: id, expires_at: now + lifetime });
     const command = listCommands(db, deviceId, now, { kind, limit: 1 })[0];

@@ -14,6 +14,8 @@ import { browserKind } from "../auth/browsers.js";
 import { checkPassword, createSession, loadSession } from "../auth/parents.js";
 import { signedIn } from "../auth/signins.js";
 import { pkceChallenge, randomToken, safeEqual, sha256 } from "../crypto.js";
+import { type DB, familyDb } from "../db.js";
+import { FAMILY_OFF, familyOf, serverTimezone } from "../tenancy.js";
 import type { Deps } from "../deps.js";
 import { clientAddress, type Bindings } from "../http.js";
 import { AI_SCOPES, getSettings, isDemoDatabase } from "../settings.js";
@@ -81,9 +83,10 @@ const ClientLine: FC<{ client: ClientInfo }> = ({ client }) =>
   );
 
 export function oauthRoutes(deps: Deps, assets: Assets): Hono<{ Bindings: Bindings }> {
-  const { db, config } = deps;
+  const { config } = deps;
   const app = new Hono<{ Bindings: Bindings }>();
-  const resolver = createClientResolver({ db, fetch: deps.fetch, now: deps.now, extraRedirects: config.extraRedirectUris });
+  // Registered AI clients are the server's, not a family's (hosted-belay.md).
+  const resolver = createClientResolver({ db: deps.server, fetch: deps.fetch, now: deps.now, extraRedirects: config.extraRedirectUris });
   const cookie = sessionCookie(deps);
   const resource = mcpUrl(config.publicUrl);
   const issuer = config.publicUrl;
@@ -147,14 +150,15 @@ export function oauthRoutes(deps: Deps, assets: Assets): Hono<{ Bindings: Bindin
     } catch {
       return c.json({ error: "invalid_client_metadata", error_description: "Send JSON" }, 400);
     }
-    const result = registerClient(db, deps.now(), body, config.extraRedirectUris);
+    const result = registerClient(deps.server, deps.now(), body, config.extraRedirectUris);
     if (!result.ok) return c.json({ error: result.error, error_description: result.description }, 400);
     return c.json(result.body, 201);
   });
 
   // ── Authorize: sign in, then consent ───────────────────────────────
 
-  const view = (c: Context, csrf = ""): View => ({ parentName: null, csrf, tz: getSettings(db).timezone, now: deps.now(), path: c.req.path, assets: assets.urls, demo: config.demoBanner && isDemoDatabase(db) });
+  // Before sign-in there's no family yet: the server's own timezone.
+  const view = (c: Context, csrf = ""): View => ({ parentName: null, csrf, tz: serverTimezone(deps.server), now: deps.now(), path: c.req.path, assets: assets.urls, demo: config.demoBanner && isDemoDatabase(deps.server) });
 
   const errorPage = (c: Context, status: 400 | 403 | 503, title: string, text: string) =>
     render(
@@ -179,7 +183,8 @@ export function oauthRoutes(deps: Deps, assets: Assets): Hono<{ Bindings: Bindin
     return c.redirect(url, 302);
   };
 
-  const scopeList = () => {
+  /** What the family lets AI apps read (Settings). */
+  const scopeList = (db: DB) => {
     const scopes = getSettings(db).aiScopes;
     return Object.entries(AI_SCOPES).filter(([k]) => scopes[k as keyof typeof AI_SCOPES]);
   };
@@ -207,9 +212,9 @@ export function oauthRoutes(deps: Deps, assets: Assets): Hono<{ Bindings: Bindin
     );
   };
 
-  const consentPage = (c: Context, p: AuthorizeParams, client: ClientInfo, parentName: string, csrf: string) => {
+  const consentPage = (c: Context, db: DB, p: AuthorizeParams, client: ClientInfo, parentName: string, csrf: string) => {
     pageHeaders(c, `'self' ${new URL(p.redirect_uri).origin}`);
-    const scopes = scopeList();
+    const scopes = scopeList(db);
     return render(
       c,
       <Layout view={view(c, csrf)} title="Connect an AI app" narrow>
@@ -271,19 +276,23 @@ export function oauthRoutes(deps: Deps, assets: Assets): Hono<{ Bindings: Bindin
       return redirectTo(c, callback(p, { error: "invalid_target", error_description: `resource must be ${resource}` }));
     }
 
-    let session = loadSession(db, cookie.get(c), deps.now());
+    // The cookie's family (tenancy.ts), and the session within it: the connection is that family's.
+    const family = familyOf.session(deps.server, cookie.get(c));
+    if (family?.disabled) return errorPage(c, 403, "Belay is turned off", FAMILY_OFF);
+    let db = family ? familyDb(deps.server, family.id) : null;
+    let session = db ? loadSession(db, cookie.get(c), deps.now()) : null;
     if (form && c.req.method === "POST") {
       if (!sameOrigin(c, config.publicUrl)) return errorPage(c, 403, "That didn't come from here", "For safety, approve the connection on this page.");
       const decision = first(form, "decision");
       if (decision) {
-        if (!session) return signInPage(c, p, client, "Sign in again to approve.");
-        if (!safeEqual(first(form, "_csrf"), session.csrf)) return consentPage(c, p, client, session.parent.name, session.csrf);
+        if (!session || !db) return signInPage(c, p, client, "Sign in again to approve.");
+        if (!safeEqual(first(form, "_csrf"), session.csrf)) return consentPage(c, db, p, client, session.parent.name, session.csrf);
         if (decision !== "approve") return redirectTo(c, callback(p, { error: "access_denied", error_description: "The parent didn't approve the connection" }));
         const code = randomToken(32);
         const now = deps.now();
         db.prepare(
-          `INSERT INTO oauth_codes (code_hash, client_id, client_name, redirect_uri, code_challenge, resource, scope, parent_id, created_at, expires_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO oauth_codes (family_id, code_hash, client_id, client_name, redirect_uri, code_challenge, resource, scope, parent_id, created_at, expires_at)
+           VALUES (@family, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(sha256(code), client.clientId, client.name, p.redirect_uri, p.code_challenge, resource, SCOPE, session.parent.id, now, now + CODE_TTL_MS);
         return redirectTo(c, callback(p, { code }));
       }
@@ -293,22 +302,27 @@ export function oauthRoutes(deps: Deps, assets: Assets): Hono<{ Bindings: Bindin
         const password = typeof form.password === "string" ? form.password : "";
         const limited = [deps.limits.loginPerClient.check(ip), deps.limits.loginPerUser.check(username.toLowerCase())].some((v) => !v.ok);
         if (limited) return signInPage(c, p, client, "Too many tries. Wait 15 minutes, then try again.", 429);
-        const parent = await checkPassword(db, username, password);
-        if (!parent) {
+        // The username's family (usernames are the whole server's), and the password checked within it.
+        const found = familyOf.parentUsername(deps.server, username);
+        const theirs = found ? familyDb(deps.server, found.id) : null;
+        const parent = await checkPassword(theirs, username, password);
+        if (!parent || !theirs) {
           deps.limits.loginPerClient.hit(ip);
           deps.limits.loginPerUser.hit(username.toLowerCase());
           return signInPage(c, p, client, "That username and password don't match.", 401);
         }
+        if (found?.disabled) return errorPage(c, 403, "Belay is turned off", FAMILY_OFF);
         // A full parent session, like the sign-in page's: every parent hears of it at once (auth/signins.ts).
         const browser = browserKind(c.req.header("user-agent"));
-        const made = createSession(db, deps.now(), parent.id, browser);
+        const made = createSession(theirs, deps.now(), parent.id, browser);
         cookie.set(c, made.cookie);
-        signedIn(deps, { kind: "parent", parent, how: "ai_app", sessionId: made.id }, browser);
+        signedIn(deps, theirs, { kind: "parent", parent, how: "ai_app", sessionId: made.id }, browser);
+        db = theirs;
         session = { parent, csrf: made.csrf, idHash: sha256(made.cookie), id: made.id };
       }
     }
-    if (!session) return signInPage(c, p, client);
-    return consentPage(c, p, client, session.parent.name, session.csrf);
+    if (!session || !db) return signInPage(c, p, client);
+    return consentPage(c, db, p, client, session.parent.name, session.csrf);
   };
 
   app.get("/oauth/authorize", (c) => authorize(c, readParams((n) => c.req.query(n) ?? ""), null));
@@ -355,7 +369,10 @@ export function oauthRoutes(deps: Deps, assets: Assets): Hono<{ Bindings: Bindin
       if (!token) return fail("invalid_request", "refresh_token is required");
       const asked = params.get("resource");
       if (asked && canonicalResource(asked) !== canonicalResource(resource)) return fail("invalid_target", `resource must be ${resource}`);
-      const result = exchangeRefreshToken(db, token, now, params.get("client_id"));
+      // The token's family (tenancy.ts), and the token within it.
+      const family = familyOf.accessToken(deps.server, token);
+      if (family?.disabled) return fail("invalid_grant", FAMILY_OFF);
+      const result = family ? exchangeRefreshToken(familyDb(deps.server, family.id), token, now, params.get("client_id")) : ({ ok: false, reused: false } as const);
       if (!result.ok) {
         if (result.reused) deps.log("A refresh token was used twice: its connection was revoked.");
         return fail("invalid_grant", "The refresh token is invalid, expired or revoked");
@@ -370,6 +387,11 @@ export function oauthRoutes(deps: Deps, assets: Assets): Hono<{ Bindings: Bindin
     const verifier = params.get("code_verifier");
     if (!code || !redirectUri || !clientId || !verifier) return fail("invalid_request", "code, redirect_uri, client_id and code_verifier are required");
     if (!PKCE.test(verifier)) return fail("invalid_grant", "The code_verifier isn't valid");
+    // The code's family (tenancy.ts): the connection is made in it, and only it.
+    const family = familyOf.oauthCode(deps.server, code);
+    if (!family) return fail("invalid_grant", "The code is invalid or expired");
+    if (family.disabled) return fail("invalid_grant", FAMILY_OFF);
+    const db = familyDb(deps.server, family.id);
 
     return db.transaction(() => {
       const row = db
@@ -386,13 +408,13 @@ export function oauthRoutes(deps: Deps, assets: Assets): Hono<{ Bindings: Bindin
             used_at: number | null;
             grant_id: string | null;
           }
-        >("SELECT client_id, client_name, redirect_uri, code_challenge, resource, parent_id, expires_at, used_at, grant_id FROM oauth_codes WHERE code_hash = ?")
+        >("SELECT client_id, client_name, redirect_uri, code_challenge, resource, parent_id, expires_at, used_at, grant_id FROM oauth_codes WHERE oauth_codes.family_id = @family AND code_hash = ?")
         .get(sha256(code));
       if (!row || row.expires_at <= now) return fail("invalid_grant", "The code is invalid or expired");
       if (row.used_at !== null) {
         // A code used twice was stolen or replayed: end what it started.
-        if (row.grant_id) db.prepare("UPDATE oauth_grants SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").run(now, row.grant_id);
-        if (row.grant_id) db.prepare("DELETE FROM access_tokens WHERE grant_id = ?").run(row.grant_id);
+        if (row.grant_id) db.prepare("UPDATE oauth_grants SET revoked_at = ? WHERE oauth_grants.family_id = @family AND id = ? AND revoked_at IS NULL").run(now, row.grant_id);
+        if (row.grant_id) db.prepare("DELETE FROM access_tokens WHERE access_tokens.family_id = @family AND grant_id = ?").run(row.grant_id);
         return fail("invalid_grant", "The code was already used");
       }
       if (row.client_id !== clientId) return fail("invalid_grant", "client_id doesn't match");
@@ -412,7 +434,7 @@ export function oauthRoutes(deps: Deps, assets: Assets): Hono<{ Bindings: Bindin
         resource: row.resource,
         refreshAllowed,
       });
-      db.prepare("UPDATE oauth_codes SET used_at = ?, grant_id = ? WHERE code_hash = ?").run(now, grantId, sha256(code));
+      db.prepare("UPDATE oauth_codes SET used_at = ?, grant_id = ? WHERE oauth_codes.family_id = @family AND code_hash = ?").run(now, grantId, sha256(code));
       audit(db, now, { kind: "parent", parentId: row.parent_id }, "ai.connected", { detail: { client: row.client_name } });
       return c.json(issueTokens(db, now, { id: grantId, refreshAllowed, scope: SCOPE }));
     }).immediate();

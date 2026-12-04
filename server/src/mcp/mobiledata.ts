@@ -49,7 +49,7 @@ export const MOBILE_DATA_REMINDER =
 const amount = (bytes: number) => ({ bytes, words: bytesInWords(bytes) });
 
 export function registerMobileDataTools(server: McpServer, deps: Deps, caller: Caller): void {
-  const { db } = deps;
+  const { db } = caller;
   const ai: Changer = { kind: "ai", parentId: caller.parentId, clientName: caller.clientName };
   const ctx = (): PolicyContext => ({
     db,
@@ -268,7 +268,7 @@ export function registerMobileDataTools(server: McpServer, deps: Deps, caller: C
       if (nothing) return refusal(`Nothing to propose: ${nothing}`);
       const made = createProposal(db, now, row.id, proposed, reason, { parentId: caller.parentId, clientName: caller.clientName });
       const words = changeWords(made.proposal.change, null, phoneLabels(db, row.id));
-      if (!made.duplicate && deps.limits.noticesPerPhone.hit(row.id).ok) notifyParents(deps, proposalNotice(row.name, caller.clientName, words.gerund));
+      if (!made.duplicate && deps.limits.noticesPerPhone.hit(row.id).ok) notifyParents(deps, db, proposalNotice(row.name, caller.clientName, words.gerund));
       return result({
         phone: row.name,
         status: "proposed: waiting for a parent to approve or reject it",

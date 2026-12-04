@@ -84,8 +84,8 @@ describe("urgent problems with the server", () => {
   it("a restore drill's scratch copy tells nobody anything", async () => {
     const { t, push, sam } = await family();
     subscribe(t, sam.parent.id);
-    setDigest(t.deps.db, sam.parent.id, true, 19);
-    t.deps.db.prepare("INSERT INTO settings (key, value) VALUES (?, ?)").run(DRILL_KEY, JSON.stringify({ at: T0, from: "belay-2026-11-16.db.enc" }));
+    setDigest(t.db, sam.parent.id, true, 19);
+    t.deps.server.prepare("INSERT INTO settings (key, value) VALUES (?, ?)").run(DRILL_KEY, JSON.stringify({ at: T0, from: "belay-2026-11-16.db.enc" }));
     setOpsOptions(t.deps, { env: {}, scrypt: FAST_SCRYPT, disk: () => NEARLY_FULL });
     await opsTick(t.deps);
     t.advance(9 * HOUR);
@@ -98,7 +98,7 @@ describe("the daily summary", () => {
   it("is off by default", async () => {
     const { t, push, sam } = await family();
     subscribe(t, sam.parent.id);
-    expect(getDigest(t.deps.db)).toEqual({ hour: 19, parents: [] });
+    expect(getDigest(t.db)).toEqual({ hour: 19, parents: [] });
     t.advance(9 * HOUR);
     await opsTick(t.deps);
     expect(push.sent).toHaveLength(0);
@@ -106,7 +106,7 @@ describe("the daily summary", () => {
 
   it("goes to the parents who turned it on, at 7 PM family time, once a day, with counts and no names or kid text", async () => {
     const { t, push, sam, alex } = await family();
-    updateSettings(t.deps.db, { silentHours: 1 });
+    updateSettings(t.db, { silentHours: 1 });
     const phone = await enrollPhone(t, "Sam's phone");
     await deviceCall(t, phone.token, "requests", {
       requests: [{ id: "request-0001", kind: "app", package: "com.example.chat", label: "Chatter Box", reason: "Everyone in my class has it", asked_at: T0 }],
@@ -114,7 +114,7 @@ describe("the daily summary", () => {
     setOpsOptions(t.deps, { env: { BELAY_BACKUP_PASSPHRASE: "too short" }, scrypt: FAST_SCRYPT, disk: () => ({ freeBytes: 400e9, totalBytes: 500e9 }) });
     const samsLaptop = subscribe(t, sam.parent.id);
     const alexsPhone = subscribe(t, alex.parent.id);
-    setDigest(t.deps.db, sam.parent.id, true, 19);
+    setDigest(t.db, sam.parent.id, true, 19);
     await opsTick(t.deps);
     expect(push.sent).toHaveLength(0);
 
@@ -139,7 +139,7 @@ describe("the daily summary", () => {
     const { t, push, sam } = await family();
     const laptop = subscribe(t, sam.parent.id);
     const phone = await enrollPhone(t, "Sam's phone");
-    setDigest(t.deps.db, sam.parent.id, true, 8);
+    setDigest(t.db, sam.parent.id, true, 8);
     t.advance(22 * HOUR + 30 * MIN); // 8:30 AM the next day
     await deviceCall(t, phone.token, "checkin", { status: device({ device_time: t.now() }) });
     await opsTick(t.deps);
@@ -151,12 +151,12 @@ describe("the daily summary", () => {
 
   it("can be turned off again, and leaves out a parent who was removed", async () => {
     const { t, sam, alex } = await family();
-    setDigest(t.deps.db, sam.parent.id, true, 18);
-    expect(setDigest(t.deps.db, alex.parent.id, true, 7)).toEqual({ hour: 7, parents: [sam.parent.id, alex.parent.id] });
-    expect(setDigest(t.deps.db, sam.parent.id, false, 7)).toEqual({ hour: 7, parents: [alex.parent.id] });
-    t.deps.db.prepare("DELETE FROM parents WHERE id = ?").run(alex.parent.id);
-    expect(getDigest(t.deps.db)).toEqual({ hour: 7, parents: [] });
-    expect(() => setDigest(t.deps.db, sam.parent.id, true, 24)).toThrow();
+    setDigest(t.db, sam.parent.id, true, 18);
+    expect(setDigest(t.db, alex.parent.id, true, 7)).toEqual({ hour: 7, parents: [sam.parent.id, alex.parent.id] });
+    expect(setDigest(t.db, sam.parent.id, false, 7)).toEqual({ hour: 7, parents: [alex.parent.id] });
+    t.deps.server.prepare("DELETE FROM parents WHERE id = ?").run(alex.parent.id);
+    expect(getDigest(t.db)).toEqual({ hour: 7, parents: [] });
+    expect(() => setDigest(t.db, sam.parent.id, true, 24)).toThrow();
   });
 });
 

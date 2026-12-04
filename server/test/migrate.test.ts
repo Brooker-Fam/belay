@@ -1,12 +1,12 @@
 /** Upgrading a database from version 2 (Phase 2) or 4 (Phase 6) keeps what it holds. Made-up data only. */
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
-import { type DB, inOrder, loadMigrations, migrate } from "../src/db.js";
+import { type ServerDb, inOrder, loadMigrations, migrate } from "../src/db.js";
 
 const T = Date.UTC(2026, 10, 16, 15, 0, 0);
 
 /** A database as a Phase 2 server left it, with a parent and a phone. */
-function phase2(): DB {
+function phase2(): ServerDb {
   const db = new Database(":memory:");
   db.pragma("foreign_keys = ON");
   migrate(
@@ -59,6 +59,7 @@ describe("migration 3", () => {
     ]);
     expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'requests' ORDER BY name").all()).toEqual([
       { name: "requests_contact" },
+      { name: "requests_family" },
       { name: "requests_kind" },
       { name: "requests_package" },
       { name: "requests_received" },
@@ -86,7 +87,7 @@ describe("migration 3", () => {
 });
 
 /** A database as a Phase 6 server left it (schema 4), with a parent and a phone. */
-function phase6(): DB {
+function phase6(): ServerDb {
   const db = new Database(":memory:");
   db.pragma("foreign_keys = ON");
   migrate(
@@ -147,7 +148,7 @@ describe("migration 5 (screen time)", () => {
 });
 
 /** A database as a Phase 3 server left it (schema 5), with a parent and a phone. */
-function phase3(): DB {
+function phase3(): ServerDb {
   const db = phase6();
   migrate(
     db,
@@ -316,13 +317,14 @@ describe("migration 14 (caregivers)", () => {
     ]);
     expect(db.prepare("SELECT paused, pause_until, pause_note, pause_caregiver FROM policies").get()).toEqual({ paused: 1, pause_until: T + 3_600_000, pause_note: "Dinner", pause_caregiver: null });
     expect(db.prepare("SELECT id, client_name, caregiver_id, caregiver_name FROM commands").all()).toEqual([{ id: "c-1", client_name: "Claude", caregiver_id: null, caregiver_name: null }]);
-    // A caregiver's entry outlives their account, under their name.
-    db.prepare("INSERT INTO caregivers (id, name, can_status, can_pause, can_help, can_locate, access_from, ends_at, created_at, updated_at) VALUES ('cg-1', 'Grandma', 1, 1, 1, 0, ?, ?, ?, ?)").run(T, T + 86_400_000, T, T);
-    db.prepare("INSERT INTO audit_log (at, actor, device_id, action, caregiver_id, caregiver_name) VALUES (?, 'caregiver', 'phone-1', 'phone.paused', 'cg-1', 'Grandma')").run(T + 4);
+    // A caregiver's entry outlives their account, under their name (in the family migration 020 made).
+    const family = (db.prepare("SELECT id FROM families").get() as { id: string }).id;
+    db.prepare("INSERT INTO caregivers (family_id, id, name, can_status, can_pause, can_help, can_locate, access_from, ends_at, created_at, updated_at) VALUES (?, 'cg-1', 'Grandma', 1, 1, 1, 0, ?, ?, ?, ?)").run(family, T, T + 86_400_000, T, T);
+    db.prepare("INSERT INTO audit_log (family_id, at, actor, device_id, action, caregiver_id, caregiver_name) VALUES (?, ?, 'caregiver', 'phone-1', 'phone.paused', 'cg-1', 'Grandma')").run(family, T + 4);
     db.prepare("DELETE FROM caregivers WHERE id = 'cg-1'").run();
     expect(db.prepare("SELECT actor, caregiver_id, caregiver_name FROM audit_log WHERE id = 5").get()).toEqual({ actor: "caregiver", caregiver_id: null, caregiver_name: "Grandma" });
     // The index the activity page and the clean-up use is there again.
-    expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'audit_log'").all()).toEqual([{ name: "audit_log_at" }]);
+    expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'audit_log' ORDER BY name").all()).toEqual([{ name: "audit_log_at" }, { name: "audit_log_family" }]);
   });
 });
 
@@ -346,7 +348,10 @@ describe("migration 18 (each session's browser: the second bypass audit's B1)", 
     expect(rows.every((r) => /^[0-9a-f]{32}$/.test(r.id))).toBe(true);
     expect(new Set(rows.map((r) => r.id)).size).toBe(2);
     // An id is one session's only.
-    expect(() => db.prepare("INSERT INTO sessions (id_hash, id, parent_id, csrf, created_at, expires_at) VALUES ('hash-3', ?, 'parent-1', 'csrf', ?, ?)").run(rows[0]?.id, T, T + 1)).toThrow(/UNIQUE/);
+    const family = (db.prepare("SELECT id FROM families").get() as { id: string }).id;
+    expect(() =>
+      db.prepare("INSERT INTO sessions (family_id, id_hash, id, parent_id, csrf, created_at, expires_at) VALUES (?, 'hash-3', ?, 'parent-1', 'csrf', ?, ?)").run(family, rows[0]?.id, T, T + 1),
+    ).toThrow(/UNIQUE/);
   });
 });
 

@@ -1,14 +1,15 @@
 /** Starts the Belay server. Configuration comes from the environment (docs/server.md). */
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
-import { parentCount, newSetupToken } from "./auth/parents.js";
+import { newSetupToken } from "./auth/parents.js";
 import { ConfigError, loadConfig } from "./config.js";
-import { type DB, openDatabase } from "./db.js";
+import { type ServerDb, openDatabase } from "./db.js";
 import { makeDeps } from "./deps.js";
 import { cleanAgentTemp } from "./family/agent.js";
 import { cleanUp } from "./maintenance.js";
 import { serveDegraded } from "./ops/degraded.js";
 import { startOps } from "./ops/jobs.js";
+import { serverParentCount } from "./tenancy.js";
 
 function main(): void {
   let config;
@@ -21,7 +22,7 @@ function main(): void {
     }
     throw error;
   }
-  let db: DB;
+  let db: ServerDb;
   try {
     db = openDatabase(config.dataDir);
   } catch (error) {
@@ -32,7 +33,7 @@ function main(): void {
   const deps = makeDeps(config, db);
   const app = createApp(deps);
 
-  if (parentCount(db) === 0) {
+  if (serverParentCount(db) === 0) {
     const token = newSetupToken(db, Date.now());
     console.log(`No parent account yet. Open this link within 24 hours to create the first one:\n\n  ${config.publicUrl}/setup?token=${token}\n`);
   }

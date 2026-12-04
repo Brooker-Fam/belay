@@ -34,7 +34,7 @@ const DAY = 86_400_000;
 
 async function setup() {
   const t = testServer();
-  const parent = await createParent(t.deps.db, t.now(), { name: "Sam", username: "sam", password: "correct horse battery staple" });
+  const parent = await createParent(t.db, t.now(), { name: "Sam", username: "sam", password: "correct horse battery staple" });
   const phone = await enrollPhone(t, "Sam's phone");
   await deviceCall(
     t,
@@ -43,17 +43,17 @@ async function setup() {
     snapshot([pkg("com.example.maps", { label: "Trail Maps" }), pkg("com.example.chat", { label: "Chatter Box" }), pkg("com.android.settings", { system: true, source: "preinstalled" })], T0),
   );
   const woke: string[] = [];
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now(), changed: (id) => woke.push(id) });
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now(), changed: (id) => woke.push(id) });
   const sam = { kind: "parent", parentId: parent.id } as const;
   const claude = { kind: "ai", parentId: parent.id, clientName: "Claude" } as const;
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   const decisions = () => Object.fromEntries(policy().apps.decisions.map((d) => [d.package, d.state]));
   /** A new app arrives after the rules were set, so it has no decision. */
   const install = async (name: string) => {
     await deviceCall(t, phone.token, "events", { events: [event("installed", name, { to: { code: 1 }, happened_at: t.now() - 1000, detected_at: t.now() })] });
   };
   const ask = (id: string, name: string, reason: string | null = null) =>
-    saveRequests(t.deps.db, phone.deviceId, [{ id, kind: "app", package: name, label: name.split(".").at(-1) ?? name, reason, asked_at: t.now() }], t.now());
+    saveRequests(t.db, phone.deviceId, [{ id, kind: "app", package: name, label: name.split(".").at(-1) ?? name, reason, asked_at: t.now() }], t.now());
   return { t, parent, phone, ctx, sam, claude, woke, policy, decisions, install, ask };
 }
 
@@ -80,7 +80,7 @@ describe("the policy", () => {
     t.advance(MIN);
     expect(setNewApps(ctx(), phone.deviceId, "ask", sam).version).toBe(2);
     expect(policy()).toMatchObject({ version: 2, issued_at: t.now(), support_message: "Ask Mom or Dad" });
-    expect(policyVersion(t.deps.db, phone.deviceId)).toBe(2);
+    expect(policyVersion(t.db, phone.deviceId)).toBe(2);
     expect(woke).toEqual([phone.deviceId, phone.deviceId]);
   });
 
@@ -88,7 +88,7 @@ describe("the policy", () => {
     const { t, phone, ctx, sam, claude } = await setup();
     protect(ctx(), phone.deviceId, sam);
     decideApp(ctx(), phone.deviceId, "com.example.chat", "blocked", claude, { note: "Strangers can message" });
-    const log = listAudit(t.deps.db, { limit: 10, includeReads: false });
+    const log = listAudit(t.db, { limit: 10, includeReads: false });
     expect(log[0]).toMatchObject({ actor: "ai", clientName: "Claude", parentName: "Sam", action: "app.blocked", detail: { package: "com.example.chat", label: "Chatter Box", version: 2 } });
     expect(log[1]).toMatchObject({ actor: "parent", parentName: "Sam", action: "policy.protected", detail: { grandfathered: 2, version: 1 } });
   });
@@ -99,7 +99,7 @@ describe("turning protection on", () => {
     const { t, phone, ctx, sam, policy, decisions } = await setup();
     expect(protect(ctx(), phone.deviceId, sam)).toMatchObject({ version: 1, result: { grandfathered: 2, alreadyOn: false } });
     expect(decisions()).toEqual({ "com.example.chat": "allowed", "com.example.maps": "allowed" });
-    expect(currentDecision(t.deps.db, phone.deviceId, "com.example.maps")).toMatchObject({ decidedBy: "grandfathered", parentName: "Sam" });
+    expect(currentDecision(t.db, phone.deviceId, "com.example.maps")).toMatchObject({ decidedBy: "grandfathered", parentName: "Sam" });
     const p = policy();
     expect(p.apps.new_apps).toBe("ask");
     expect(p.restrictions).toEqual({
@@ -117,7 +117,7 @@ describe("turning protection on", () => {
     });
     expect(p.web).toEqual({ private_dns: "family-filter-dns.cleanbrowsing.org", chrome: SAFE_CHROME, hide_browsers: false });
     expect(p.frp_accounts).toEqual([]);
-    expect(getRules(t.deps.db, phone.deviceId).protectedAt).toBe(t.now());
+    expect(getRules(t.db, phone.deviceId).protectedAt).toBe(t.now());
   });
 
   it("is one step: doing it again changes nothing", async () => {
@@ -174,7 +174,7 @@ describe("new apps", () => {
     expect(setNewApps(ctx(), phone.deviceId, "ask", sam).result).toEqual({ firstTime: false, grandfathered: 1, stillWaiting: 1 });
     expect(decisions()["com.example.drawing"]).toBe("allowed");
     expect(decisions()["com.example.game"]).toBeUndefined();
-    expect(currentDecision(t.deps.db, phone.deviceId, "com.example.drawing")).toMatchObject({ decidedBy: "grandfathered" });
+    expect(currentDecision(t.db, phone.deviceId, "com.example.drawing")).toMatchObject({ decidedBy: "grandfathered" });
   });
 
   it("switching back to ask, a parent chooses which apps keep working", async () => {
@@ -187,7 +187,7 @@ describe("new apps", () => {
     setNewApps(ctx(), phone.deviceId, "allow", sam);
     t.advance(MIN);
     await install("com.example.drawing");
-    expect(askAgainSummary(t.deps.db, phone.deviceId)).toMatchObject({
+    expect(askAgainSummary(t.db, phone.deviceId)).toMatchObject({
       since: t.now() - MIN,
       installedMeanwhile: [{ package: "com.example.drawing" }],
       waitingBefore: [{ package: "com.example.game" }],
@@ -198,9 +198,9 @@ describe("new apps", () => {
     expect(decisions()).toMatchObject({ "com.example.game": "allowed" });
     expect(decisions()["com.example.drawing"]).toBeUndefined();
     expect(decisions()["com.example.elsewhere"]).toBeUndefined();
-    expect(currentDecision(t.deps.db, phone.deviceId, "com.example.game")).toMatchObject({ decidedBy: "parent", parentName: "Sam" });
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")).toMatchObject({ status: "approved", answeredBy: "Sam" });
-    expect(askAgainSummary(t.deps.db, phone.deviceId)).toBeNull();
+    expect(currentDecision(t.db, phone.deviceId, "com.example.game")).toMatchObject({ decidedBy: "parent", parentName: "Sam" });
+    expect(getRequest(t.db, phone.deviceId, "request-0001")).toMatchObject({ status: "approved", answeredBy: "Sam" });
+    expect(askAgainSummary(t.db, phone.deviceId)).toBeNull();
   });
 
   it("protection turned off and on again follows the same rule", async () => {
@@ -210,7 +210,7 @@ describe("new apps", () => {
     await install("com.example.game");
     t.advance(MIN);
     unprotect(ctx(), phone.deviceId, sam);
-    expect(getRules(t.deps.db, phone.deviceId)).toMatchObject({ newApps: "allow", askFirstAt: T0 });
+    expect(getRules(t.db, phone.deviceId)).toMatchObject({ newApps: "allow", askFirstAt: T0 });
     t.advance(MIN);
     await install("com.example.drawing");
     t.advance(MIN);
@@ -227,12 +227,12 @@ describe("new apps", () => {
     ask("request-chat-0001", "com.example.newchat");
     t.advance(MIN);
     // A weekend trip: an AI app proposes letting new apps run, and a parent approves.
-    const trip = createProposal(t.deps.db, t.now(), phone.deviceId, { kind: "new_apps_allow" }, "Weekend trip, lots of new apps", { parentId: parent.id, clientName: "Claude" });
+    const trip = createProposal(t.db, t.now(), phone.deviceId, { kind: "new_apps_allow" }, "Weekend trip, lots of new apps", { parentId: parent.id, clientName: "Claude" });
     expect(approveProposal(ctx(), trip.proposal.id, parent.id).ok).toBe(true);
     t.advance(2 * DAY);
     setNewApps(ctx(), phone.deviceId, "ask", sam); // Monday: back to ask
-    expect(currentDecision(t.deps.db, phone.deviceId, "com.example.newchat")).toBeNull();
-    expect(getRequest(t.deps.db, phone.deviceId, "request-chat-0001")?.status).toBe("pending");
+    expect(currentDecision(t.db, phone.deviceId, "com.example.newchat")).toBeNull();
+    expect(getRequest(t.db, phone.deviceId, "request-chat-0001")?.status).toBe("pending");
   });
 
   it("keeps every decision, so the history says why", async () => {
@@ -242,12 +242,12 @@ describe("new apps", () => {
     decideApp(ctx(), phone.deviceId, "com.example.chat", "blocked", claude, { note: "Strangers can message" });
     t.advance(MIN);
     decideApp(ctx(), phone.deviceId, "com.example.chat", "undecided", { kind: "server" });
-    expect(decisionHistory(t.deps.db, phone.deviceId, "com.example.chat").map((d) => [d.state, d.decidedBy, d.clientName, d.note])).toEqual([
+    expect(decisionHistory(t.db, phone.deviceId, "com.example.chat").map((d) => [d.state, d.decidedBy, d.clientName, d.note])).toEqual([
       ["undecided", "server", null, null],
       ["blocked", "ai", "Claude", "Strangers can message"],
       ["allowed", "grandfathered", null, null],
     ]);
-    expect(currentDecision(t.deps.db, phone.deviceId, "com.example.chat")).toBeNull();
+    expect(currentDecision(t.db, phone.deviceId, "com.example.chat")).toBeNull();
   });
 });
 
@@ -404,7 +404,7 @@ describe("the kid's requests in the policy", () => {
     await install("com.example.game");
     ask("request-0001", "com.example.game");
     decideApp(ctx(), phone.deviceId, "com.example.game", "allowed", sam);
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")).toMatchObject({ status: "approved", answeredBy: "Sam" });
+    expect(getRequest(t.db, phone.deviceId, "request-0001")).toMatchObject({ status: "approved", answeredBy: "Sam" });
   });
 
   it("don't change the version when they arrive: the phone knows its own", async () => {

@@ -40,7 +40,7 @@ describe("Getting started on the Phones page", () => {
   it("is a new family's first page, from setting up: no phone yet, and the card the first thing on it", async () => {
     const t = testServer();
     setOpsOptions(t.deps, { env: {} });
-    const token = newSetupToken(t.deps.db, t.now());
+    const token = newSetupToken(t.deps.server, t.now());
     const setup = await postForm(t, "/setup", { token, name: "Sam", username: "sam", password: PASSWORD, repeat: PASSWORD, timezone: "America/New_York" });
     expect(setup.status).toBe(302);
     expect(setup.headers.get("location")).toBe("/");
@@ -83,7 +83,7 @@ describe("Getting started on the Phones page", () => {
     await f.form(`/devices/${phone.deviceId}/protect`);
     await f.applied(phone);
     browserFor(f.t, f.sam.parent.id, () => []);
-    createPersonalToken(f.t.deps.db, f.t.now(), f.sam.parent.id, "Claude <i>Code</i>", MCP);
+    createPersonalToken(f.t.db, f.t.now(), f.sam.parent.id, "Claude <i>Code</i>", MCP);
     setOpsOptions(f.t.deps, { env: { BELAY_BACKUP_PASSPHRASE: "too short" } });
     const { html } = await f.page();
     expect(structureProblems(html)).toEqual([]);
@@ -180,7 +180,7 @@ describe("Getting started on the Phones page", () => {
     expect((await f.page("/", f.alex)).html).toContain('<h2 id="start-title" class="in-card">Getting started</h2>');
     // Hiding again changes nothing, and logs nothing.
     await f.form("/start/hide");
-    const log = () => listAudit(f.t.deps.db, { limit: 50, includeReads: false }).filter((e) => e.action.startsWith("start."));
+    const log = () => listAudit(f.t.db, { limit: 50, includeReads: false }).filter((e) => e.action.startsWith("start."));
     expect(log().map((e) => [e.action, e.parentName])).toEqual([["start.hidden", "Sam"]]);
     expect((await f.page("/activity")).html).toContain("hid Getting started on their Phones page");
     // Settings brings it back.

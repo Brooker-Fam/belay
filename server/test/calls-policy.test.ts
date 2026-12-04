@@ -24,13 +24,13 @@ const STRANGER = "+15555550199";
 
 async function family() {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Alex's phone");
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
   const parent = { kind: "parent", parentId: sam.parent.id } as const;
   const ai = { kind: "ai", parentId: sam.parent.id, clientName: "Claude" } as const;
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   return { t, sam, phone, ctx, parent, ai, policy };
 }
 
@@ -54,7 +54,7 @@ describe("the policy's calls", () => {
     const { t, phone, ctx, parent, policy } = await family();
     const done = setCalls(ctx(), phone.deviceId, { enabled: false }, parent);
     expect(done).toMatchObject({ changed: false, version: 0 });
-    expect(t.deps.db.prepare("SELECT COUNT(*) AS n FROM call_settings").get()).toEqual({ n: 0 });
+    expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM call_settings").get()).toEqual({ n: 0 });
     expect(policy().version).toBe(0);
   });
 
@@ -138,7 +138,7 @@ describe("the policy's calls", () => {
     const done = saveContact(ctx(), phone.deviceId, { name: "Neighbor", numbers: [STRANGER], calls: true, texts: true, parent: false }, parent);
     expect(done.result.unblocked).toEqual([STRANGER]);
     expect(policy()).toMatchObject({ blocked_numbers: [], contacts: [{ name: "Neighbor", numbers: [STRANGER] }] });
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({
       actor: "parent",
       action: "calls.changed",
       detail: { changes: ['Add "Neighbor" (+15555550199) as a contact, who can call and text', "Unblock +15555550199"], unblocked: [STRANGER] },
@@ -149,14 +149,14 @@ describe("the policy's calls", () => {
     const { t, phone, ctx, parent, policy } = await family();
     setCalls(ctx(), phone.deviceId, { enabled: true, log: true }, parent);
     await deviceCall(t, phone.token, "calls", { calls: [{ id: "call-00000001", at: t.now(), direction: "out", number: "+15555550177", duration_s: 60, outcome: "answered" }] });
-    expect(t.deps.db.prepare("SELECT COUNT(*) AS n FROM call_records").get()).toEqual({ n: 1 });
+    expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM call_records").get()).toEqual({ n: 1 });
     setPrivateNumber(ctx(), phone.deviceId, "+1 555 555 0177", true, parent);
     expect(policy().private_numbers).toEqual(["+15555550177"]);
-    expect(t.deps.db.prepare("SELECT COUNT(*) AS n FROM call_records").get()).toEqual({ n: 0 });
+    expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM call_records").get()).toEqual({ n: 0 });
     expect(() => setPrivateNumber(ctx(), phone.deviceId, "988", true, parent)).toThrow("Calls and texts with 988 are always private");
     // The activity log says how many, never which: they're private.
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]?.detail).toMatchObject({ changes: ["Never record a private number"] });
-    expect(JSON.stringify(listAudit(t.deps.db, { limit: 10, includeReads: false }))).not.toContain("+15555550177");
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]?.detail).toMatchObject({ changes: ["Never record a private number"] });
+    expect(JSON.stringify(listAudit(t.db, { limit: 10, includeReads: false }))).not.toContain("+15555550177");
     expect(setPrivateNumber(ctx(), phone.deviceId, "+15555550177", false, parent).result.was).toBe(true);
     expect(policy().private_numbers).toEqual([]);
   });
@@ -171,7 +171,7 @@ describe("the policy's calls", () => {
     ];
     expect(versions).toEqual([1, 2, 3]);
     expect(policy().version).toBe(3);
-    expect(listAudit(t.deps.db, { limit: 3, includeReads: false }).map((e) => [e.actor, e.action])).toEqual([
+    expect(listAudit(t.db, { limit: 3, includeReads: false }).map((e) => [e.actor, e.action])).toEqual([
       ["server", "calls.changed"],
       ["server", "calls.changed"],
       ["server", "calls.on"],
@@ -213,31 +213,31 @@ describe("who may change calls", () => {
   it("a proposal: approved in the parent's name, or out of date when what it changes changed, with nothing applied", async () => {
     const { t, sam, phone, ctx, parent, policy } = await family();
     setCalls(ctx(), phone.deviceId, { enabled: true, mode: "contacts" }, parent);
-    const current = sideOf(t.deps.db, phone.deviceId);
+    const current = sideOf(t.db, phone.deviceId);
     const gran = { id: "c-gran-000001", name: "Grandma", numbers: ["+15555550123"], calls: true, texts: true, parent: false };
     const patch = patchOf(current, { ...current, rules: { ...current.rules, unknown: "ring" }, contacts: [gran] });
-    const made = createProposal(t.deps.db, t.now(), phone.deviceId, { kind: "calls", patch }, "Grandma got a new phone", { parentId: sam.parent.id, clientName: "Claude" });
+    const made = createProposal(t.db, t.now(), phone.deviceId, { kind: "calls", patch }, "Grandma got a new phone", { parentId: sam.parent.id, clientName: "Claude" });
     expect(changeWords(made.proposal.change, null)).toEqual({
       title: "Change calls: callers who aren't contacts ring (they go to voicemail now) (and 1 more change)",
       gerund: "changing calls: callers who aren't contacts ring (they go to voicemail now) (and 1 more change)",
     });
-    expect(getProposal(t.deps.db, made.proposal.id)?.change).toEqual({ kind: "calls", patch });
+    expect(getProposal(t.db, made.proposal.id)?.change).toEqual({ kind: "calls", patch });
     const v = policy().version;
     expect(approveProposal(ctx(), made.proposal.id, sam.parent.id)).toMatchObject({ ok: true });
     expect(policy()).toMatchObject({ version: v + 1, calls: { unknown: "ring" }, contacts: [{ id: "c-gran-000001", name: "Grandma" }] });
-    expect(listAudit(t.deps.db, { limit: 2, includeReads: false }).map((e) => [e.actor, e.action, e.detail?.proposal])).toEqual([
+    expect(listAudit(t.db, { limit: 2, includeReads: false }).map((e) => [e.actor, e.action, e.detail?.proposal])).toEqual([
       ["parent", "proposal.approved", undefined],
       ["parent", "calls.changed", made.proposal.id],
     ]);
 
     // Out of date: a parent changed the rule it changes since.
-    const later = sideOf(t.deps.db, phone.deviceId);
-    const second = createProposal(t.deps.db, t.now(), phone.deviceId, { kind: "calls", patch: patchOf(later, { ...later, rules: { ...later.rules, outgoing: "any", withheld: "ring" } }) }, "x", {
+    const later = sideOf(t.db, phone.deviceId);
+    const second = createProposal(t.db, t.now(), phone.deviceId, { kind: "calls", patch: patchOf(later, { ...later, rules: { ...later.rules, outgoing: "any", withheld: "ring" } }) }, "x", {
       parentId: sam.parent.id,
       clientName: "Claude",
     });
     setCalls(ctx(), phone.deviceId, { withheld: "reject" }, parent);
-    expect(outdatedBecause(t.deps.db, getProposal(t.deps.db, second.proposal.id)!, t.now())).toBe("The phone's call rules changed after this was proposed.");
+    expect(outdatedBecause(t.db, getProposal(t.db, second.proposal.id)!, t.now())).toBe("The phone's call rules changed after this was proposed.");
     const before = policy();
     expect(approveProposal(ctx(), second.proposal.id, sam.parent.id)).toMatchObject({ ok: false, outdated: true });
     expect(policy()).toEqual(before);
@@ -246,11 +246,11 @@ describe("who may change calls", () => {
   it("a proposal that changes nothing now isn't one to approve", async () => {
     const { t, sam, phone, ctx, parent } = await family();
     setCalls(ctx(), phone.deviceId, { enabled: true }, parent);
-    const current = sideOf(t.deps.db, phone.deviceId);
+    const current = sideOf(t.db, phone.deviceId);
     const patch = patchOf(current, { ...current, rules: { ...current.rules, quiet: true } });
-    const made = createProposal(t.deps.db, t.now(), phone.deviceId, { kind: "calls", patch }, "x", { parentId: sam.parent.id, clientName: "Claude" });
+    const made = createProposal(t.db, t.now(), phone.deviceId, { kind: "calls", patch }, "x", { parentId: sam.parent.id, clientName: "Claude" });
     setCalls(ctx(), phone.deviceId, { quiet: true }, parent);
-    expect(outdatedBecause(t.deps.db, getProposal(t.deps.db, made.proposal.id)!, t.now())).toBe("The phone's calls are already like that.");
+    expect(outdatedBecause(t.db, getProposal(t.db, made.proposal.id)!, t.now())).toBe("The phone's calls are already like that.");
   });
 });
 
@@ -261,7 +261,7 @@ describe("when Belay isn't the phone app", () => {
       deviceCall(t, phone.token, "checkin", { status: device({ enforcement: { policy_version: 0, ...(calls ? { calls } : {}) } }) });
     await report({ dialer: false, problem: "Calls are going through the phone's own app" });
     // Calls off: the phone's report about calls means nothing.
-    const view = () => getDevice(t.deps.db, phone.deviceId, getSettings(t.deps.db), t.now());
+    const view = () => getDevice(t.db, phone.deviceId, getSettings(t.db), t.now());
     expect(view()?.problems.map((p) => p.code)).not.toContain("calls_not_dialer");
     setCalls(ctx(), phone.deviceId, { enabled: true }, parent);
     expect(view()?.problems).toEqual(
