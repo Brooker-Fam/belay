@@ -3,6 +3,7 @@ import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
 import { googleRedirectUri } from "./auth/google.js";
 import { newSetupToken } from "./auth/parents.js";
+import { dollars } from "./chat/prices.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { type ServerDb, openDatabase } from "./db.js";
 import { makeDeps } from "./deps.js";
@@ -15,7 +16,7 @@ import { familyCount, googleOnlyParentCount, needsSetup, operatorFamily } from "
 function main(): void {
   let config;
   try {
-    // A setting that's off because it's set wrong (Sign in with Google's) is said, and the server runs.
+    // A setting that's off because it's set wrong (Sign in with Google's, the chat's) is said, and the server runs.
     config = loadConfig(process.env, (message) => {
       console.warn(message);
     });
@@ -58,6 +59,13 @@ function main(): void {
         `${googleOnly} parent${googleOnly === 1 ? " signs" : "s sign"} in only with Google, and Sign in with Google is off: set BELAY_GOOGLE_CLIENT_ID and BELAY_GOOGLE_CLIENT_SECRET, or give them a password with the reset-password command (docs/server.md).`,
       );
     }
+  }
+
+  if (config.chat) {
+    const b = config.chat.budgets;
+    console.log(
+      `Belay's chat is on, with ${config.chat.model} through Vercel's AI Gateway: at most ${dollars(b.familyDaily)} a day and ${dollars(b.familyMonthly)} a month for each family, and ${dollars(b.serverMonthly)} a month for the server.`,
+    );
   }
 
   // A caregiver's access that ended gives their phones new policies: each phone's long-poll wakes.
