@@ -239,6 +239,19 @@ export const PermissionChips: FC<{ permissions: string[]; highlight?: string[] }
   </>
 );
 
+/**
+ * A long page's less-used section: its heading, then the rest. app.js folds the rest away under
+ * the heading, which it makes a button (a row to tap), and keeps it open when it's `open` (it has
+ * something wrong in it), when the address points into it, or when a form on the page came back
+ * with a problem. Without app.js it's open, as any section.
+ */
+export const Fold: FC<PropsWithChildren<{ heading: Child; open?: boolean }>> = ({ heading, open, children }) => (
+  <section class="fold" data-open={open ? "" : undefined}>
+    {heading}
+    <div class="fold-body">{children}</div>
+  </section>
+);
+
 /** For a long page: its sections, folded away until wanted, so a phone needn't scroll past the rest. */
 export const OnThisPage: FC<{ links: (readonly [href: string, label: string])[] }> = ({ links }) => (
   <details class="jump">

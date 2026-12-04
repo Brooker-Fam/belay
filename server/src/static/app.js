@@ -100,6 +100,52 @@ if (more && moreLink) {
     open();
   }
 }
+// A long page's less-used sections (Fold, web/ui.tsx): each folds under its heading, whose words
+// become a button that opens and closes it. Without this file they're open. One the server marks
+// (something's wrong in it) stays open, and all of them when a form on the page came back with a
+// problem; one the address points into (a form's way back, a link on the page) opens.
+const folds = [...document.querySelectorAll("section.fold")];
+if (folds.length > 0) {
+  const toggleOf = (section) => section.querySelector(":scope > :first-child > .fold-toggle");
+  const setOpen = (section, open) => {
+    const toggle = toggleOf(section);
+    const body = section.querySelector(":scope > .fold-body");
+    if (!toggle || !body) return;
+    toggle.setAttribute("aria-expanded", String(open));
+    body.hidden = !open;
+  };
+  const cameBack = problem instanceof HTMLElement;
+  folds.forEach((section, i) => {
+    const heading = section.firstElementChild;
+    const body = section.querySelector(":scope > .fold-body");
+    if (!heading || !body || !/^H[2-6]$/.test(heading.tagName)) return;
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "fold-toggle";
+    if (!body.id) body.id = `fold-${i}`;
+    toggle.setAttribute("aria-controls", body.id);
+    toggle.append(...heading.childNodes);
+    heading.append(toggle);
+    section.classList.add("folds");
+    toggle.addEventListener("click", () => setOpen(section, toggle.getAttribute("aria-expanded") !== "true"));
+    setOpen(section, cameBack || section.hasAttribute("data-open"));
+  });
+  const reveal = () => {
+    let id = "";
+    try {
+      id = decodeURIComponent(location.hash.slice(1));
+    } catch {
+      return;
+    }
+    const target = id ? document.getElementById(id) : null;
+    const inside = target && target.closest("section.fold");
+    if (!inside) return;
+    for (let section = inside; section; section = section.parentElement && section.parentElement.closest("section.fold")) setOpen(section, true);
+    target.scrollIntoView();
+  };
+  window.addEventListener("hashchange", reveal);
+  reveal();
+}
 for (const box of document.querySelectorAll("input[data-select-all]")) {
   box.addEventListener("change", () => {
     for (const other of document.querySelectorAll(`input[name="${box.dataset.selectAll}"]`)) other.checked = box.checked;

@@ -9,7 +9,7 @@ import type { DeviceView } from "../../family/devices.js";
 import type { Handover } from "../../family/offbelay/store.js";
 import type { StageView } from "../../family/screentime/rules.js";
 import { formatAgo } from "../../time.js";
-import { Csrf, Layout, Notice, PostButton, Time, type View } from "../ui.js";
+import { Csrf, Fold, Layout, Notice, PostButton, Time, type View } from "../ui.js";
 
 export interface OffBelayData {
   device: DeviceView;
@@ -120,10 +120,12 @@ const HandedOver: FC<{ view: View; device: DeviceView; handover: Handover }> = (
   );
 };
 
-/** The phone page's Off belay section. */
+/**
+ * The phone page's Off belay section, folded under its heading as the page's other less-used ones
+ * are, and open once the phone is handed over: what's next is in it.
+ */
 export const OffBelaySection: FC<{ view: View; data: OffBelayData }> = ({ view, data }) => (
-  <>
-    <h2 id="off-belay">Off belay</h2>
+  <Fold heading={<h2 id="off-belay">Off belay</h2>} open={data.handover !== null}>
     <p class="muted small">
       When the kid is ready, the rules end in steps, each one yours: stop blocking (move the phone to Off belay, the last stage, and turn protection
       off), stop collecting, then hand the phone over. The phone shows the kid each step. AI apps can't take any of them.
@@ -137,7 +139,7 @@ export const OffBelaySection: FC<{ view: View; data: OffBelayData }> = ({ view, 
     </div>
     <h3 id="handover">Hand this phone over</h3>
     {data.handover ? <HandedOver view={view} device={data.device} handover={data.handover} /> : <HandOverForm view={view} data={data} />}
-  </>
+  </Fold>
 );
 
 /** The confirmation for stopping one category: exactly what goes, what changes on the phone, and what stays. */

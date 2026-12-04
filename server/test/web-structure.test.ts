@@ -12,8 +12,8 @@ import { addCaregiver } from "../src/family/caregivers/changes.js";
 import { createProposal } from "../src/family/proposals.js";
 import { listStages, phoneRules } from "../src/family/screentime/rules.js";
 import { updateSettings } from "../src/settings.js";
-import { browserFor, deviceCall, enrollPhone, event, fix, get, north, PASSWORD, pkg, postForm, signIn, snapshot, SPOT, testServer, T0, type TestServer } from "./helpers.js";
-import { parseHtml, elements, structureProblems, textOf } from "./html.js";
+import { browserFor, device, deviceCall, enrollPhone, event, fix, get, north, PASSWORD, pkg, postForm, signIn, snapshot, SPOT, testServer, T0, type TestServer } from "./helpers.js";
+import { elements, parseHtml, structureProblems, textOf, type El } from "./html.js";
 
 let t: TestServer;
 let cookie: string;
@@ -414,6 +414,44 @@ describe("every parent page's structure", () => {
       expect(box?.attrs.get("spellcheck"), id).toBe("false");
       expect(box?.attrs.get("inputmode"), id).toBe("text");
     }
+  });
+
+  it("a phone's page folds its less-used sections under their headings, and keeps one with a problem in it open", async () => {
+    // Each is its heading, then the rest: app.js makes the heading's words the button that folds the rest.
+    const isFold = (e: El) => e.tag === "section" && e.attrs.get("class") === "fold";
+    const folds = (html: string) =>
+      elements(parseHtml(html))
+        .filter(isFold)
+        .map((section) => {
+          const [heading, body, ...more] = section.children.filter((c): c is El => typeof c !== "string");
+          expect(heading?.tag).toMatch(/^h[23]$/);
+          expect(body?.tag).toBe("div");
+          expect(body?.attrs.get("class")).toBe("fold-body");
+          expect(more).toEqual([]);
+          return [heading?.attrs.get("id"), section.attrs.has("data-open")] as const;
+        });
+    const html = await page(base);
+    expect(folds(html).map(([id]) => id)).toEqual(["web", "network-logging", "locks", "maintenance", "hardening", "update", "facts", "off-belay", "manage"]);
+    // What a parent opens most isn't folded.
+    const every = elements(parseHtml(html));
+    for (const id of ["rules", "apps"]) {
+      const heading = every.find((e) => e.attrs.get("id") === id);
+      expect(heading?.tag, id).toBe("h2");
+      for (let p = heading?.parent; p; p = p.parent) expect(isFold(p), id).toBe(false);
+    }
+
+    const fresh = testServer();
+    const sam = await signIn(fresh);
+    const phone = await enrollPhone(fresh, "Kit's phone");
+    const at = `/devices/${phone.deviceId}`;
+    await postForm(fresh, `${at}/network`, { _csrf: sam.csrf, on: "1" }, { cookie: sam.cookie });
+    const open = async () => folds(await (await get(fresh, at, sam.cookie)).text()).filter(([, isOpen]) => isOpen).map(([id]) => id);
+    expect(await open()).toEqual([]);
+    await deviceCall(fresh, phone.token, "checkin", { status: device({ enforcement: { policy_version: 1, network_log: { enabled: true, paused: true } } }) });
+    expect(await open()).toEqual(["web", "network-logging"]);
+    // Disconnected, the next step is deleting it, under Manage.
+    expect((await postForm(fresh, `${at}/disconnect`, { _csrf: sam.csrf }, { cookie: sam.cookie })).status).toBe(302);
+    expect(await open()).toContain("manage");
   });
 
   it("a form's error is an alert, and the warnings that stand don't take the focus from it", async () => {

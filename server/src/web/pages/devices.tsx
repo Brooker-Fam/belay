@@ -5,13 +5,13 @@ import type { RecoveryState } from "../../family/recovery.js";
 import type { Command } from "../../family/commands.js";
 import { RESTRICTION_WORDS } from "../../family/android.js";
 import { type App, type Change, type Review, PERMISSION_NAMES, SOURCE_NAMES, playStoreUrl, versionText } from "../../family/apps.js";
-import { type DeviceView, patchAgeDays } from "../../family/devices.js";
+import { type DeviceView, type Problem, patchAgeDays } from "../../family/devices.js";
 import { type AskAgain, type Decision, LIMITS, type Rules } from "../../family/policy.js";
 import type { AppRequestView as RequestView } from "../../family/requests.js";
 import { formatAgo, formatDate, formatDuration } from "../../time.js";
 import { Hold } from "../art/holds.js";
 import { Icon, type IconName } from "../icons.js";
-import { Csrf, Layout, Notice, OnThisPage, PermissionChips, PostButton, Problems, StatusBadge, Time, type View } from "../ui.js";
+import { Csrf, Fold, Layout, Notice, OnThisPage, PermissionChips, PostButton, Problems, StatusBadge, Time, type View } from "../ui.js";
 import {
   HardeningCard,
   MaintenanceCard,
@@ -363,7 +363,7 @@ const AppItem: FC<{ app: App; deviceId: string; view: View; rule: AppRule; reque
         </label>
       )}
     </div>
-    <div>
+    <div class="app-main">
       <div class="row">
         <a class="name" href={`/devices/${deviceId}/apps/${encodeURIComponent(app.package)}`}>
           {app.label}
@@ -397,7 +397,7 @@ const AppItem: FC<{ app: App; deviceId: string; view: View; rule: AppRule; reque
 const RequestItem: FC<{ request: RequestView; view: View }> = ({ request, view }) => (
   <div class="app">
     <div></div>
-    <div>
+    <div class="app-main">
       <div class="row">
         <span class="name">{request.label}</span>
         <span class="chip waiting">Waiting for you</span>
@@ -427,6 +427,7 @@ export const DevicePage: FC<{
   const unreviewed = apps.filter((a) => a.unreviewed).length;
   const requestFor = new Map(phone.openRequests.map((r) => [r.package, r]));
   const tampering = device.problems.filter((p) => p.code === "tampering");
+  const problem = (code: Problem["code"]) => device.problems.some((p) => p.code === code);
   return (
     <Layout view={view} title={device.name}>
       <div class="row spread">
@@ -538,78 +539,87 @@ export const DevicePage: FC<{
       </form>
       {phone.beforeInstall.length > 0 && <BeforeInstall view={view} device={device} decisions={phone.beforeInstall} />}
 
-      <h2 id="web">Web</h2>
-      <WebCard view={view} device={device} rules={phone.rules} />
-      {network && (
-        <>
-          <h3 id="network-logging">Network logging</h3>
-          {network}
-        </>
-      )}
+      {/* The rest is set once and looked at now and then: each section folds under its heading (Fold),
+          and stays open while one of the phone's problems is about it, or it's the next step (Delete,
+          for a disconnected phone). */}
+      <Fold heading={<h2 id="web">Web</h2>} open={problem("network_log_paused")}>
+        <WebCard view={view} device={device} rules={phone.rules} />
+        {network && (
+          <Fold heading={<h3 id="network-logging">Network logging</h3>} open={problem("network_log_paused")}>
+            {network}
+          </Fold>
+        )}
+      </Fold>
 
-      <h2 id="locks">Settings the kid can't change</h2>
-      <RestrictionsCard view={view} device={device} rules={phone.rules} />
-      <h3 id="support">Message on blocked-app screens</h3>
-      <SupportCard view={view} device={device} rules={phone.rules} />
+      <Fold heading={<h2 id="locks">Settings the kid can't change</h2>}>
+        <RestrictionsCard view={view} device={device} rules={phone.rules} />
+        <h3 id="support">Message on blocked-app screens</h3>
+        <SupportCard view={view} device={device} rules={phone.rules} />
+      </Fold>
 
-      <h2 id="maintenance">Maintenance mode</h2>
-      <MaintenanceCard view={view} device={device} rules={phone.rules} />
+      <Fold heading={<h2 id="maintenance">Maintenance mode</h2>}>
+        <MaintenanceCard view={view} device={device} rules={phone.rules} />
+      </Fold>
 
-      <h2 id="hardening">Hardening</h2>
-      <HardeningCard view={view} device={device} rules={phone.rules} />
-      <RecoveryCard view={view} device={device} rules={phone.rules} recovery={phone.recovery} />
+      <Fold heading={<h2 id="hardening">Hardening</h2>} open={problem("recovery_used")}>
+        <HardeningCard view={view} device={device} rules={phone.rules} />
+        <RecoveryCard view={view} device={device} rules={phone.rules} recovery={phone.recovery} />
+      </Fold>
 
-      <h2 id="update">Updating Belay</h2>
-      <UpdateCard view={view} device={device} files={phone.agentFiles} />
+      <Fold heading={<h2 id="update">Updating Belay</h2>} open={problem("update_failed") || problem("update_silent")}>
+        <UpdateCard view={view} device={device} files={phone.agentFiles} />
+      </Fold>
 
-      <h2 id="facts">This phone</h2>
-      <div class="card">
-        <Facts device={device} view={view} />
-      </div>
+      <Fold heading={<h2 id="facts">This phone</h2>}>
+        <div class="card">
+          <Facts device={device} view={view} />
+        </div>
+      </Fold>
 
       {offBelay}
 
-      <h2 id="manage">Manage</h2>
-      <div class="card">
-        <form class="row" method="post" action={`/devices/${device.id}/rename`}>
-          <Csrf view={view} />
-          <label for="name">Name</label>
-          <input id="name" type="text" name="name" value={device.name} maxlength={60} required />
-          <button type="submit" class="quiet">
-            Rename
-          </button>
-        </form>
-      </div>
-      <div class="card">
-        <p>
-          <strong>Reconnect</strong>: after a factory reset, or if the phone says it's disconnected. Makes a new enrollment code for this phone and
-          keeps its history.
-        </p>
-        <PostButton view={view} action={`/devices/${device.id}/reconnect`} kind="quiet">
-          Make a reconnect code
-        </PostButton>
-      </div>
-      <div class="card danger-zone">
-        {device.revokedAt === null ? (
-          <>
-            <p>
-              <strong>Disconnect</strong>: the phone's access stops at once. Belay stays on the phone until it's reset. Its history stays here.
-            </p>
-            <PostButton view={view} action={`/devices/${device.id}/disconnect`} kind="danger" confirm={`Disconnect ${device.name}?`}>
-              Disconnect this phone
-            </PostButton>
-          </>
-        ) : (
-          <>
-            <p>
-              <strong>Delete</strong> everything recorded about this phone: its apps, changes and reviews.
-            </p>
-            <PostButton view={view} action={`/devices/${device.id}/delete`} kind="danger" confirm={`Delete ${device.name} and its history? This can't be undone.`}>
-              Delete this phone
-            </PostButton>
-          </>
-        )}
-      </div>
+      <Fold heading={<h2 id="manage">Manage</h2>} open={device.revokedAt !== null}>
+        <div class="card">
+          <form class="row" method="post" action={`/devices/${device.id}/rename`}>
+            <Csrf view={view} />
+            <label for="name">Name</label>
+            <input id="name" type="text" name="name" value={device.name} maxlength={60} required />
+            <button type="submit" class="quiet">
+              Rename
+            </button>
+          </form>
+        </div>
+        <div class="card">
+          <p>
+            <strong>Reconnect</strong>: after a factory reset, or if the phone says it's disconnected. Makes a new enrollment code for this phone and
+            keeps its history.
+          </p>
+          <PostButton view={view} action={`/devices/${device.id}/reconnect`} kind="quiet">
+            Make a reconnect code
+          </PostButton>
+        </div>
+        <div class="card danger-zone">
+          {device.revokedAt === null ? (
+            <>
+              <p>
+                <strong>Disconnect</strong>: the phone's access stops at once. Belay stays on the phone until it's reset. Its history stays here.
+              </p>
+              <PostButton view={view} action={`/devices/${device.id}/disconnect`} kind="danger" confirm={`Disconnect ${device.name}?`}>
+                Disconnect this phone
+              </PostButton>
+            </>
+          ) : (
+            <>
+              <p>
+                <strong>Delete</strong> everything recorded about this phone: its apps, changes and reviews.
+              </p>
+              <PostButton view={view} action={`/devices/${device.id}/delete`} kind="danger" confirm={`Delete ${device.name} and its history? This can't be undone.`}>
+                Delete this phone
+              </PostButton>
+            </>
+          )}
+        </div>
+      </Fold>
     </Layout>
   );
 };
