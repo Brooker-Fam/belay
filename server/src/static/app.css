@@ -152,6 +152,9 @@ main { max-width: 52rem; margin: 0 auto; padding: 20px 16px 32px; }
 main.narrow { max-width: 30rem; padding-top: 40px; }
 footer { max-width: 52rem; margin: 0 auto; padding: 8px 16px 24px; color: var(--muted); font-size: 0.875rem; }
 footer.narrow { max-width: 30rem; }
+/* A caregiver's pages: the header as narrow as the page under it. */
+header.top.narrow .bar { max-width: 30rem; }
+header.top.narrow + main.narrow { padding-top: 20px; }
 /* Headings in brand.css's rounded face where the device has one; the words in the system's. */
 h1, h2 { font-family: var(--bl-font-display); letter-spacing: -0.015em; text-wrap: balance; }
 h1 { font-size: 1.75rem; font-weight: 800; line-height: 1.15; margin: 4px 0 16px; }
@@ -195,6 +198,8 @@ th { font-size: 0.8125rem; color: var(--muted); font-weight: 650; }
 dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
 dl.facts dt { color: var(--muted); }
 dl.facts dd { margin: 0; }
+/* A caregiver's look at a phone: short facts, each beside its name on a phone too, then what they can do. */
+dl.facts.pairs { margin-bottom: 16px; }
 /* Fields one under another. A stack as tall as the card beside it keeps its rows at the top. */
 .stack { display: grid; gap: 10px; align-content: start; }
 label { font-weight: 600; font-size: 0.9375rem; }
@@ -407,6 +412,8 @@ section.folds > .fold-body { padding-top: 14px; }
   .change { grid-template-columns: 1fr; }
   dl.facts { grid-template-columns: 1fr; }
   dl.facts dt { margin-top: 6px; }
+  dl.facts.pairs { grid-template-columns: max-content minmax(0, 1fr); }
+  dl.facts.pairs dt { margin-top: 0; }
 }
 /* Activity's entries, on most phones, keep their times (that day's) in a narrow column. */
 @media (min-width: 22.5em) and (max-width: 560px) {
@@ -468,7 +475,7 @@ svg.hours g:hover .col { opacity: 0.8; }
 .days-picker input { width: 1.25em; height: 1.25em; margin: 0; }
 .by-day { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: 6px; }
 .by-day label { font-weight: 400; font-size: 0.85rem; }
-input[type=time], input[type=date] { font: inherit; color: inherit; background: var(--card); border: 1.5px solid var(--field); border-radius: 12px; padding: 10px 14px; min-height: 48px; }
+input[type=time], input[type=date], input[type=datetime-local] { font: inherit; color: inherit; background: var(--card); border: 1.5px solid var(--field); border-radius: 12px; padding: 10px 14px; min-height: 48px; }
 .rule { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .rule:last-child { border-bottom: none; }
 .chip.stage { background: var(--chip); color: var(--muted); }

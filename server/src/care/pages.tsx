@@ -46,7 +46,7 @@ export const CareLayout: FC<PropsWithChildren<{ view: CareView; title: string }>
     <body class={view.caregiverName === null ? "door" : undefined}>
       <DemoBanner view={view} />
       {view.caregiverName !== null && (
-        <header class="top">
+        <header class="top narrow">
           <div class="bar">
             <a class="brand" href="/care">
               <Mark size={28} />
@@ -192,7 +192,7 @@ export interface CarePhone {
 }
 
 const Status: FC<{ view: CareView; status: NonNullable<CarePhone["status"]> }> = ({ view, status }) => (
-  <dl>
+  <dl class="facts pairs">
     <dt>Online</dt>
     <dd>{status.online ? "Yes, now" : status.lastSeenAt ? `Not now: last heard from ${formatAgo(status.lastSeenAt, view.now)}` : "Not heard from yet"}</dd>
     <dt>Battery</dt>
