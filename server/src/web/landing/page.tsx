@@ -5,6 +5,7 @@
  * or the phone's own strings; the jokes are only jokes.
  */
 import type { FC } from "hono/jsx";
+import type { SignupState } from "../../auth/signup.js";
 import { Mark } from "../art/phone.js";
 import { DOCS } from "../pages/add.js";
 import { Game } from "./game.js";
@@ -17,7 +18,73 @@ export interface LandingView {
   publicUrl: string;
   route: Route;
   assets: { brand: string; art: string; css: string; js: string; icon: string };
+  /** Sign-up on this server now (auth/signup.ts's signupState), and who runs it (BELAY_OPERATOR). */
+  signup: { state: SignupState; operator: string | null };
+  /** The operator's privacy policy and terms (BELAY_PRIVACY_URL, BELAY_TERMS_URL), when they're set. */
+  legal: { privacy: string | null; terms: string | null };
 }
+
+/** Where the server hosts families (BELAY_SIGNUP open or invite): its sign-up page is /signup. */
+const hosting = (view: LandingView) => view.signup.state !== "closed";
+
+const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+
+/**
+ * The page's main button: sign-up where the server hosts families (web/routes.tsx serves it at
+ * /signup when this page has `/`), else sign in. Never a sign-up button with no sign-up behind it.
+ */
+const MainButton: FC<{ view: LandingView }> = ({ view }) =>
+  hosting(view) ? (
+    <a class="bl-btn bl-btn-primary" href="/signup">
+      Sign up
+    </a>
+  ) : (
+    <a class="bl-btn bl-btn-primary" href="/login">
+      Sign in
+    </a>
+  );
+
+const RUN_YOUR_OWN = "You can run your own Belay server instead: it's free and open source.";
+
+/** What sign-up is like here, in a sentence or three, in the sign-up page's own words (web/pages/auth.tsx). */
+const SignupNote: FC<{ view: LandingView }> = ({ view }) => {
+  const host = new URL(view.publicUrl).host;
+  const operator = view.signup.operator ?? "whoever runs it";
+  const canRead = "they can read it all, as whoever runs a server can.";
+  switch (view.signup.state) {
+    case "closed":
+      return (
+        <p class="ld-note">
+          Hosted accounts at {host} are in early testing, so sign-up isn't open. You can run your own Belay server today: it's free and open source.
+        </p>
+      );
+    case "open":
+      return (
+        <p class="ld-note">
+          {capital(operator)} runs {host}, and holds every family's data on it: {canRead} Hosted accounts are new, in early testing. {RUN_YOUR_OWN}
+        </p>
+      );
+    case "invite":
+      return (
+        <p class="ld-note">
+          Sign-up at {host} is by invitation: ask {operator} for a sign-up link. They run the server and hold every family's data on it: {canRead}{" "}
+          Hosted accounts are new, in early testing. {RUN_YOUR_OWN}
+        </p>
+      );
+    case "full":
+      return (
+        <p class="ld-note">
+          {host} has as many families as {operator} can take right now, so sign-up is closed. {RUN_YOUR_OWN}
+        </p>
+      );
+    case "not_set_up":
+      return (
+        <p class="ld-note">
+          Sign-up at {host} opens once {operator} has set it up. {RUN_YOUR_OWN}
+        </p>
+      );
+  }
+};
 
 export const TITLE = "Belay: parental controls your kid can see";
 export const DESCRIPTION =
@@ -91,9 +158,7 @@ const Hero: FC<{ view: LandingView }> = ({ view }) => (
         Works with your own AI app, like Claude, or none.
       </p>
       <div class="bl-actions ld-hero-actions">
-        <a class="bl-btn bl-btn-primary" href="/login">
-          Sign in
-        </a>
+        <MainButton view={view} />
         <a class="bl-btn bl-btn-secondary" href={`${DOCS}/server.md`}>
           Run it yourself
         </a>
@@ -102,10 +167,7 @@ const Hero: FC<{ view: LandingView }> = ({ view }) => (
         <a href={REPO}>The code, on GitHub</a>
         <a href={`${DOCS}/demo.md`}>Try the demo on your computer</a>
       </p>
-      <p class="ld-note">
-        Hosted accounts at {new URL(view.publicUrl).host} are in early testing, so sign-up isn't open. You can run your own Belay server today: it's free
-        and open source.
-      </p>
+      <SignupNote view={view} />
       <p class="ld-status">
         <span class="ld-status-grade">Route status: project</span> Built, and running end to end on the Android 17 emulator in CI. Not yet checked on a
         real Pixel.
@@ -393,7 +455,8 @@ const Privacy: FC = () => (
         <PitchLabel id="privacy" tape="sage" />
         <h2 id="privacy-title">Private by default, and open source</h2>
         <p class="bl-lede">
-          Your family's data stays on your Belay server. No ads, no trackers, no analytics and no crash-reporting tools, on the phone or the server.
+          Your family's data stays on its Belay server: your own, or one you sign up on. No ads, no trackers, no analytics and no crash-reporting tools, on
+          the phone or the server.
         </p>
       </div>
       <div class="ld-split-art">
@@ -418,8 +481,8 @@ const Privacy: FC = () => (
       <li class="bl-card">
         <h3>Where the server runs matters</h3>
         <p>
-          Run it yourself, and the data stays on a machine you choose. On a hosted server, whoever runs it can read what's stored there, and so can the
-          company whose machines it runs on: belaykids.com runs on Fly.io, which runs its disk and sees its traffic.
+          Run it yourself, and the data stays on a machine you choose. On a server someone else runs, like this one, whoever runs it can read what's stored
+          there, and so can the company whose machines it runs on, like Fly.io or Railway.
         </p>
       </li>
       <li class="bl-card">
@@ -437,7 +500,25 @@ const Privacy: FC = () => (
   </section>
 );
 
-const FAQS: [string, string][] = [
+/** "Can I sign up here?", as sign-up is on this server now. */
+function canSignUp(view: LandingView): string {
+  const operator = view.signup.operator ?? "whoever runs it";
+  const yourOwn = "You can run your own Belay server instead: the guide walks you through it, from a used Pixel 8 to a phone your kid uses.";
+  switch (view.signup.state) {
+    case "closed":
+      return "Not yet. Hosted accounts are in early testing. You can run your own Belay server today: the guide walks you through it, from a used Pixel 8 to a phone your kid uses.";
+    case "open":
+      return `Yes, with Sign up. ${capital(operator)} runs this server and holds every family's data on it, so read their privacy policy and terms first. Hosted accounts are new, in early testing. ${yourOwn}`;
+    case "invite":
+      return `With an invitation: ask ${operator} for a sign-up link. They run this server and hold every family's data on it. ${yourOwn}`;
+    case "full":
+      return `Not right now: this server has as many families as ${operator} can take. ${yourOwn}`;
+    case "not_set_up":
+      return `Not yet: sign-up opens once ${operator} has set this server up. ${yourOwn}`;
+  }
+}
+
+const faqs = (view: LandingView): [string, string][] => [
   [
     "Which phones does it work on?",
     "Android only: Belay is made for a used Pixel 8 on Android 17. It refuses anything older than Android 12, and so far only Android 17 has been checked, on the emulator. No iPhones.",
@@ -454,13 +535,10 @@ const FAQS: [string, string][] = [
     "Do I need an AI app?",
     "No. Everything is on the parent page. An AI app, like Claude, is optional: it reads what you allow, can tighten a rule, and can suggest loosening one, which waits for your tap.",
   ],
-  [
-    "Can I sign up here?",
-    "Not yet. Hosted accounts are in early testing. You can run your own Belay server today: the guide walks you through it, from a used Pixel 8 to a phone your kid uses.",
-  ],
+  ["Can I sign up here?", canSignUp(view)],
   [
     "Who can see my family's data?",
-    "You and the other parents you add; caregivers, only what you give them; whoever runs the machine your server is on; and, if you connect an AI app, its maker, for the kinds of data you allow. Your kid's phone lists what you can see.",
+    "You and the other parents you add; caregivers, only what you give them; whoever runs your Belay server, and the company whose machines it runs on; and, if you connect an AI app, its maker, for the kinds of data you allow. Your kid's phone lists what you can see.",
   ],
   [
     "Can my kid get around it?",
@@ -476,12 +554,12 @@ const FAQS: [string, string][] = [
   ],
 ];
 
-const Faq: FC = () => (
+const Faq: FC<{ view: LandingView }> = ({ view }) => (
   <section class="ld-pitch" id="faq" aria-labelledby="faq-title">
     <PitchLabel id="faq" tape="rose" />
     <h2 id="faq-title">Questions</h2>
     <div class="ld-faq">
-      {FAQS.map(([q, a]) => (
+      {faqs(view).map(([q, a]) => (
         <details class="ld-faq-item">
           <summary>{q}</summary>
           <p>{a}</p>
@@ -495,7 +573,7 @@ const Faq: FC = () => (
   </section>
 );
 
-const Footer: FC = () => (
+const Footer: FC<{ view: LandingView }> = ({ view }) => (
   <footer class="ld-summit" id="summit">
     <Summit />
     <p class="ld-summit-kicker" data-summit>
@@ -503,23 +581,32 @@ const Footer: FC = () => (
     </p>
     <h2 class="ld-summit-title">Off belay. Nice climbing.</h2>
     <div class="bl-actions ld-summit-actions">
-      <a class="bl-btn bl-btn-primary" href="/login">
-        Sign in
-      </a>
+      <MainButton view={view} />
       <a class="bl-btn bl-btn-secondary" href={`${DOCS}/server.md`}>
         Run it yourself
       </a>
     </div>
+    {hosting(view) && (
+      <p class="ld-summit-signin">
+        Signed up already? <a href="/login">Sign in</a>.
+      </p>
+    )}
     <nav class="ld-footer-nav" aria-label="More about Belay">
       <a href={`${DOCS}/guide.md`}>The setup guide</a>
       <a href={`${DOCS}/server.md`}>Running a server</a>
       <a href={`${DOCS}/demo.md`}>The demo</a>
-      <a href={`${DOCS}/privacy.md`}>Privacy</a>
+      <a href={`${DOCS}/privacy.md`}>What Belay keeps</a>
       <a href={`${DOCS}/threat-model.md`}>Threat model</a>
       <a href={`${DOCS}/mcp.md`}>AI apps and MCP</a>
       <a href={REPO}>The code</a>
       <a href="/care/login">Caregiver sign-in</a>
     </nav>
+    {(view.legal.privacy || view.legal.terms) && (
+      <p class="ld-legal ld-links">
+        {view.legal.privacy && <a href={view.legal.privacy}>Privacy policy</a>}
+        {view.legal.terms && <a href={view.legal.terms}>Terms</a>}
+      </p>
+    )}
     <p class="ld-fine">
       This page sets no cookies, loads nothing from other sites, and forgets your score when you leave. The kids, grown-ups, dogs and apps on it are made
       up. Belay is open source, under the Apache-2.0 license.
@@ -570,10 +657,10 @@ export const LandingPage: FC<{ view: LandingView }> = ({ view }) => {
             <Rack />
             <Kid kid={kid} />
             <Privacy />
-            <Faq />
+            <Faq view={view} />
           </div>
         </main>
-        <Footer />
+        <Footer view={view} />
         <div class="ld-altimeter" aria-hidden="true" hidden>
           <span class="ld-alt-m">0 m</span>
           <span class="ld-alt-p">The Warm-Up</span>

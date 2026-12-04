@@ -6,11 +6,16 @@
  * still sent to sign in. Nothing else changes: /login, /setup, invites, /care, OAuth, MCP and the
  * device API never come here.
  *
+ * Where the server hosts families (BELAY_SIGNUP open or invite), the sign-up page moves to
+ * /signup (web/routes.tsx) and this page's buttons lead there; otherwise they lead to sign in.
+ * Like every page, it links the operator's privacy policy and terms when they're set.
+ *
  * Its own CSS and JavaScript come from /static (brand.css, art.css, landing.css, landing.js),
  * under the same headers as every page. Unlike the parent pages it has no noindex: it's meant
  * to be found.
  */
 import { Hono } from "hono";
+import { signupState } from "../auth/signup.js";
 import type { Deps } from "../deps.js";
 import type { Assets } from "./assets.js";
 import { LandingPage } from "./landing/page.js";
@@ -26,10 +31,13 @@ export function landingRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
 
   app.get("/", (c, next) => {
     if (cookie.get(c) !== undefined) return next();
+    const { config } = deps;
     const view = {
-      publicUrl: deps.config.publicUrl,
+      publicUrl: config.publicUrl,
       route: newRoute(),
       assets: { ...assets.urls.landing, icon: assets.urls.icon },
+      signup: { state: signupState(deps.server, config), operator: config.operator },
+      legal: { privacy: config.privacyUrl, terms: config.termsUrl },
     };
     return render(c, <LandingPage view={view} />);
   });

@@ -984,6 +984,20 @@ describe("signing up with Google, where sign-up is open", () => {
     expect(sessionCookie(c)).toBeUndefined();
   });
 
+  it("cancelled at Google, goes back to sign-up: at /, or at /signup beside the page about Belay (BELAY_LANDING)", async () => {
+    for (const landing of [false, true]) {
+      const { t } = await hostedFamilies("open", { landing });
+      const b = browser(t, CHROME_ANDROID, "203.0.113.77");
+      const state = googlePage(await b.post("/signup/google", { name: "Robin", timezone: "UTC" })).searchParams.get("state") ?? "";
+      const back = await b.get(`/auth/google/callback?state=${state}&error=access_denied`);
+      expect(back.status).toBe(400);
+      const html = await words(back);
+      expect(html).toContain("You cancelled at Google, so nothing changed.");
+      expect(html).toContain(`<a class="go" href="${landing ? "/signup" : "/"}">Back to sign-up</a>`);
+      cleanLogs(t);
+    }
+  });
+
   it("isn't there where sign-up is by invitation or closed: Google never starts an account by itself there", async () => {
     const { t, google } = await hostedFamilies("invite");
     const landing = await words(await get(t, "/"));

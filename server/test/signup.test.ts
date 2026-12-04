@@ -1,8 +1,9 @@
 /**
  * Hosting families (docs/design/hosted-belay.md): the settings, open sign-up and sign-up by
  * invitation with the operator's links, their limits and the cap, a server for one family left as
- * it was, a parent deleting their family's Belay, and the operator's family commands. Made-up
- * families, people, addresses and phones only (sign-up with Google is in google.test.ts).
+ * it was, sign-up beside the page about Belay (BELAY_LANDING), a parent deleting their family's
+ * Belay, and the operator's family commands. Made-up families, people, addresses and phones only
+ * (sign-up with Google is in google.test.ts).
  */
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -417,6 +418,116 @@ describe("sign-up by invitation", () => {
     await signIn(t, "wren", "Wren");
     expect((await cli(t, ["signup-link", "--family", t.db.familyId])).code).toBe(1);
     expect((await cli(t, ["signup-link"])).code).toBe(0);
+  });
+});
+
+describe("sign-up beside the page about Belay (BELAY_LANDING)", () => {
+  /** Every way the two settings go together. */
+  const SETUPS = [
+    { signup: "closed", landing: false },
+    { signup: "open", landing: false },
+    { signup: "invite", landing: false },
+    { signup: "closed", landing: true },
+    { signup: "open", landing: true },
+    { signup: "invite", landing: true },
+  ] as const;
+
+  it.each(SETUPS)("sign-up $signup, page about Belay $landing: what / and /signup are, for a visitor and for a parent", async ({ signup, landing }) => {
+    const t = testServer({ config: { ...HOSTING, signup, landing } });
+    const wren = await signIn(t, "wren", "Wren");
+    const b = visitor(t);
+    const home = await b.get("/");
+    const signupPage = await b.get("/signup");
+    const login = await words(await b.get("/login"));
+    // A parent signed in has their Phones page at /, however it's set.
+    expect(await words(await get(t, "/", wren.cookie))).toContain("Sign out Wren");
+    const hosting = signup !== "closed";
+    if (landing) {
+      // The page about Belay, whatever sign-up is; its main buttons go where there's something.
+      expect(home.status).toBe(200);
+      const html = await words(home);
+      expect(html).toContain("Belay holds the rope");
+      expect(html).not.toContain('method="post"');
+      const main = hosting ? '<a class="bl-btn bl-btn-primary" href="/signup">Sign up</a>' : '<a class="bl-btn bl-btn-primary" href="/login">Sign in</a>';
+      expect(html.split(main)).toHaveLength(3);
+      expect(html.includes('href="/signup"')).toBe(hosting);
+      expect(html).toContain('<a href="https://example.org/belay/privacy">Privacy policy</a>');
+      expect(html).toContain('<a href="https://example.org/belay/terms">Terms</a>');
+      // Who runs the server, and that they can read the data, before anyone signs up.
+      const note = {
+        closed: "Hosted accounts at belay.example.org are in early testing, so sign-up isn't open.",
+        open: "The Quill family runs belay.example.org, and holds every family's data on it: they can read it all, as whoever runs a server can.",
+        invite:
+          "Sign-up at belay.example.org is by invitation: ask the Quill family for a sign-up link. They run the server and hold every family's data on it: they can read it all, as whoever runs a server can.",
+      }[signup];
+      expect(html).toContain(note);
+    }
+    if (!hosting) {
+      // A server for one family: no sign-up anywhere, with or without the page.
+      if (!landing) expect(home.headers.get("location")).toBe("/login?next=%2F");
+      expect(signupPage.headers.get("location")).toBe("/login?next=%2Fsignup");
+      expect(login).not.toContain("Start your family's Belay");
+      return;
+    }
+    const here = landing ? "/signup" : "/";
+    // Sign-up's page: at /signup beside the page about Belay, else at / as before.
+    const page = await words(landing ? signupPage : home);
+    expect(page).toContain("<strong>the Quill family</strong> runs this server, and holds every family's data on it");
+    expect(page).toContain("the Quill family can read it all");
+    expect(page.indexOf("runs this server")).toBeLessThan(page.indexOf("Start your family's Belay"));
+    if (signup === "open") expect(page).toContain('<form class="stack card" method="post" action="/signup">');
+    else expect(page).toContain("Sign-up on this server is by invitation: ask the Quill family for a sign-up link.");
+    if (!landing) expect(signupPage.headers.get("location")).toBe("/");
+    expect(login).toContain(`<a href="${here}">Start your family's Belay</a>`);
+    // A parent signed in who opens sign-up goes to their Phones page.
+    const signedIn = await get(t, "/signup", wren.cookie);
+    expect(signedIn.status).toBe(302);
+    expect(signedIn.headers.get("location")).toBe("/");
+  });
+
+  it("with the page about Belay, signing up at /signup works as before: the same form and target, its problems shown there", async () => {
+    const t = testServer({ config: { ...HOSTING, signup: "open", landing: true } });
+    await signIn(t, "wren", "Wren");
+    const b = visitor(t);
+    const wrong = await b.post("/signup", { ...ROBIN, repeat: "not the same password at all" });
+    expect(wrong.status).toBe(400);
+    const again = await words(wrong);
+    expect(again).toContain("runs this server, and holds every family's data on it");
+    expect(again).toContain('<form class="stack card" method="post" action="/signup">');
+    expect(again).toContain('value="Robin"');
+    const robinFamily = await signUpRobin(t, b);
+    expect(getFamily(t.deps.server, robinFamily)?.how).toBe("signup");
+    // Signed in now: / is Robin's Phones page, with Getting started, not the page about Belay.
+    const phones = await words(await b.get("/"));
+    expect(phones).toContain("Getting started");
+    expect(phones).not.toContain("Belay holds the rope");
+    // Signed out, the page about Belay is back at /.
+    expect((await b.post("/logout", { _csrf: csrfOf(phones) })).status).toBe(302);
+    expect(await words(await b.get("/"))).toContain("Belay holds the rope");
+  });
+
+  it("with the page about Belay, an operator's link still opens its own sign-up page, and the page says sign-up is by invitation", async () => {
+    const t = testServer({ config: { ...HOSTING, signup: "invite", landing: true } });
+    await signIn(t, "wren", "Wren");
+    const about = await words(await visitor(t).get("/"));
+    expect(about).toContain("Sign-up at belay.example.org is by invitation: ask the Quill family for a sign-up link.");
+    const token = newSignupLink(t.deps.server, t.now());
+    const page = await words(await visitor(t).get(`/signup/${token}`));
+    expect(page).toContain(`<form class="stack card" method="post" action="/signup/${token}">`);
+    const robinFamily = await signUpRobin(t, visitor(t, "203.0.113.61"), ROBIN, `/signup/${token}`);
+    expect(getFamily(t.deps.server, robinFamily)?.how).toBe("signup");
+  });
+
+  it("the page about Belay says so when the server is full or not set up yet, and its button leads to the sign-up page that explains", async () => {
+    const full = testServer({ config: { ...HOSTING, signup: "open", landing: true, maxFamilies: 1 } });
+    await signIn(full, "wren", "Wren");
+    const about = await words(await visitor(full).get("/"));
+    expect(about).toContain("belay.example.org has as many families as the Quill family can take right now, so sign-up is closed.");
+    expect(about).toContain('href="/signup">Sign up</a>');
+    expect(await words(await visitor(full).get("/signup"))).toContain("This server has as many families as the Quill family can take right now");
+    const early = testServer({ config: { ...HOSTING, signup: "invite", landing: true } });
+    expect(await words(await visitor(early).get("/"))).toContain("Sign-up at belay.example.org opens once the Quill family has set it up.");
+    expect(await words(await visitor(early).get("/signup"))).toContain("Sign-up opens once the Quill family has set this server up.");
   });
 });
 

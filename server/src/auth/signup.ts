@@ -36,6 +36,14 @@ export function signupLinkValid(server: ServerDb, token: string, now: number): b
 }
 
 /**
+ * Where the sign-up page is: `/` for someone not signed in, or `/signup` on a server that shows
+ * the page about Belay there (BELAY_LANDING, web/landing.tsx), whose buttons lead to it.
+ */
+export function signupPath(config: Pick<Config, "landing">): "/" | "/signup" {
+  return config.landing ? "/signup" : "/";
+}
+
+/**
  * What a visitor can do on the landing page now: sign up (`open`, or `invite` with a link), or
  * not: sign-up is `closed` (a server for one family), the operator's own family isn't set up yet
  * (`not_set_up`), or the server has as many families as its operator allows (`full`).

@@ -1245,6 +1245,23 @@
   justify-content: center;
 }
 
+.ld-summit-signin {
+  margin-top: var(--bl-s3);
+  font-size: var(--bl-text-sm);
+}
+
+/* The server operator's privacy policy and terms, as on every page (BELAY_PRIVACY_URL, BELAY_TERMS_URL). */
+.ld-legal {
+  justify-content: center;
+  font-size: var(--bl-text-sm);
+}
+
+.ld-legal a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 .ld-footer-nav {
   display: flex;
   flex-wrap: wrap;
