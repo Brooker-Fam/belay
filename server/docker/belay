@@ -1,0 +1,11 @@
+#!/bin/sh
+# Belay's admin commands (docs/server.md, "Admin commands"), always as the "node" user the server
+# runs as: run as root (a root shell on Railway, from `railway ssh`), a command would leave
+# database files the server can't write. Usage: belay <command> [arguments], as `npm run cli --`
+# takes them, e.g. `belay setup-link` or `belay status`.
+set -eu
+cd /app
+if [ "$(id -u)" = 0 ]; then
+  exec su-exec node node dist/cli.js "$@"
+fi
+exec node dist/cli.js "$@"

@@ -1,18 +1,20 @@
 import type { HttpBindings } from "@hono/node-server";
 import type { Context } from "hono";
 import type { z } from "zod";
+import type { TrustProxy } from "./config.js";
 
 /** Under @hono/node-server the request's socket is in c.env; tests have none. */
 export type Bindings = Partial<HttpBindings>;
 
 /**
  * The client's address, for rate limits. Behind one reverse proxy (BELAY_TRUST_PROXY) it is
- * the last X-Forwarded-For entry, the one the proxy added. Never stored.
+ * the last X-Forwarded-For entry, the one the proxy added, or X-Real-IP, which Railway's edge
+ * sets. Never stored.
  */
-export function clientAddress<E extends { Bindings: Bindings }>(c: Context<E>, trustProxy: boolean): string {
+export function clientAddress<E extends { Bindings: Bindings }>(c: Context<E>, trustProxy: TrustProxy): string {
   if (trustProxy) {
-    const forwarded = c.req.header("x-forwarded-for");
-    const last = forwarded?.split(",").at(-1)?.trim();
+    const header = c.req.header(trustProxy);
+    const last = header?.split(",").at(-1)?.trim();
     if (last) return last;
   }
   // c.env is missing when a test calls app.request() directly.

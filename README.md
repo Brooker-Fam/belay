@@ -291,6 +291,10 @@ docker compose up -d --build
 docker compose logs belay               # open the one-time setup link it prints
 ```
 
+Or with no server to run: on [Railway](https://railway.com), deploy this repository with
+`server` as the root directory, a volume at `/data` and five variables, and open the setup link
+in its deploy logs ([docs/server.md, Option 3](docs/server.md#option-3-railway-no-server-to-look-after)).
+
 For development, without Docker: `cd server && npm ci --ignore-scripts && BELAY_PUBLIC_URL=http://localhost:8080 npm run dev`.
 
 **2. A phone.** Two ways, with the same steps and checks (one plan,

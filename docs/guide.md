@@ -136,7 +136,11 @@ The server keeps the family's data, talks to the phone and serves the parent pag
 Docker image with its database in one folder; 1 GB of memory is plenty
 ([server.md](server.md)). It can run:
 
-- on a **small VPS**, with a domain name pointed at it: the simplest, and section 3's path;
+- on **Railway**, which builds and runs it from GitHub with a disk and HTTPS of its own, for $5
+  a month: no server to look after, and no domain needed, though Railway runs the disk and
+  sees the traffic ([server.md, Option 3](server.md#option-3-railway-no-server-to-look-after));
+- on a **small VPS**, with a domain name pointed at it: the simplest you run yourself, and
+  section 3's path;
 - on a **computer at home** (a mini PC, a NAS, a Raspberry Pi 4 or 5), behind a tunnel, so you
   never open ports on your router: Cloudflare Tunnel (free with a domain on Cloudflare, which
   can then see the traffic) or Tailscale Funnel (a `ts.net` name, no domain needed, and the
@@ -214,7 +218,11 @@ browser out in Settings → Your account, and change your password.
 The shortest path is a small VPS with Docker, and Caddy for the certificate
 ([server.md, Option 1](server.md#option-1-a-small-vps-with-caddy-simplest)). For a computer at
 home, follow [Option 2](server.md#option-2-a-computer-at-home-behind-a-tunnel) instead of steps
-1 to 3, then carry on.
+1 to 3, then carry on. On Railway, follow
+[Option 3](server.md#option-3-railway-no-server-to-look-after) instead of steps 1 to 5 (the
+backup passphrase is one of its variables, and its deploy logs show the setup link), then
+carry on from step 6. There, the commands below run as `railway ssh -- belay setup-link` and
+`railway ssh -- belay reset-password <username>`.
 
 1. Point a DNS name at the VPS, like `belay.example.org`, and open ports 80 and 443.
 2. On the VPS, get the repository and go to its `server` folder (server.md has the

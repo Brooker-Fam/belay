@@ -32,7 +32,8 @@ describe("the server's build and image", () => {
   it("copy only the server into the image, and leave demo/ out of its build context", () => {
     const dockerfile = readFileSync(join(SERVER, "Dockerfile"), "utf8");
     const copied = [...dockerfile.matchAll(/^COPY\s+(?!--from)(.+?)\s+\S+\s*$/gm)].flatMap((m) => (m[1] ?? "").split(/\s+/));
-    expect(copied.sort()).toEqual(["package-lock.json", "package.json", "scripts", "src", "tsconfig.build.json", "tsconfig.json"]);
+    // docker/: the entrypoint and the `belay` admin command (Railway starts the image as root).
+    expect(copied.sort()).toEqual(["docker/belay", "docker/entrypoint.sh", "package-lock.json", "package.json", "scripts", "src", "tsconfig.build.json", "tsconfig.json"]);
     const ignored = readFileSync(join(SERVER, ".dockerignore"), "utf8").split("\n").map((l) => l.trim());
     expect(ignored).toContain("demo");
   });

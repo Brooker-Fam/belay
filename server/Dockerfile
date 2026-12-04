@@ -20,12 +20,20 @@ ENV NODE_ENV=production \
     BELAY_HOST=0.0.0.0 \
     BELAY_PORT=8080
 WORKDIR /app
+# su-exec: started as root by a host whose disks come owned by root (Railway), the entrypoint gives
+# /data to node and runs the server as node (docker/entrypoint.sh).
+RUN apk add --no-cache su-exec
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
-RUN mkdir -p /data && chown node:node /data && chmod 700 /data
+COPY docker/entrypoint.sh /usr/local/bin/belay-entrypoint
+COPY docker/belay /usr/local/bin/belay
+RUN chmod 755 /usr/local/bin/belay-entrypoint /usr/local/bin/belay \
+ && mkdir -p /data && chown node:node /data && chmod 700 /data
 USER node
-VOLUME /data
+# No VOLUME instruction: Railway refuses a Dockerfile with one. Mount /data yourself (Compose's
+# belay-data volume, a Railway volume), or what the server keeps goes with the container.
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1
+ENTRYPOINT ["belay-entrypoint"]
 CMD ["node", "dist/index.js"]

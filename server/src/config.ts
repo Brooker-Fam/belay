@@ -11,8 +11,12 @@ export interface Config {
   agentsDir: string;
   host: string;
   port: number;
-  /** Behind one reverse proxy (Caddy): take the client address from the last X-Forwarded-For entry. */
-  trustProxy: boolean;
+  /**
+   * Behind one reverse proxy, where client addresses for rate limits come from: the last
+   * X-Forwarded-For entry (Caddy, a tunnel), or X-Real-IP (Railway's edge sets it). False: the
+   * connection's own address.
+   */
+  trustProxy: TrustProxy;
   /** Extra OAuth redirect URIs to allow, exactly as written. They get no refresh tokens. */
   extraRedirectUris: string[];
   /** Cookies get the Secure flag (and the __Host- prefix) when the public URL is https. */
@@ -27,6 +31,22 @@ export interface Config {
 
 export class ConfigError extends Error {
   override name = "ConfigError";
+}
+
+/** Which header the one reverse proxy in front writes the client's address to (BELAY_TRUST_PROXY). */
+export type TrustProxy = false | "x-forwarded-for" | "x-real-ip";
+
+/**
+ * BELAY_TRUST_PROXY: `1` or `true` (the last X-Forwarded-For entry, as Caddy and the tunnels
+ * write it), `x-real-ip` (Railway), or unset, `0` or `false` (no proxy). Anything else stops the
+ * server, since a mistyped value would quietly give every client one shared rate limit.
+ */
+export function parseTrustProxy(value: string | undefined): TrustProxy {
+  const v = value?.trim().toLowerCase() ?? "";
+  if (v === "" || v === "0" || v === "false") return false;
+  if (v === "1" || v === "true" || v === "x-forwarded-for") return "x-forwarded-for";
+  if (v === "x-real-ip") return "x-real-ip";
+  throw new ConfigError(`BELAY_TRUST_PROXY must be 1, x-real-ip or unset, not: ${value}`);
 }
 
 const PRIVATE_V4 = [/^127\./, /^10\./, /^192\.168\./, /^172\.(1[6-9]|2\d|3[01])\./];
@@ -92,7 +112,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     agentsDir: join(dataDir, "agents"),
     host: env.BELAY_HOST?.trim() || "127.0.0.1",
     port: parsePort(env.BELAY_PORT),
-    trustProxy: env.BELAY_TRUST_PROXY === "1" || env.BELAY_TRUST_PROXY === "true",
+    trustProxy: parseTrustProxy(env.BELAY_TRUST_PROXY),
     extraRedirectUris: parseRedirects(env.BELAY_EXTRA_REDIRECT_URIS),
     secureCookies: publicUrl.startsWith("https:"),
     demoBanner: env.BELAY_DEMO_BANNER === "1",
@@ -107,7 +127,7 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     agentsDir: join(tmpdir(), `belay-test-agents-${process.pid}`),
     host: "127.0.0.1",
     port: 8080,
-    trustProxy: true,
+    trustProxy: "x-forwarded-for",
     extraRedirectUris: [],
     secureCookies: true,
     demoBanner: false,

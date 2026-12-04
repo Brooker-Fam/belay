@@ -87,6 +87,56 @@ The phone always uses the public name, at home too, so it never needs the local-
 permission for this. (Belay pre-grants `ACCESS_LOCAL_NETWORK` anyway, for servers on the
 home network; see docs/platform-notes.md.)
 
+## Option 3: Railway (no server to look after)
+
+[Railway](https://railway.com) builds the image from this repository and runs it, with a disk
+for `/data` and HTTPS on its own address, and deploys again whenever `server/` changes on
+GitHub. The Hobby plan is $5 a month, which includes $5 of usage; one family's server uses
+less. Everything below is in Railway's dashboard; no file in this repository is Railway's.
+
+1. **Create the service.** New Project > Deploy from GitHub repo, and pick this repository (or
+   your copy of it). Its first deploy fails without the settings below; that's expected.
+2. **Settings > Source > Root Directory:** `server`. Railway builds `server/Dockerfile`.
+   Optional: Watch Paths `/server/**`, so a change elsewhere in the repository doesn't
+   redeploy the server.
+3. **Add a volume** to the service, with mount path `/data`. 1 GB is plenty to start; Hobby
+   volumes grow to 5 GB.
+4. **Settings > Networking > Generate Domain,** for port `8080`. You get an address like
+   `https://belay-production-1234.up.railway.app`. Choose the address now: the phone keeps the
+   one it was added with, so a custom domain, if you want one, goes in before you add the phone.
+5. **Variables:**
+
+   | Variable | Value | Why |
+   |---|---|---|
+   | `BELAY_PUBLIC_URL` | the address from step 4, with `https://` | Phones, QR codes and Claude use it. |
+   | `BELAY_TRUST_PROXY` | `x-real-ip` | Railway's edge puts each visitor's address in `X-Real-IP`; without it every visitor shares one sign-in limit. |
+   | `RAILWAY_RUN_UID` | `0` | Railway's volumes come owned by root. Started as root, Belay's entrypoint gives `/data` to its own user and runs the server as that user, never as root (`server/docker/entrypoint.sh`). |
+   | `PORT` | `8080` | Tells Railway's health check which port Belay listens on. |
+   | `BELAY_BACKUP_PASSPHRASE` | a passphrase of 15 characters or more | Encrypts the daily backups ([Encrypted backups](#encrypted-backups)). It's kept with Railway's settings, not on the volume the backups are on. Keep it in your password manager too. |
+
+6. **Settings > Deploy > Healthcheck Path:** `/healthz`. Railway waits for it before it
+   switches to a new deploy.
+7. **Deploy,** then open the deploy's logs: the server prints "No parent account yet. Open this
+   link within 24 hours to create the first one", with the link. Open it, and continue with
+   [guide.md](guide.md).
+
+**Admin commands** (below) run in the service with Railway's command-line tool, once you're
+signed in to it and have added an SSH key to your Railway account:
+`railway ssh -- belay status`, `railway ssh -- belay setup-link`. `belay` runs them as the
+server's own user even from Railway's root shell. If one says `BELAY_PUBLIC_URL` is missing, put
+it in front: `railway ssh -- env BELAY_PUBLIC_URL=https://… belay status`.
+
+**Backups:** Belay's daily backups go to `/data/backups`, on the same volume as the database.
+Copy one off now and then ([Off-site copies](#off-site-copies)), with Railway's volume file
+tools or `railway ssh`. Railway's own volume backups (daily, kept 6 days, in the volume's
+settings, billed separately) add a second copy, but on Railway's side.
+
+**What changes with Railway:** your family's data lives on Railway's machines, and HTTPS ends
+at Railway's edge (with a public certificate), so Railway can see the traffic as well as the
+disk, as Cloudflare can with its tunnel (Option 2). That's the trade for not running a server
+yourself. Its limits fit Belay: a request may stay open 5 minutes without data, and the
+phone's long-poll waits at most 55 seconds.
+
 ## Settings
 
 | Variable | Default | What |
@@ -95,7 +145,7 @@ home network; see docs/platform-notes.md.)
 | `BELAY_DATA_DIR` | `/data` in the image, `./data` otherwise | Where `belay.db` lives, and `agents/`: the versions of Belay added for updates. |
 | `BELAY_HOST` | `0.0.0.0` in the image, `127.0.0.1` otherwise | Address to listen on. |
 | `BELAY_PORT` | `8080` | Port to listen on. |
-| `BELAY_TRUST_PROXY` | off | `1` when exactly one reverse proxy (Caddy, a tunnel) is in front: client addresses for rate limits then come from the last `X-Forwarded-For` entry. Leave it off if clients can reach the server directly, or they could pretend to be anyone. |
+| `BELAY_TRUST_PROXY` | off | `1` when exactly one reverse proxy (Caddy, a tunnel) is in front: client addresses for rate limits then come from the last `X-Forwarded-For` entry. `x-real-ip` on Railway, whose edge sets `X-Real-IP` ([Option 3](#option-3-railway-no-server-to-look-after)). Leave it off if clients can reach the server directly, or they could pretend to be anyone. Any other value stops the server. |
 | `BELAY_EXTRA_REDIRECT_URIS` | none | More OAuth redirect URIs to allow, comma-separated and exact, for MCP clients other than Claude. They get no refresh tokens. |
 | `BELAY_BACKUP_PASSPHRASE` | none | Encrypts the daily backups with this passphrase, at least 15 characters ([Encrypted backups](#encrypted-backups)). Without it they're plain SQLite files. Prefer the `_FILE` form. |
 | `BELAY_BACKUP_PASSPHRASE_FILE` | none | A file that holds the passphrase instead, like a Docker secret (`/run/secrets/belay_backup`); a final new line is ignored. Set one of the two, not both. |
