@@ -8,6 +8,10 @@ name: Fly.io
 #
 # This repository's Actions logs are public: the server's own log (with its one-time setup link)
 # is never printed here, and any setup link in flyctl's output is hidden.
+#
+# With the BELAY_GOOGLE_CLIENT_ID and BELAY_GOOGLE_CLIENT_SECRET repository secrets (docs/server.md,
+# "Sign in with Google"), it sets them as the app's Fly secrets before it deploys, from the
+# environment, never printed. Without them, Fly's secrets are left as they are.
 on:
   push:
     branches: [main]
@@ -75,6 +79,26 @@ jobs:
           jq -e 'any(.[]; .Type == "shared_v4")' <<<"$ips" >/dev/null || flyctl ips allocate-v4 --shared --app "$APP" || echo "(a shared IPv4 address may be there already)"
           jq -e 'any(.[]; .Type == "v6")' <<<"$ips" >/dev/null || flyctl ips allocate-v6 --app "$APP" || echo "(an IPv6 address may be there already)"
           flyctl secrets set --app "$APP" --stage BELAY_PUBLIC_URL="https://$APP.fly.dev"
+
+      - name: Sign in with Google's client, from the repository's secrets
+        if: steps.token.outputs.go == 'true'
+        env:
+          BELAY_GOOGLE_CLIENT_ID: ${{ secrets.BELAY_GOOGLE_CLIENT_ID }}
+          BELAY_GOOGLE_CLIENT_SECRET: ${{ secrets.BELAY_GOOGLE_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          # Both or neither (the server turns it on only with both). The values reach flyctl from
+          # the environment and are never echoed; the next step's deploy picks them up.
+          if [ -n "$BELAY_GOOGLE_CLIENT_ID" ] && [ -n "$BELAY_GOOGLE_CLIENT_SECRET" ]; then
+            flyctl secrets set --app "$APP" --stage \
+              BELAY_GOOGLE_CLIENT_ID="$BELAY_GOOGLE_CLIENT_ID" \
+              BELAY_GOOGLE_CLIENT_SECRET="$BELAY_GOOGLE_CLIENT_SECRET"
+            echo "Sign in with Google's client is set for this deploy."
+          elif [ -n "$BELAY_GOOGLE_CLIENT_ID" ] || [ -n "$BELAY_GOOGLE_CLIENT_SECRET" ]; then
+            echo "::warning::Only one of the BELAY_GOOGLE_CLIENT_ID and BELAY_GOOGLE_CLIENT_SECRET secrets is set, so Fly's are left as they are. Add both (docs/server.md, Sign in with Google)."
+          else
+            echo "No BELAY_GOOGLE_CLIENT_ID and BELAY_GOOGLE_CLIENT_SECRET secrets: Fly's are left as they are."
+          fi
 
       - name: Deploy, with the image built on this runner
         if: steps.token.outputs.go == 'true'
