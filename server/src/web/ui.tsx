@@ -266,9 +266,13 @@ export const Empty: FC<PropsWithChildren<{ title: string }>> = ({ title, childre
   </div>
 );
 
-/** For a long page: its sections, folded away until wanted, so a phone needn't scroll past the rest. */
-export const OnThisPage: FC<{ links: (readonly [href: string, label: string])[] }> = ({ links }) => (
-  <details class="jump">
+/**
+ * For a long page: its sections, folded away until wanted, so a phone needn't scroll past the rest.
+ * `folded`: every section is a Fold, whose headings are the list already once app.js folds them,
+ * so it hides this then.
+ */
+export const OnThisPage: FC<{ links: (readonly [href: string, label: string])[]; folded?: boolean }> = ({ links, folded }) => (
+  <details class="jump" data-folded={folded ? "" : undefined}>
     <summary>On this page</summary>
     <nav aria-label="On this page">
       {links.map(([href, label]) => (

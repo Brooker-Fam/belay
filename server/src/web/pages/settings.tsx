@@ -6,7 +6,7 @@ import type { PushSubscription } from "../../push.js";
 import { ACTIVITY_DAYS, AI_SCOPES, CALL_DAYS, LOCATION_DAYS, MAP_SITES, MAX_PARENT_NUMBERS, MOBILE_DATA_DAYS, NETWORK_DAYS, OFF_BY_DEFAULT, type Settings, USAGE_MONTHS } from "../../settings.js";
 import { formatAgo, timeZones } from "../../time.js";
 import { ChangePasswordForm, ChoosePasswordForm } from "./auth.js";
-import { Csrf, Layout, Notice, OnThisPage, PostButton, Time, type View } from "../ui.js";
+import { Csrf, Fold, Layout, Notice, OnThisPage, PostButton, Time, type View } from "../ui.js";
 
 /** Web Push on this browser: the buttons only show once app.js finds the browser can do it. */
 const Notifications: FC<{ view: View; publicKey: string; browsers: PushSubscription[] }> = ({ view, publicKey, browsers }) => (
@@ -184,6 +184,7 @@ export const SettingsPage: FC<{
       {message && <Notice>{message}</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
       <OnThisPage
+        folded
         links={[
           ["#family", "Family"],
           ["#numbers", "The emergency card"],
@@ -195,215 +196,239 @@ export const SettingsPage: FC<{
         ]}
       />
 
-      <h2 id="family">Family</h2>
-      <form class="stack card" method="post" action="/settings">
-        <Csrf view={view} />
-        <label for="timezone">Timezone</label>
-        <input id="timezone" type="text" name="timezone" list="zones" required value={settings.timezone} />
-        <datalist id="zones">
-          {timeZones().map((tz) => (
-            <option value={tz} />
-          ))}
-        </datalist>
-        <label for="silent">Report a phone as silent after this many hours without contact</label>
-        <input id="silent" type="number" name="silent_hours" min={1} max={168} required value={String(settings.silentHours)} />
-        <label for="usage-months">Keep screen time for this many months, then delete it (with the extra time given that long ago)</label>
-        <input id="usage-months" type="number" name="usage_months" min={USAGE_MONTHS.min} max={USAGE_MONTHS.max} required value={String(settings.usageMonths)} />
-        <fieldset>
-          <legend>
-            <strong>How long Belay keeps where the phone was, in days</strong>
-          </legend>
-          <div class="row">
-            <label for="days-periodic">Shared on a schedule</label>
-            <input id="days-periodic" type="number" name="days_periodic" min={LOCATION_DAYS.periodic.min} max={LOCATION_DAYS.periodic.max} required value={String(settings.locationDays.periodic)} />
-            <label for="days-checks">Your checks</label>
-            <input id="days-checks" type="number" name="days_checks" min={LOCATION_DAYS.checks.min} max={LOCATION_DAYS.checks.max} required value={String(settings.locationDays.checks)} />
-          </div>
-          <div class="row">
-            <label for="days-events">Arrivals and departures</label>
-            <input
-              id="days-events"
-              type="number"
-              name="days_placeEvents"
-              min={LOCATION_DAYS.placeEvents.min}
-              max={LOCATION_DAYS.placeEvents.max}
-              required
-              value={String(settings.locationDays.placeEvents)}
-            />
-            <label for="days-lost">Lost mode, after it ends</label>
-            <input id="days-lost" type="number" name="days_lostAfter" min={LOCATION_DAYS.lostAfter.min} max={LOCATION_DAYS.lostAfter.max} required value={String(settings.locationDays.lostAfter)} />
-          </div>
-          <p class="muted small">Where the phone was when the kid asked for help is kept with their request. The hourly clean-up deletes the rest.</p>
-          <label for="map-site">"Open in a map" goes to</label>
-          <select id="map-site" name="map_site">
-            {Object.entries(MAP_SITES).map(([key, name]) => (
-              <option value={key} selected={settings.mapSite === key}>
-                {name}
-              </option>
-            ))}
-          </select>
-          <p class="muted small">Only your browser follows that link, when you click it. Belay's server never asks a map site anything, and shows no map.</p>
-        </fieldset>
-        <label for="call-days">Keep the record of calls for this many days, then delete it (only for phones that record calls)</label>
-        <input id="call-days" type="number" name="call_days" min={CALL_DAYS.min} max={CALL_DAYS.max} required value={String(settings.callDays)} />
-        <label for="network-days">Keep network activity (which websites and services apps looked up) for this many days, then delete it (only for phones with network logging on)</label>
-        <input id="network-days" type="number" name="network_days" min={NETWORK_DAYS.min} max={NETWORK_DAYS.max} required value={String(settings.networkDays)} />
-        <label for="mobile-data-days">Keep mobile data use (how much mobile data each app used) for this many days, then delete it (only for phones that measure it)</label>
-        <input id="mobile-data-days" type="number" name="mobile_data_days" min={MOBILE_DATA_DAYS.min} max={MOBILE_DATA_DAYS.max} required value={String(settings.mobileDataDays)} />
-        <label for="activity-days">Keep the activity log for this many days, then delete older entries ({ACTIVITY_DAYS.min} at least)</label>
-        <input id="activity-days" type="number" name="activity_days" min={ACTIVITY_DAYS.min} max={ACTIVITY_DAYS.max} required value={String(settings.activityDays)} />
-        <fieldset id="ai-reads">
-          <legend>
-            <strong>What AI apps may read</strong>
-          </legend>
-          <p class="muted small">Connected AI apps (like Claude) send what they read to their provider. Turn off what they shouldn't see. The kid's phone shows which ones are on.</p>
-          {settings.newAiScopes.length > 0 && (
-            <p class="small">
-              <span class="chip new">new</span> marks what Belay added since you last saved these.{" "}
-              {settings.newAiScopes.some((s) => settings.aiScopes[s]) && settings.newAiScopes.some((s) => !settings.aiScopes[s])
-                ? "The ones ticked are on, like the others you left on: save to keep them, or untick them. The others start off: tick them to let AI apps read them."
-                : settings.newAiScopes.some((s) => settings.aiScopes[s])
-                ? "It's on, like the others you left on: save to keep it, or untick it."
-                : settings.newAiScopes.every((s) => OFF_BY_DEFAULT.includes(s))
-                  ? "It starts off for every family: tick it to let AI apps read it."
-                  : "Because you turned something off before, it starts off: tick it to let AI apps read it."}
-            </p>
-          )}
-          {Object.entries(AI_SCOPES).map(([key, label]) => (
-            <label class="check">
-              <input type="checkbox" name="ai_scope" value={key} checked={settings.aiScopes[key as keyof typeof AI_SCOPES]} /> {label}
-              {OFF_BY_DEFAULT.includes(key as keyof typeof AI_SCOPES) && <span class="small muted"> (off until you turn it on)</span>}
-              {settings.newAiScopes.includes(key as keyof typeof AI_SCOPES) && <span class="chip new">new</span>}
-            </label>
-          ))}
-        </fieldset>
-        <div>
-          <button type="submit">Save</button>
-        </div>
-      </form>
-
-      <h2 id="numbers">The emergency card</h2>
-      <form class="stack card numbers" method="post" action="/settings/parent-numbers">
-        <Csrf view={view} />
-        <p class="small">
-          The kid's emergency card, on Belay's screen even while the phone is paused, always has 911 and 988, call or text. It also lists these
-          numbers, on every phone that doesn't have its own (a phone's Location and help tab can give it its own), and the contacts marked parent on a
-          phone's Calls tab.
-        </p>
-        {Array.from({ length: MAX_PARENT_NUMBERS }, (_, i) => settings.parentNumbers[i] ?? { name: "", number: "" }).map((p, i) => (
-          <div class="row">
-            <input type="text" name="name" maxlength={40} value={p.name} placeholder={i === 0 ? "Mom" : "Name"} aria-label={`Name ${i + 1}`} />
-            <input type="text" name="number" value={p.number} placeholder="+15555550100" inputmode="tel" aria-label={`Number ${i + 1}`} />
-          </div>
-        ))}
-        <p class="muted small">In international form: + and the country code, like +15555550100.</p>
-        <div>
-          <button type="submit">Save numbers</button>
-        </div>
-      </form>
-
-      <h2 id="notifications">Notifications</h2>
-      <Notifications view={view} publicKey={push.publicKey} browsers={push.browsers} />
-      {digest}
-
-      <h2 id="ai">AI access</h2>
-      <div class="card">
-        <p>
-          Connect Claude or another MCP client to <code>{mcpUrl}</code>. It can read what you allow above, mark apps reviewed, block an app, pause
-          or lock a phone, and tighten its screen time. Anything that loosens a rule is only a proposal until a parent approves it on the Proposals
-          page, and only a parent answers the kid's requests or turns measuring screen time on or off.
-        </p>
-        <h3>Connected apps</h3>
-        {apps.length === 0 && <p class="muted">None.</p>}
-        {apps.map((g) => (
-          <div class="row spread">
-            <span>
-              <strong>{g.clientName}</strong> {g.clientHost && <span class="muted small">({g.clientHost})</span>}
-              <br />
-              <span class="small muted">
-                connected by {g.parentName} <Time ms={g.createdAt} tz={view.tz} />; last used {g.lastUsedAt ? formatAgo(g.lastUsedAt, view.now) : "never"}
-              </span>
-            </span>
-            <PostButton view={view} action={`/settings/ai/${g.id}/revoke`} kind="danger" confirm={`Disconnect ${g.clientName}?`}>
-              Disconnect
-            </PostButton>
-          </div>
-        ))}
-        <h3>Personal access tokens</h3>
-        <p class="muted small">For Claude Code and other clients that send a header. Each one works until you revoke it.</p>
-        {tokens.map((g) => (
-          <div class="row spread">
-            <span>
-              <strong>{g.clientName}</strong>
-              <br />
-              <span class="small muted">
-                made by {g.parentName} <Time ms={g.createdAt} tz={view.tz} />; last used {g.lastUsedAt ? formatAgo(g.lastUsedAt, view.now) : "never"}
-              </span>
-            </span>
-            <PostButton view={view} action={`/settings/ai/${g.id}/revoke`} kind="danger" confirm={`Revoke ${g.clientName}?`}>
-              Revoke
-            </PostButton>
-          </div>
-        ))}
-        <form class="row" method="post" action="/settings/tokens">
+      {/* Each section folds under its heading (Fold): a parent comes here for one thing. */}
+      <Fold heading={<h2 id="family">Family</h2>}>
+        <form class="stack card" method="post" action="/settings">
           <Csrf view={view} />
-          <label for="token-name" class="sr-only">
-            Token name
-          </label>
-          <input id="token-name" type="text" name="name" maxlength={60} required placeholder="Claude Code on my laptop" />
-          <button type="submit" class="quiet">
-            Make a token
-          </button>
-        </form>
-      </div>
-      {chat}
-
-      <h2 id="parents">Parents</h2>
-      <div class="card">
-        {parents.map((p) => (
-          <div class="row spread">
-            <span>
-              {p.name} <span class="muted small">({p.username})</span>
-              {p.id === meId && <span class="chip">you</span>}
-            </span>
-            {p.id !== meId && (
-              <PostButton view={view} action={`/settings/parents/${p.id}/remove`} kind="danger" confirm={`Remove ${p.name}? Their sign-ins and AI connections end.`}>
-                Remove
-              </PostButton>
-            )}
+          <label for="timezone">Timezone</label>
+          <input id="timezone" type="text" name="timezone" list="zones" required value={settings.timezone} />
+          <datalist id="zones">
+            {timeZones().map((tz) => (
+              <option value={tz} />
+            ))}
+          </datalist>
+          <div class="num">
+            <label for="silent">Report a phone as silent after this many hours without contact</label>
+            <input id="silent" type="number" name="silent_hours" min={1} max={168} required value={String(settings.silentHours)} />
           </div>
-        ))}
-        <p>
-          <PostButton view={view} action="/settings/invite" kind="quiet">
-            Invite another parent
+          <div class="num">
+            <label for="usage-months">Keep screen time for this many months, then delete it (with the extra time given that long ago)</label>
+            <input id="usage-months" type="number" name="usage_months" min={USAGE_MONTHS.min} max={USAGE_MONTHS.max} required value={String(settings.usageMonths)} />
+          </div>
+          <fieldset>
+            <legend>
+              <strong>How long Belay keeps where the phone was, in days</strong>
+            </legend>
+            <div class="num">
+              <label for="days-periodic">Shared on a schedule</label>
+              <input id="days-periodic" type="number" name="days_periodic" min={LOCATION_DAYS.periodic.min} max={LOCATION_DAYS.periodic.max} required value={String(settings.locationDays.periodic)} />
+            </div>
+            <div class="num">
+              <label for="days-checks">Your checks</label>
+              <input id="days-checks" type="number" name="days_checks" min={LOCATION_DAYS.checks.min} max={LOCATION_DAYS.checks.max} required value={String(settings.locationDays.checks)} />
+            </div>
+            <div class="num">
+              <label for="days-events">Arrivals and departures</label>
+              <input
+                id="days-events"
+                type="number"
+                name="days_placeEvents"
+                min={LOCATION_DAYS.placeEvents.min}
+                max={LOCATION_DAYS.placeEvents.max}
+                required
+                value={String(settings.locationDays.placeEvents)}
+              />
+            </div>
+            <div class="num">
+              <label for="days-lost">Lost mode, after it ends</label>
+              <input id="days-lost" type="number" name="days_lostAfter" min={LOCATION_DAYS.lostAfter.min} max={LOCATION_DAYS.lostAfter.max} required value={String(settings.locationDays.lostAfter)} />
+            </div>
+            <p class="muted small">Where the phone was when the kid asked for help is kept with their request. The hourly clean-up deletes the rest.</p>
+            <label for="map-site">"Open in a map" goes to</label>
+            <select id="map-site" name="map_site">
+              {Object.entries(MAP_SITES).map(([key, name]) => (
+                <option value={key} selected={settings.mapSite === key}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <p class="muted small">Only your browser follows that link, when you click it. Belay's server never asks a map site anything, and shows no map.</p>
+          </fieldset>
+          <div class="num">
+            <label for="call-days">Keep the record of calls for this many days, then delete it (only for phones that record calls)</label>
+            <input id="call-days" type="number" name="call_days" min={CALL_DAYS.min} max={CALL_DAYS.max} required value={String(settings.callDays)} />
+          </div>
+          <div class="num">
+            <label for="network-days">Keep network activity (which websites and services apps looked up) for this many days, then delete it (only for phones with network logging on)</label>
+            <input id="network-days" type="number" name="network_days" min={NETWORK_DAYS.min} max={NETWORK_DAYS.max} required value={String(settings.networkDays)} />
+          </div>
+          <div class="num">
+            <label for="mobile-data-days">Keep mobile data use (how much mobile data each app used) for this many days, then delete it (only for phones that measure it)</label>
+            <input id="mobile-data-days" type="number" name="mobile_data_days" min={MOBILE_DATA_DAYS.min} max={MOBILE_DATA_DAYS.max} required value={String(settings.mobileDataDays)} />
+          </div>
+          <div class="num">
+            <label for="activity-days">Keep the activity log for this many days, then delete older entries ({ACTIVITY_DAYS.min} at least)</label>
+            <input id="activity-days" type="number" name="activity_days" min={ACTIVITY_DAYS.min} max={ACTIVITY_DAYS.max} required value={String(settings.activityDays)} />
+          </div>
+          <fieldset id="ai-reads">
+            <legend>
+              <strong>What AI apps may read</strong>
+            </legend>
+            <p class="muted small">Connected AI apps (like Claude) send what they read to their provider. Turn off what they shouldn't see. The kid's phone shows which ones are on.</p>
+            {settings.newAiScopes.length > 0 && (
+              <p class="small">
+                <span class="chip new">new</span> marks what Belay added since you last saved these.{" "}
+                {settings.newAiScopes.some((s) => settings.aiScopes[s]) && settings.newAiScopes.some((s) => !settings.aiScopes[s])
+                  ? "The ones ticked are on, like the others you left on: save to keep them, or untick them. The others start off: tick them to let AI apps read them."
+                  : settings.newAiScopes.some((s) => settings.aiScopes[s])
+                  ? "It's on, like the others you left on: save to keep it, or untick it."
+                  : settings.newAiScopes.every((s) => OFF_BY_DEFAULT.includes(s))
+                    ? "It starts off for every family: tick it to let AI apps read it."
+                    : "Because you turned something off before, it starts off: tick it to let AI apps read it."}
+              </p>
+            )}
+            {Object.entries(AI_SCOPES).map(([key, label]) => (
+              <label class="check">
+                <input type="checkbox" name="ai_scope" value={key} checked={settings.aiScopes[key as keyof typeof AI_SCOPES]} /> {label}
+                {OFF_BY_DEFAULT.includes(key as keyof typeof AI_SCOPES) && <span class="small muted"> (off until you turn it on)</span>}
+                {settings.newAiScopes.includes(key as keyof typeof AI_SCOPES) && <span class="chip new">new</span>}
+              </label>
+            ))}
+          </fieldset>
+          <div>
+            <button type="submit">Save</button>
+          </div>
+        </form>
+      </Fold>
+
+      <Fold heading={<h2 id="numbers">The emergency card</h2>}>
+        <form class="stack card numbers" method="post" action="/settings/parent-numbers">
+          <Csrf view={view} />
+          <p class="small">
+            The kid's emergency card, on Belay's screen even while the phone is paused, always has 911 and 988, call or text. It also lists these
+            numbers, on every phone that doesn't have its own (a phone's Location and help tab can give it its own), and the contacts marked parent on a
+            phone's Calls tab.
+          </p>
+          {Array.from({ length: MAX_PARENT_NUMBERS }, (_, i) => settings.parentNumbers[i] ?? { name: "", number: "" }).map((p, i) => (
+            <div class="row">
+              <input type="text" name="name" maxlength={40} value={p.name} placeholder={i === 0 ? "Mom" : "Name"} aria-label={`Name ${i + 1}`} />
+              <input type="text" name="number" value={p.number} placeholder="+15555550100" inputmode="tel" aria-label={`Number ${i + 1}`} />
+            </div>
+          ))}
+          <p class="muted small">In international form: + and the country code, like +15555550100.</p>
+          <div>
+            <button type="submit">Save numbers</button>
+          </div>
+        </form>
+      </Fold>
+
+      <Fold heading={<h2 id="notifications">Notifications</h2>}>
+        <Notifications view={view} publicKey={push.publicKey} browsers={push.browsers} />
+        {digest}
+      </Fold>
+
+      <Fold heading={<h2 id="ai">AI access</h2>}>
+        <div class="card">
+          <p>
+            Connect Claude or another MCP client to <code>{mcpUrl}</code>. It can read what you allow above, mark apps reviewed, block an app, pause
+            or lock a phone, and tighten its screen time. Anything that loosens a rule is only a proposal until a parent approves it on the Proposals
+            page, and only a parent answers the kid's requests or turns measuring screen time on or off.
+          </p>
+          <h3>Connected apps</h3>
+          {apps.length === 0 && <p class="muted">None.</p>}
+          {apps.map((g) => (
+            <div class="row spread">
+              <span>
+                <strong>{g.clientName}</strong> {g.clientHost && <span class="muted small">({g.clientHost})</span>}
+                <br />
+                <span class="small muted">
+                  connected by {g.parentName} <Time ms={g.createdAt} tz={view.tz} />; last used {g.lastUsedAt ? formatAgo(g.lastUsedAt, view.now) : "never"}
+                </span>
+              </span>
+              <PostButton view={view} action={`/settings/ai/${g.id}/revoke`} kind="danger" confirm={`Disconnect ${g.clientName}?`}>
+                Disconnect
+              </PostButton>
+            </div>
+          ))}
+          <h3>Personal access tokens</h3>
+          <p class="muted small">For Claude Code and other clients that send a header. Each one works until you revoke it.</p>
+          {tokens.map((g) => (
+            <div class="row spread">
+              <span>
+                <strong>{g.clientName}</strong>
+                <br />
+                <span class="small muted">
+                  made by {g.parentName} <Time ms={g.createdAt} tz={view.tz} />; last used {g.lastUsedAt ? formatAgo(g.lastUsedAt, view.now) : "never"}
+                </span>
+              </span>
+              <PostButton view={view} action={`/settings/ai/${g.id}/revoke`} kind="danger" confirm={`Revoke ${g.clientName}?`}>
+                Revoke
+              </PostButton>
+            </div>
+          ))}
+          <form class="row" method="post" action="/settings/tokens">
+            <Csrf view={view} />
+            <label for="token-name" class="sr-only">
+              Token name
+            </label>
+            <input id="token-name" type="text" name="name" maxlength={60} required placeholder="Claude Code on my laptop" />
+            <button type="submit" class="quiet">
+              Make a token
+            </button>
+          </form>
+        </div>
+        {chat}
+      </Fold>
+
+      <Fold heading={<h2 id="parents">Parents</h2>}>
+        <div class="card">
+          {parents.map((p) => (
+            <div class="row spread">
+              <span>
+                {p.name} <span class="muted small">({p.username})</span>
+                {p.id === meId && <span class="chip">you</span>}
+              </span>
+              {p.id !== meId && (
+                <PostButton view={view} action={`/settings/parents/${p.id}/remove`} kind="danger" confirm={`Remove ${p.name}? Their sign-ins and AI connections end.`}>
+                  Remove
+                </PostButton>
+              )}
+            </div>
+          ))}
+          <p>
+            <PostButton view={view} action="/settings/invite" kind="quiet">
+              Invite another parent
+            </PostButton>
+          </p>
+        </div>
+      </Fold>
+
+      <Fold heading={<h2 id="account">Your account</h2>}>
+        {start}
+        <SignedInBrowsers view={view} browsers={signedIn.browsers} current={signedIn.current} />
+        {(account.googleOn || account.google) && <GoogleSignIn view={view} account={account} />}
+        <div class="card" id="your-password">
+          {account.hasPassword ? <ChangePasswordForm view={view} /> : <ChoosePasswordForm view={view} username={account.username} />}
+        </div>
+        <div class="card">
+          <p>Signed in somewhere you shouldn't be? This signs you out on every browser, including this one.</p>
+          <PostButton view={view} action="/settings/sign-out-everywhere" kind="danger" confirm="Sign out on every browser?">
+            Sign out everywhere
           </PostButton>
-        </p>
-      </div>
+        </div>
+      </Fold>
 
-      <h2 id="account">Your account</h2>
-      {start}
-      <SignedInBrowsers view={view} browsers={signedIn.browsers} current={signedIn.current} />
-      {(account.googleOn || account.google) && <GoogleSignIn view={view} account={account} />}
-      <div class="card" id="your-password">
-        {account.hasPassword ? <ChangePasswordForm view={view} /> : <ChoosePasswordForm view={view} username={account.username} />}
-      </div>
-      <div class="card">
-        <p>Signed in somewhere you shouldn't be? This signs you out on every browser, including this one.</p>
-        <PostButton view={view} action="/settings/sign-out-everywhere" kind="danger" confirm="Sign out on every browser?">
-          Sign out everywhere
-        </PostButton>
-      </div>
-
-      <h2 id="leave">Delete our family's Belay</h2>
-      <div class="card">
-        <p>
-          Done with Belay? This deletes everything this server keeps about your family, for every parent, at once. The next page says what goes and
-          what doesn't, and asks you to confirm.
-        </p>
-        <a class="button quiet" href="/settings/delete-family">
-          Delete our family's Belay…
-        </a>
-      </div>
+      <Fold heading={<h2 id="leave">Delete our family's Belay</h2>}>
+        <div class="card">
+          <p>
+            Done with Belay? This deletes everything this server keeps about your family, for every parent, at once. The next page says what goes and
+            what doesn't, and asks you to confirm.
+          </p>
+          <a class="button quiet" href="/settings/delete-family">
+            Delete our family's Belay…
+          </a>
+        </div>
+      </Fold>
     </Layout>
   );
 };

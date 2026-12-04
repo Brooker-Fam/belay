@@ -416,6 +416,18 @@ describe("every parent page's structure", () => {
     }
   });
 
+  it("Settings is its sections, each folded under its heading, and On this page goes once they're folded", async () => {
+    const all = elements(parseHtml(await page("/settings")));
+    const folds = all.filter((e) => e.tag === "section" && e.attrs.get("class") === "fold").map((s) => s.children.find((c): c is El => typeof c !== "string")?.attrs.get("id"));
+    expect(folds).toEqual(["family", "numbers", "notifications", "ai", "parents", "account", "leave"]);
+    expect(all.find((e) => e.tag === "details" && e.attrs.get("class") === "jump")?.attrs.has("data-folded")).toBe(true);
+    // Every How long is a number beside its words.
+    for (const name of ["silent_hours", "usage_months", "days_periodic", "days_checks", "days_placeEvents", "days_lostAfter", "call_days", "network_days", "mobile_data_days", "activity_days"]) {
+      const box = all.find((e) => e.tag === "input" && e.attrs.get("name") === name);
+      expect(box?.parent?.attrs.get("class"), name).toBe("num");
+    }
+  });
+
   it("each waiting request has one filled answer, what the kid asked for, under Waiting for you, and help comes first", async () => {
     const all = elements(parseHtml(await page("/requests")));
     const words = (e: El) => textOf(e).replace(/\s+/g, " ").trim();
@@ -432,20 +444,14 @@ describe("every parent page's structure", () => {
   });
 
   it("a phone's page folds its less-used sections under their headings, and keeps one with a problem in it open", async () => {
-    // Each is its heading, then the rest: app.js makes the heading's words the button that folds the rest.
+    // Each is its heading, then the rest (structureProblems checks it): its heading's id, and whether it starts open.
     const isFold = (e: El) => e.tag === "section" && e.attrs.get("class") === "fold";
     const folds = (html: string) =>
       elements(parseHtml(html))
         .filter(isFold)
-        .map((section) => {
-          const [heading, body, ...more] = section.children.filter((c): c is El => typeof c !== "string");
-          expect(heading?.tag).toMatch(/^h[23]$/);
-          expect(body?.tag).toBe("div");
-          expect(body?.attrs.get("class")).toBe("fold-body");
-          expect(more).toEqual([]);
-          return [heading?.attrs.get("id"), section.attrs.has("data-open")] as const;
-        });
+        .map((section) => [section.children.find((c): c is El => typeof c !== "string")?.attrs.get("id"), section.attrs.has("data-open")] as const);
     const html = await page(base);
+    expect(structureProblems(html)).toEqual([]);
     expect(folds(html).map(([id]) => id)).toEqual(["web", "network-logging", "locks", "maintenance", "hardening", "update", "facts", "off-belay", "manage"]);
     // What a parent opens most isn't folded.
     const every = elements(parseHtml(html));

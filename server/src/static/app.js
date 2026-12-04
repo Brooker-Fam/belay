@@ -103,8 +103,26 @@ if (more && moreLink) {
 // A long page's less-used sections (Fold, web/ui.tsx): each folds under its heading, whose words
 // become a button that opens and closes it. Without this file they're open. One the server marks
 // (something's wrong in it) stays open, and all of them when a form on the page came back with a
-// problem; one the address points into (a form's way back, a link on the page) opens.
+// problem; one the address points into (a form's way back, a link on the page) opens, and so does
+// the one a form was sent from, when the page it comes back to is this one.
 const folds = [...document.querySelectorAll("section.fold")];
+const FOLD_KEY = "belay-fold";
+document.addEventListener("submit", (event) => {
+  const fold = event.defaultPrevented || !(event.target instanceof Element) ? null : event.target.closest("section.fold");
+  const heading = fold && fold.firstElementChild;
+  try {
+    if (heading && heading.id) sessionStorage.setItem(FOLD_KEY, `${location.pathname}#${heading.id}`);
+  } catch {
+    // No storage: the section stays folded.
+  }
+});
+let sentFrom = null;
+try {
+  sentFrom = sessionStorage.getItem(FOLD_KEY);
+  sessionStorage.removeItem(FOLD_KEY);
+} catch {
+  // No storage.
+}
 if (folds.length > 0) {
   const toggleOf = (section) => section.querySelector(":scope > :first-child > .fold-toggle");
   const setOpen = (section, open) => {
@@ -130,6 +148,13 @@ if (folds.length > 0) {
     toggle.addEventListener("click", () => setOpen(section, toggle.getAttribute("aria-expanded") !== "true"));
     setOpen(section, cameBack || section.hasAttribute("data-open"));
   });
+  // Opens the folds around an element, the outer ones too; false when it isn't in one.
+  const openAround = (target) => {
+    const inside = target && target.closest("section.fold");
+    if (!inside) return false;
+    for (let section = inside; section; section = section.parentElement && section.parentElement.closest("section.fold")) setOpen(section, true);
+    return true;
+  };
   const reveal = () => {
     let id = "";
     try {
@@ -138,11 +163,11 @@ if (folds.length > 0) {
       return;
     }
     const target = id ? document.getElementById(id) : null;
-    const inside = target && target.closest("section.fold");
-    if (!inside) return;
-    for (let section = inside; section; section = section.parentElement && section.parentElement.closest("section.fold")) setOpen(section, true);
-    target.scrollIntoView();
+    if (openAround(target)) target.scrollIntoView();
   };
+  // A page that's all folds: their headings are the list now, so On this page goes.
+  for (const jump of document.querySelectorAll("details.jump[data-folded]")) jump.hidden = true;
+  if (sentFrom && sentFrom.startsWith(`${location.pathname}#`)) openAround(document.getElementById(sentFrom.slice(location.pathname.length + 1)));
   window.addEventListener("hashchange", reveal);
   reveal();
 }

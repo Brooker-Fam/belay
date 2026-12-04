@@ -110,5 +110,12 @@ export function structureProblems(html: string): string[] {
   for (const e of all.filter((x) => x.tag === "img" || x.attrs.get("role") === "img")) {
     if (e.tag === "img" ? !e.attrs.has("alt") : !(e.attrs.get("aria-label") ?? "").trim()) out.push(`image without words: ${describe(e)}`);
   }
+  // A folded section (web/ui.tsx's Fold) is its heading, with an id to open it by, then its body:
+  // app.js makes the heading's words the button that folds the body.
+  for (const fold of all.filter((x) => x.tag === "section" && x.attrs.get("class") === "fold")) {
+    const [heading, body, ...more] = fold.children.filter((c): c is El => typeof c !== "string");
+    const ok = heading && /^h[2-6]$/.test(heading.tag) && heading.attrs.has("id") && body?.tag === "div" && body.attrs.get("class") === "fold-body" && more.length === 0;
+    if (!ok) out.push(`a fold that isn't its heading (with an id) then its body: ${describe(fold)} ${heading ? describe(heading) : ""}`);
+  }
   return out;
 }

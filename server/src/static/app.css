@@ -334,6 +334,16 @@ blockquote.ai { border-left-color: var(--warn); background: var(--tint-ai); }
    not a gap in its border, so a long one wraps cleanly). */
 fieldset { border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; margin: 0; display: grid; gap: 6px; min-width: 0; }
 legend { float: left; width: 100%; padding: 0; margin: 0 0 2px; font-weight: 650; }
+/* A number to set (Settings' how-longs): its words, then its box beside them, so a list of them
+   reads as one, in a column of boxes. */
+.num { display: grid; grid-template-columns: minmax(0, 1fr) 5.75rem; align-items: center; gap: 12px; }
+.num label { font-weight: 500; }
+fieldset > .num + .num, .stack > .num + .num { margin-top: 2px; }
+/* The emergency card's numbers: each name beside its number. */
+form.numbers > .row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; }
+/* A card's first heading sits at its top: the card's padding is room enough (a form's hidden
+   token before it doesn't count). */
+.card > :is(h2, h3):first-child, .card > input[type=hidden]:first-child + :is(h2, h3) { margin-top: 0; }
 details > summary { cursor: pointer; color: var(--link); margin: 0; padding: 10px 0; min-height: var(--tap); }
 .card > ul { padding-left: 20px; }
 /* "On this page": a long page's sections. A section's box, jumped to, keeps its heading in view. */
