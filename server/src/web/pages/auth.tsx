@@ -113,8 +113,8 @@ export const SetupPage: FC<{ view: View; token: string; error?: string; values?:
             <TimeZoneField id="timezone" value={values.timezone} />
             <GoogleButton label="Sign up with Google" />
             <p class="muted small">
-              Google asks which of your accounts to use, and from then on you sign in with it: no password to remember. Belay keeps that account's
-              email address and Google's id for it, nothing else from Google.
+              Google asks which of your accounts to use: your own, never one that's on your kid's phone. From then on you sign in with it, with no
+              password to remember. Belay keeps that account's email address and Google's id for it, nothing else from Google.
             </p>
           </form>
           <details class="other-way" open={passwordForm}>
@@ -186,8 +186,8 @@ export const InvitePage: FC<{ view: View; token: string; error?: string; values?
             <NameField id="name" value={values.name} />
             <GoogleButton label="Sign up with Google" />
             <p class="muted small">
-              Google asks which of your accounts to use, and from then on you sign in with it: no password to remember. Belay keeps that account's
-              email address and Google's id for it, nothing else from Google.
+              Google asks which of your accounts to use: your own, never one that's on your kid's phone. From then on you sign in with it, with no
+              password to remember. Belay keeps that account's email address and Google's id for it, nothing else from Google.
             </p>
           </form>
           <details class="other-way" open={passwordForm}>

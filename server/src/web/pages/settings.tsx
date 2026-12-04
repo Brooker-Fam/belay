@@ -143,7 +143,10 @@ const GoogleSignIn: FC<{ view: View; account: AccountView }> = ({ view, account 
       </>
     ) : (
       <>
-        <p>Sign in with your Google account instead of your password. Google asks which account; Belay keeps its email address and Google's id for it.</p>
+        <p>
+          Sign in with your own Google account instead of your password: never one that's on your kid's phone. Google asks which account; Belay
+          keeps its email address and Google's id for it.
+        </p>
         <PostButton view={view} action="/settings/google/connect" kind="quiet">
           Connect Google
         </PostButton>
