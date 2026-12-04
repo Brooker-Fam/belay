@@ -121,6 +121,25 @@ button, .button {
 button.quiet, .button.quiet { background: transparent; color: var(--accent); }
 button.danger { background: transparent; border-color: var(--bad); color: var(--bad); }
 button.link { background: none; border: none; color: var(--accent); padding: 0; font-weight: 400; text-decoration: underline; }
+/* Sign in with Google, as Google's branding guidelines draw it: their light theme (white, a 1px
+   #747775 edge, #1F1F1F words), a pill, 12px before the "G", 10px after it and 12px after the
+   words, 14/20 text, a 20px "G" in its own colors. Light in the dark too, so the "G" is always on
+   white, as the guidelines ask. Google Sans where the device has it; no font is loaded. 44px tall,
+   like every button here, to tap. */
+button.google {
+  background: #ffffff; color: #1f1f1f; border: 1px solid #747775; border-radius: 999px; padding: 0 12px; gap: 10px;
+  font-family: "Google Sans", Roboto, system-ui, -apple-system, "Segoe UI", sans-serif; font-weight: 500;
+  font-size: 0.875rem; line-height: 1.25rem; letter-spacing: 0.25px; white-space: nowrap; max-width: 100%;
+}
+button.google:hover { background: #f2f2f2; }
+button.google .g-mark { display: block; width: 1.25rem; height: 1.25rem; flex: none; }
+/* On its own above the password form, as wide as that form's button, as on the setup page. */
+form.google-way { display: grid; margin: 0 0 4px; }
+/* "or with your username and password": a line each side, between Google and a password. */
+.or { display: flex; align-items: center; gap: 10px; margin: 14px 0; color: var(--muted); font-size: 0.875rem; }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+details.other-way { margin-top: 16px; }
+details.other-way[open] > summary { margin-bottom: 6px; }
 /* A link on its own line (back to the phone, an app's name, "Older"): a taller target, the same layout. */
 main > p.small:first-child > a:only-child, a.name, a.go, .barrow > .label > a { display: inline-block; padding: 12px 0; margin: -12px 0; }
 main > p.small:first-child { margin-bottom: 4px; }

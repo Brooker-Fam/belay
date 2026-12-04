@@ -45,6 +45,8 @@ server/data/
 *.db.enc
 *.partial-*
 backup-passphrase*
+# Sign in with Google's client secret, kept for a Docker secret (docs/server.md)
+google-client-secret*
 
 # Made from server/Caddyfile.example: it names the family's server
 server/Caddyfile

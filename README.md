@@ -119,6 +119,9 @@ checked on a real Pixel yet. Phase 9 (more families) isn't built either.
   the parent pages (phones and their health, a Getting started card that ticks off a new
   family's setup steps from what the server sees, apps with "new" badges and reviews, the
   timeline, adding a phone, settings, the activity log), and OAuth 2.1 plus MCP for Claude.
+  Parents sign in with a password or, once the family makes a Google client, with their own
+  Google account ([Sign in with Google](docs/server.md#sign-in-with-google)); caregivers always
+  with a password.
   **Phase 2:** each phone's rules (protection in one step, new apps ask or allow, allow or
   block per app, pause, web filter and Chrome, locked settings, maintenance, hardening), the
   kid's requests, AI proposals, and end-to-end encrypted Web Push to parents' browsers, which
@@ -256,7 +259,9 @@ checked on a real Pixel yet. Phase 9 (more families) isn't built either.
    ads, crash reporting, Firebase, Google Play services or ML Kit. The server never sends
    family data in readable form to anyone and never calls an AI: the parent's own MCP
    client is the only AI. (Push notifications to a parent's browser are end-to-end
-   encrypted.)
+   encrypted. If the family turns on Sign in with Google, the server also asks Google's
+   token endpoint to confirm each sign-in with it, with nothing about the family in the
+   request.)
 6. **Silence is a signal.** A phone that stops checking in, stops being device owner or
    loses a permission is reported plainly.
 7. **Built to loosen.** Rules relax as the kid shows they can handle it, and every

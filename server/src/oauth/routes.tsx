@@ -11,6 +11,7 @@ import { cors } from "hono/cors";
 import type { FC } from "hono/jsx";
 import { audit } from "../audit.js";
 import { browserKind } from "../auth/browsers.js";
+import { GOOGLE_ORIGIN } from "../auth/google.js";
 import { checkPassword, createSession, loadSession } from "../auth/parents.js";
 import { signedIn } from "../auth/signins.js";
 import { pkceChallenge, randomToken, safeEqual, sha256 } from "../crypto.js";
@@ -20,6 +21,8 @@ import { AI_SCOPES, getSettings, isDemoDatabase } from "../settings.js";
 import { Csrf, Layout, Notice, type View } from "../web/ui.js";
 import { first, pageHeaders, render, sameOrigin, sessionCookie } from "../web/routes.js";
 import type { Assets } from "../web/assets.js";
+import { beginGoogle } from "../web/google.js";
+import { GoogleButton } from "../web/pages/auth.js";
 import { type ClientInfo, OAuthClientError, createClientResolver, registerClient, trustedRedirect } from "./clients.js";
 import { CODE_TTL_MS, SCOPE, createGrant, exchangeRefreshToken, issueTokens } from "./store.js";
 
@@ -156,7 +159,7 @@ export function oauthRoutes(deps: Deps, assets: Assets): Hono<{ Bindings: Bindin
 
   const view = (c: Context, csrf = ""): View => ({ parentName: null, csrf, tz: getSettings(db).timezone, now: deps.now(), path: c.req.path, assets: assets.urls, demo: config.demoBanner && isDemoDatabase(db) });
 
-  const errorPage = (c: Context, status: 400 | 403 | 503, title: string, text: string) =>
+  const errorPage = (c: Context, status: 400 | 403 | 404 | 429 | 503, title: string, text: string) =>
     render(
       c,
       <Layout view={view(c)} title={title} narrow>
@@ -185,7 +188,8 @@ export function oauthRoutes(deps: Deps, assets: Assets): Hono<{ Bindings: Bindin
   };
 
   const signInPage = (c: Context, p: AuthorizeParams, client: ClientInfo, error?: string, status: 200 | 401 | 429 = 200) => {
-    pageHeaders(c, `'self' ${new URL(p.redirect_uri).origin}`);
+    // With Sign in with Google, its form goes on to Google's sign-in page, which form-action has to allow too.
+    pageHeaders(c, `'self' ${new URL(p.redirect_uri).origin}${config.google ? ` ${GOOGLE_ORIGIN}` : ""}`);
     return render(
       c,
       <Layout view={view(c)} title="Connect an AI app" narrow>
@@ -194,6 +198,17 @@ export function oauthRoutes(deps: Deps, assets: Assets): Hono<{ Bindings: Bindin
           Sign in to connect <ClientLine client={client} />.
         </p>
         {error && <Notice kind="error">{error}</Notice>}
+        {config.google && (
+          <>
+            <form class="google-way" method="post" action="/oauth/authorize/google">
+              <Hidden params={p} />
+              <GoogleButton label="Sign in with Google" />
+            </form>
+            <p class="or">
+              <span>or with your username and password</span>
+            </p>
+          </>
+        )}
         <form class="stack" method="post" action="/oauth/authorize">
           <Hidden params={p} />
           <label for="username">Username</label>
@@ -316,6 +331,20 @@ export function oauthRoutes(deps: Deps, assets: Assets): Hono<{ Bindings: Bindin
     const form = await c.req.parseBody({ all: true });
     return authorize(c, readParams((n) => first(form, n)), form);
   });
+
+  // Signing in with Google instead (web/google.tsx): the app's request goes to Google and back,
+  // and comes back here, to /oauth/authorize, which checks all of it again and asks for consent.
+  if (config.google) {
+    app.post("/oauth/authorize/google", async (c) => {
+      if (!sameOrigin(c, config.publicUrl)) return errorPage(c, 403, "That didn't come from here", "For safety, sign in on this page.");
+      const form = await c.req.parseBody({ all: true });
+      const params = readParams((n) => first(form, n));
+      if (!params.client_id || !params.redirect_uri) return errorPage(c, 400, "Something's missing", "This link is missing the app's details. Start connecting again from the app.");
+      return beginGoogle(deps, c, { purpose: "ai_app", params: { ...params } }, (status, title, text) =>
+        errorPage(c, status === 429 || status === 404 ? status : 503, title, text),
+      );
+    });
+  }
 
   // ── Token ──────────────────────────────────────────────────────────
 

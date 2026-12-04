@@ -28,6 +28,8 @@ export function cleanUp(db: DB, now: number, changed?: (deviceId: string) => voi
   endExpiredCaregivers({ db, now, ...(changed ? { changed } : {}) });
   db.transaction(() => {
     db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(now);
+    // Sign-ins with Google that never came back from Google (auth/google.ts): 10 minutes each.
+    db.prepare("DELETE FROM google_flows WHERE expires_at <= ?").run(now);
     db.prepare("DELETE FROM oauth_codes WHERE expires_at <= ?").run(now - DAY);
     db.prepare("DELETE FROM access_tokens WHERE expires_at IS NOT NULL AND expires_at <= ?").run(now);
     db.prepare("DELETE FROM enrollment_codes WHERE expires_at <= ? AND (used_at IS NULL OR used_at <= ?)").run(now - 7 * DAY, now - 7 * DAY);

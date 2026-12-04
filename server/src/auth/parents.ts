@@ -108,8 +108,26 @@ export async function createParent(db: DB, now: number, input: { name: string; u
   return parent;
 }
 
+/** Sets a parent's password (Settings, or the reset-password command): a parent made with Google has one from then on. */
 export async function setPassword(db: DB, parentId: string, password: string): Promise<void> {
-  db.prepare("UPDATE parents SET password_hash = ? WHERE id = ?").run(await hashPassword(password), parentId);
+  db.prepare("UPDATE parents SET password_hash = ?, has_password = 1 WHERE id = ?").run(await hashPassword(password), parentId);
+}
+
+/**
+ * Whether a parent has a password of their own. One made with Google (auth/google.ts) has none
+ * until they choose one: their hash is of random bytes nobody kept, so no password signs them in.
+ */
+export function hasPassword(db: DB, parentId: string): boolean {
+  return db.prepare<[string], { has_password: number }>("SELECT has_password FROM parents WHERE id = ?").get(parentId)?.has_password === 1;
+}
+
+/**
+ * The password hash for a parent made with Google: argon2id, like every other, of 32 random bytes
+ * that are never kept. No password matches it, and checking one against it takes as long as for
+ * any parent, so the sign-in page's timing doesn't say which parents have no password.
+ */
+export function unusablePasswordHash(): Promise<string> {
+  return hashPassword(randomToken(32));
 }
 
 /** Removes a parent, their sessions and their AI connections. Refuses to remove the last one. */
@@ -136,11 +154,16 @@ export function newSetupToken(db: DB, now: number): string {
 }
 
 export function setupTokenValid(db: DB, token: string, now: number): boolean {
-  if (parentCount(db) > 0 || !token) return false;
+  return !!token && setupTokenHashValid(db, sha256(token), now);
+}
+
+/** The same, by the token's hash: what a setup with Google keeps while the browser is at Google (auth/google.ts). */
+export function setupTokenHashValid(db: DB, tokenHash: string, now: number): boolean {
+  if (parentCount(db) > 0 || !tokenHash) return false;
   const row = db.prepare<[], { value: string }>("SELECT value FROM settings WHERE key = 'setup_token'").get();
   if (!row) return false;
   const saved = JSON.parse(row.value) as { hash: string; expires_at: number };
-  return saved.expires_at > now && safeEqual(saved.hash, sha256(token));
+  return saved.expires_at > now && safeEqual(saved.hash, tokenHash);
 }
 
 export function clearSetupToken(db: DB): void {
@@ -160,7 +183,12 @@ export function inviteValid(db: DB, token: string, now: number): boolean {
 }
 
 export function useInvite(db: DB, token: string, now: number): boolean {
-  return db.prepare("UPDATE invites SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?").run(now, sha256(token), now).changes === 1;
+  return useInviteHash(db, sha256(token), now);
+}
+
+/** Uses an invite up by its token's hash: what joining with Google keeps while the browser is at Google (auth/google.ts). */
+export function useInviteHash(db: DB, tokenHash: string, now: number): boolean {
+  return db.prepare("UPDATE invites SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?").run(now, tokenHash, now).changes === 1;
 }
 
 // ── Sessions ────────────────────────────────────────────────────────────

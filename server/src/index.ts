@@ -1,6 +1,7 @@
 /** Starts the Belay server. Configuration comes from the environment (docs/server.md). */
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
+import { googleOnlyParents, googleRedirectUri } from "./auth/google.js";
 import { parentCount, newSetupToken } from "./auth/parents.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { type DB, openDatabase } from "./db.js";
@@ -13,7 +14,10 @@ import { startOps } from "./ops/jobs.js";
 function main(): void {
   let config;
   try {
-    config = loadConfig();
+    // A setting that's off because it's set wrong (Sign in with Google's) is said, and the server runs.
+    config = loadConfig(process.env, (message) => {
+      console.warn(message);
+    });
   } catch (error) {
     if (error instanceof ConfigError) {
       console.error(error.message);
@@ -38,6 +42,16 @@ function main(): void {
   }
   if (config.publicUrl.startsWith("http:")) {
     console.warn("BELAY_PUBLIC_URL is plain http: fine for testing on your own network, but phones and claude.ai need https.");
+  }
+  if (config.google) {
+    console.log(`Sign in with Google is on. Its client's authorized redirect URI in Google Cloud Console must be exactly ${googleRedirectUri(config.publicUrl)}`);
+  } else {
+    const googleOnly = googleOnlyParents(db);
+    if (googleOnly > 0) {
+      console.warn(
+        `${googleOnly} parent${googleOnly === 1 ? " signs" : "s sign"} in only with Google, and Sign in with Google is off: set BELAY_GOOGLE_CLIENT_ID and BELAY_GOOGLE_CLIENT_SECRET, or give them a password with the reset-password command (docs/server.md).`,
+      );
+    }
   }
 
   // A caregiver's access that ended gives their phones new policies: each phone's long-poll wakes.
