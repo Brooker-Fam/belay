@@ -78,7 +78,7 @@ function wanted(db: DB, deviceId: string, fix: Fix, s: LocationSettings | null, 
       return true;
     case "on_demand":
       if (!s || s.mode === "off" || !fix.command_id) return false;
-      return !!db.prepare("SELECT 1 FROM commands WHERE device_id = ? AND id = ? AND kind = 'locate_now'").get(deviceId, fix.command_id);
+      return !!db.prepare("SELECT 1 FROM commands WHERE commands.family_id = @family AND device_id = ? AND id = ? AND kind = 'locate_now'").get(deviceId, fix.command_id);
     case "periodic":
     case "place":
       return s?.mode === "periodic" && withinHours(fix.at, s.hours, zone);
@@ -96,7 +96,7 @@ export function saveLocations(db: DB, deviceId: string, body: LocationsRequest, 
     const zone = deviceFacts(db, deviceId)?.timezone;
     const out: SavedLocations = { accepted: body.fixes.length + body.place_events.length, stored: 0, dropped: 0, limited: 0, answered: [], events: [] };
     const budget = opts.budget ?? Infinity;
-    const known = db.prepare<[string, string], { reason: FixReason; command_id: string | null }>("SELECT reason, command_id FROM fixes WHERE device_id = ? AND id = ?");
+    const known = db.prepare<[string, string], { reason: FixReason; command_id: string | null }>("SELECT reason, command_id FROM fixes WHERE fixes.family_id = @family AND device_id = ? AND id = ?");
     for (const fix of body.fixes) {
       const already = known.get(deviceId, fix.id);
       if (already) {
@@ -118,10 +118,10 @@ export function saveLocations(db: DB, deviceId: string, body: LocationsRequest, 
     }
     const places = new Map(listPlaces(db, deviceId).map((p) => [p.id, p]));
     const insertEvent = db.prepare(
-      `INSERT INTO place_events (device_id, id, place_id, place_name, kind, at, fix_id, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO place_events (family_id, device_id, id, place_id, place_name, kind, at, fix_id, received_at) VALUES (@family, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (device_id, id) DO NOTHING`,
     );
-    const eventKnown = db.prepare("SELECT 1 FROM place_events WHERE device_id = ? AND id = ?");
+    const eventKnown = db.prepare("SELECT 1 FROM place_events WHERE place_events.family_id = @family AND device_id = ? AND id = ?");
     for (const e of body.place_events) {
       if (eventKnown.get(deviceId, e.id)) continue;
       const place = places.get(e.place_id);
@@ -139,13 +139,13 @@ export function saveLocations(db: DB, deviceId: string, body: LocationsRequest, 
         out.events.push({ id: e.id, placeId: place.id, placeName: place.name, kind: e.kind, at: e.at, notify: place.notify.includes(direction) });
       }
     }
-    if (out.dropped > 0 && s) db.prepare("UPDATE location_settings SET dropped = dropped + ?, dropped_at = ? WHERE device_id = ?").run(out.dropped, now, deviceId);
+    if (out.dropped > 0 && s) db.prepare("UPDATE location_settings SET dropped = dropped + ?, dropped_at = ? WHERE location_settings.family_id = @family AND device_id = ?").run(out.dropped, now, deviceId);
     out.accepted -= out.limited;
     // However the phone sends them, it keeps at most so many: the ones that arrived first go.
     db.prepare(
-      "DELETE FROM fixes WHERE rowid IN (SELECT rowid FROM fixes WHERE device_id = ? AND request_id IS NULL ORDER BY received_at DESC, rowid DESC LIMIT -1 OFFSET ?)",
+      "DELETE FROM fixes WHERE fixes.family_id = @family AND rowid IN (SELECT rowid FROM fixes WHERE fixes.family_id = @family AND device_id = ? AND request_id IS NULL ORDER BY received_at DESC, rowid DESC LIMIT -1 OFFSET ?)",
     ).run(deviceId, MAX_KEPT_FIXES);
-    db.prepare("DELETE FROM place_events WHERE rowid IN (SELECT rowid FROM place_events WHERE device_id = ? ORDER BY received_at DESC, rowid DESC LIMIT -1 OFFSET ?)").run(
+    db.prepare("DELETE FROM place_events WHERE place_events.family_id = @family AND rowid IN (SELECT rowid FROM place_events WHERE place_events.family_id = @family AND device_id = ? ORDER BY received_at DESC, rowid DESC LIMIT -1 OFFSET ?)").run(
       deviceId,
       MAX_KEPT_PLACE_EVENTS,
     );
@@ -155,7 +155,7 @@ export function saveLocations(db: DB, deviceId: string, body: LocationsRequest, 
 
 /** Records that the parents were told about an arrival or departure. */
 export function markNotified(db: DB, deviceId: string, eventId: string, now: number): void {
-  db.prepare("UPDATE place_events SET notified_at = ? WHERE device_id = ? AND id = ?").run(now, deviceId, eventId);
+  db.prepare("UPDATE place_events SET notified_at = ? WHERE place_events.family_id = @family AND device_id = ? AND id = ?").run(now, deviceId, eventId);
 }
 
 // ── Reading ──────────────────────────────────────────────────────────
@@ -168,7 +168,7 @@ export function listFixes(db: DB, deviceId: string, opts: { limit?: number; reas
   const reasons = opts.reasons ?? ["on_demand", "periodic", "place", "lost", "help"];
   return db
     .prepare<(string | number)[], FixRow>(
-      `SELECT ${FIX_COLUMNS} FROM fixes WHERE device_id = ? AND reason IN (${reasons.map(() => "?").join(", ")}) AND ${FIX_TIME} >= ? ORDER BY ${FIX_TIME} DESC, rowid DESC LIMIT ?`,
+      `SELECT ${FIX_COLUMNS} FROM fixes WHERE fixes.family_id = @family AND device_id = ? AND reason IN (${reasons.map(() => "?").join(", ")}) AND ${FIX_TIME} >= ? ORDER BY ${FIX_TIME} DESC, rowid DESC LIMIT ?`,
     )
     .all(deviceId, ...reasons, opts.since ?? 0, opts.limit ?? 50)
     .map(toFix);
@@ -181,7 +181,7 @@ export function listFixes(db: DB, deviceId: string, opts: { limit?: number; reas
  */
 export function latestFix(db: DB, deviceId: string, opts: { real?: boolean } = {}): FixView | null {
   if (!opts.real) return listFixes(db, deviceId, { limit: 1 })[0] ?? null;
-  const row = db.prepare<[string], FixRow>(`SELECT ${FIX_COLUMNS} FROM fixes WHERE device_id = ? AND mock = 0 ORDER BY ${FIX_TIME} DESC, rowid DESC LIMIT 1`).get(deviceId);
+  const row = db.prepare<[string], FixRow>(`SELECT ${FIX_COLUMNS} FROM fixes WHERE fixes.family_id = @family AND device_id = ? AND mock = 0 ORDER BY ${FIX_TIME} DESC, rowid DESC LIMIT 1`).get(deviceId);
   return row ? toFix(row) : null;
 }
 
@@ -197,10 +197,10 @@ export function checkAnswer(db: DB, deviceId: string, commandId: string, opts: {
     .prepare<[string, string, string, number, string, string], FixRow>(
       `SELECT ${FIX_COLUMNS.split(", ")
         .map((c) => `f.${c}`)
-        .join(", ")} FROM fixes f JOIN commands c ON c.device_id = f.device_id AND c.id = f.command_id
-       WHERE f.device_id = ? AND f.reason = 'on_demand' AND c.kind = 'locate_now'
-         AND c.issued_at >= (SELECT issued_at FROM commands WHERE device_id = ? AND id = ?)
-         AND c.issued_at <= ? + (SELECT issued_at FROM commands WHERE device_id = ? AND id = ?)
+        .join(", ")} FROM fixes f JOIN commands c ON c.family_id = f.family_id AND c.device_id = f.device_id AND c.id = f.command_id
+       WHERE f.family_id = @family AND f.device_id = ? AND f.reason = 'on_demand' AND c.kind = 'locate_now'
+         AND c.issued_at >= (SELECT issued_at FROM commands WHERE commands.family_id = @family AND device_id = ? AND id = ?)
+         AND c.issued_at <= ? + (SELECT issued_at FROM commands WHERE commands.family_id = @family AND device_id = ? AND id = ?)
        ORDER BY MIN(f.at, f.received_at + ${FIX_SKEW_MS}) DESC, f.rowid DESC LIMIT 1`,
     )
     .get(deviceId, deviceId, commandId, opts.withinMs ?? Number.MAX_SAFE_INTEGER, deviceId, commandId);
@@ -223,9 +223,9 @@ export function checkOutcome(db: DB, deviceId: string, commandId: string, opts: 
   const row = db
     .prepare<[string, string, string, number, string, string], { result: "failed" | "expired"; problem: string | null }>(
       `SELECT c.result, c.problem FROM commands c
-       WHERE c.device_id = ? AND c.kind = 'locate_now' AND c.result IN ('failed', 'expired')
-         AND c.issued_at >= (SELECT issued_at FROM commands WHERE device_id = ? AND id = ?)
-         AND c.issued_at <= ? + (SELECT issued_at FROM commands WHERE device_id = ? AND id = ?)
+       WHERE c.family_id = @family AND c.device_id = ? AND c.kind = 'locate_now' AND c.result IN ('failed', 'expired')
+         AND c.issued_at >= (SELECT issued_at FROM commands WHERE commands.family_id = @family AND device_id = ? AND id = ?)
+         AND c.issued_at <= ? + (SELECT issued_at FROM commands WHERE commands.family_id = @family AND device_id = ? AND id = ?)
        ORDER BY c.issued_at DESC, c.rowid DESC LIMIT 1`,
     )
     .get(deviceId, deviceId, commandId, opts.withinMs ?? Number.MAX_SAFE_INTEGER, deviceId, commandId);
@@ -242,7 +242,7 @@ export interface Check {
 /** The checks of the last 30 days (or since `since`), newest first: the same list the kid sees on the phone. */
 export function listChecks(db: DB, deviceId: string, now: number, opts: { since?: number; limit?: number } = {}): Check[] {
   const since = opts.since ?? now - 30 * DAY;
-  const fixFor = db.prepare<[string, string], FixRow>(`SELECT ${FIX_COLUMNS} FROM fixes WHERE device_id = ? AND command_id = ? ORDER BY ${FIX_TIME} DESC LIMIT 1`);
+  const fixFor = db.prepare<[string, string], FixRow>(`SELECT ${FIX_COLUMNS} FROM fixes WHERE fixes.family_id = @family AND device_id = ? AND command_id = ? ORDER BY ${FIX_TIME} DESC LIMIT 1`);
   return listCommands(db, deviceId, now, { kind: "locate_now", limit: opts.limit ?? 100 })
     .filter((c) => c.issuedAt >= since)
     .map((command) => {
@@ -273,7 +273,7 @@ export function listPlaceEvents(db: DB, deviceId: string, opts: { from?: number;
   return db
     .prepare<[string, number, number, number], { id: string; place_id: string; place_name: string; kind: PlaceEvent["kind"]; at: number; fix_id: string; received_at: number; notified_at: number | null }>(
       `SELECT id, place_id, place_name, kind, ${FIX_TIME} AS at, fix_id, received_at, notified_at FROM place_events
-       WHERE device_id = ? AND ${FIX_TIME} >= ? AND ${FIX_TIME} < ? ORDER BY ${FIX_TIME} DESC, rowid DESC LIMIT ?`,
+       WHERE place_events.family_id = @family AND device_id = ? AND ${FIX_TIME} >= ? AND ${FIX_TIME} < ? ORDER BY ${FIX_TIME} DESC, rowid DESC LIMIT ?`,
     )
     .all(deviceId, opts.from ?? 0, opts.to ?? Number.MAX_SAFE_INTEGER, opts.limit ?? 50)
     .map((r) => ({ id: r.id, placeId: r.place_id, placeName: r.place_name, kind: r.kind, at: r.at, fixId: r.fix_id, receivedAt: r.received_at, notifiedAt: r.notified_at }));
@@ -290,15 +290,15 @@ export function listPlaceEvents(db: DB, deviceId: string, opts: { from?: number;
  */
 export function pruneLocations(db: DB, now: number, days: LocationRetention): void {
   const age = "MIN(at, received_at)";
-  db.prepare(`DELETE FROM fixes WHERE reason IN ('periodic', 'place') AND ${age} <= ?`).run(now - days.periodic * DAY);
-  db.prepare(`DELETE FROM fixes WHERE reason = 'on_demand' AND ${age} <= ?`).run(now - days.checks * DAY);
-  db.prepare("DELETE FROM fixes WHERE reason = 'lost' AND lost_ended_at IS NOT NULL AND lost_ended_at <= ?").run(now - days.lostAfter * DAY);
+  db.prepare(`DELETE FROM fixes WHERE fixes.family_id = @family AND reason IN ('periodic', 'place') AND ${age} <= ?`).run(now - days.periodic * DAY);
+  db.prepare(`DELETE FROM fixes WHERE fixes.family_id = @family AND reason = 'on_demand' AND ${age} <= ?`).run(now - days.checks * DAY);
+  db.prepare("DELETE FROM fixes WHERE fixes.family_id = @family AND reason = 'lost' AND lost_ended_at IS NOT NULL AND lost_ended_at <= ?").run(now - days.lostAfter * DAY);
   db.prepare(
-    `DELETE FROM fixes WHERE reason = 'help' AND ((request_id IS NULL AND ${age} <= ?)
-       OR (request_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.device_id = fixes.device_id AND r.id = fixes.request_id)))`,
+    `DELETE FROM fixes WHERE fixes.family_id = @family AND (reason = 'help' AND ((request_id IS NULL AND ${age} <= ?)
+       OR (request_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.family_id = fixes.family_id AND r.device_id = fixes.device_id AND r.id = fixes.request_id))))`,
   ).run(now - days.checks * DAY);
-  db.prepare(`DELETE FROM place_events WHERE ${age} <= ?`).run(now - days.placeEvents * DAY);
-  db.prepare("DELETE FROM commands WHERE kind = 'locate_now' AND issued_at <= ? AND (result IS NOT NULL OR replaced_at IS NOT NULL OR expires_at <= ?)").run(
+  db.prepare(`DELETE FROM place_events WHERE place_events.family_id = @family AND ${age} <= ?`).run(now - days.placeEvents * DAY);
+  db.prepare("DELETE FROM commands WHERE commands.family_id = @family AND kind = 'locate_now' AND issued_at <= ? AND (result IS NOT NULL OR replaced_at IS NOT NULL OR expires_at <= ?)").run(
     now - 30 * DAY,
     now - 30 * DAY,
   );

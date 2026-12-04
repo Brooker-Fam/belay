@@ -43,7 +43,7 @@ import { timeZones } from "../time.js";
 import { AgreementPage } from "./pages/agreement.js";
 import { type AppChoice, RulesPage, ScreenTimePage } from "./pages/screentime.js";
 import { StagePage, StagesPage } from "./pages/stages.js";
-import { all, first, render, type WebEnv } from "./routes.js";
+import { all, fam, first, render, type WebEnv } from "./routes.js";
 import type { View } from "./ui.js";
 
 type WebContext = Context<WebEnv>;
@@ -162,14 +162,13 @@ const phoneApps = (db: DB, deviceId: string): AppChoice[] => listApps(db, device
 /** The user apps on any of the family's phones, for a stage. */
 const familyApps = (db: DB): AppChoice[] =>
   db
-    .prepare<[], AppChoice>("SELECT package, MIN(label) AS label FROM apps WHERE system = 0 AND present = 1 GROUP BY package ORDER BY label COLLATE NOCASE LIMIT 500")
+    .prepare<[], AppChoice>("SELECT package, MIN(label) AS label FROM apps WHERE apps.family_id = @family AND system = 0 AND present = 1 GROUP BY package ORDER BY label COLLATE NOCASE LIMIT 500")
     .all();
 
 export function screenTimeWebRoutes(deps: Deps, h: ScreenTimeWebHelpers): Hono<WebEnv> {
-  const { db } = deps;
   const app = new Hono<WebEnv>();
-  const ctx = (): PolicyContext => ({
-    db,
+  const ctx = (c: WebContext): PolicyContext => ({
+    db: fam(c),
     now: deps.now(),
     changed: (id) => {
       deps.waiters.changed(id);
@@ -180,13 +179,17 @@ export function screenTimeWebRoutes(deps: Deps, h: ScreenTimeWebHelpers): Hono<W
     if (!session) throw new Error("no session");
     return { kind: "parent", parentId: session.parent.id } as const;
   };
-  const deviceOf = (c: WebContext) => getDevice(db, c.req.param("id") ?? "", getSettings(db), deps.now());
+  const deviceOf = (c: WebContext) => {
+    const db = fam(c);
+    return getDevice(db, c.req.param("id") ?? "", getSettings(db), deps.now());
+  };
   const noPhone = (c: WebContext) => h.message(c, "No such phone", "It may have been deleted.", 404, { href: "/", label: "Back to phones" });
   const saved = (c: WebContext) => SAVED[c.req.query("saved") ?? ""];
 
   // ── A phone's Screen time tab ──────────────────────────────────────
 
   app.get("/devices/:id/screen-time", (c) => {
+    const db = fam(c);
     const device = deviceOf(c);
     if (!device) return noPhone(c);
     const now = deps.now();
@@ -200,7 +203,7 @@ export function screenTimeWebRoutes(deps: Deps, h: ScreenTimeWebHelpers): Hono<W
     const requests = recentRequests(db, now, { deviceId: device.id, kind: "more_time" }).filter(
       (r): r is MoreTimeView => r.kind === "more_time" && (r.status === "pending" || r.status === "talk"),
     );
-    const known = new Set(db.prepare<[string], { package: string }>("SELECT package FROM apps WHERE device_id = ?").all(device.id).map((r) => r.package));
+    const known = new Set(db.prepare<[string], { package: string }>("SELECT package FROM apps WHERE apps.family_id = @family AND device_id = ?").all(device.id).map((r) => r.package));
     return render(
       c,
       <ScreenTimePage
@@ -235,13 +238,14 @@ export function screenTimeWebRoutes(deps: Deps, h: ScreenTimeWebHelpers): Hono<W
     if (![15, 30, 60, 120, 240].includes(minutes)) return h.message(c, "Choose how long", "15 minutes to 4 hours.", 400);
     if (note.length > LIMITS.pauseNote) return h.message(c, "That note is too long", `Keep it under ${LIMITS.pauseNote} characters.`, 400);
     if (device.revokedAt !== null) return h.message(c, "Disconnected", "This phone is disconnected, so it wouldn't get that.", 400);
-    lockPhone(ctx(), device.id, { minutes, note: note || null }, asParent(c));
+    lockPhone(ctx(c), device.id, { minutes, note: note || null }, asParent(c));
     return c.redirect(`/devices/${device.id}/screen-time?saved=locked#lock`);
   });
 
   // ── A phone's Screen-time rules tab ────────────────────────────────
 
   const rulesPage = (c: WebContext, deviceId: string, extra: { error?: string } = {}, status: ContentfulStatusCode = 200) => {
+    const db = fam(c);
     const device = getDevice(db, deviceId, getSettings(db), deps.now());
     if (!device) return noPhone(c);
     const phone = phoneRules(db, device.id);
@@ -278,12 +282,13 @@ export function screenTimeWebRoutes(deps: Deps, h: ScreenTimeWebHelpers): Hono<W
 
   /** A change to the phone's rules from a form: saved, or the page again with why not. */
   const phoneChange = async (c: WebContext, change: (body: Form, rules: RuleSet, labels: Labels) => RuleSet, savedAs: string, section: string) => {
+    const db = fam(c);
     const device = deviceOf(c);
     if (!device) return noPhone(c);
     const body = await c.req.parseBody({ all: true });
     try {
       const phone = phoneRules(db, device.id);
-      setPhoneRules(ctx(), device.id, change(body, phone.rules, phoneLabels(db, device.id)), asParent(c));
+      setPhoneRules(ctx(c), device.id, change(body, phone.rules, phoneLabels(db, device.id)), asParent(c));
     } catch (error) {
       if (error instanceof FormProblem || error instanceof RuleRefused) return rulesPage(c, device.id, { error: error.message }, 400);
       throw error;
@@ -306,14 +311,20 @@ export function screenTimeWebRoutes(deps: Deps, h: ScreenTimeWebHelpers): Hono<W
     phoneChange(c, (_body, rules) => ({ ...rules, limits: rules.limits.filter((l) => l.id !== c.req.param("item")) }), "removed", "limits"),
   );
   app.post("/devices/:id/screen-time/rules/limits/:item/reset", (c) =>
-    phoneChange(c, (_body, rules) => putBack(rules, phoneRules(db, c.req.param("id")).stage?.stage.rules ?? null, "limits", c.req.param("item")), "reset", "limits"),
+    {
+    const db = fam(c);
+    return phoneChange(c, (_body, rules) => putBack(rules, phoneRules(db, c.req.param("id")).stage?.stage.rules ?? null, "limits", c.req.param("item")), "reset", "limits");
+  },
   );
   app.post("/devices/:id/screen-time/rules/schedules", (c) => phoneChange(c, (body, rules) => scheduleFrom(body, rules), "schedule", "schedules"));
   app.post("/devices/:id/screen-time/rules/schedules/:item/remove", (c) =>
     phoneChange(c, (_body, rules) => ({ ...rules, schedules: rules.schedules.filter((s) => s.id !== c.req.param("item")) }), "removed", "schedules"),
   );
   app.post("/devices/:id/screen-time/rules/schedules/:item/reset", (c) =>
-    phoneChange(c, (_body, rules) => putBack(rules, phoneRules(db, c.req.param("id")).stage?.stage.rules ?? null, "schedules", c.req.param("item")), "reset", "schedules"),
+    {
+    const db = fam(c);
+    return phoneChange(c, (_body, rules) => putBack(rules, phoneRules(db, c.req.param("id")).stage?.stage.rules ?? null, "schedules", c.req.param("item")), "reset", "schedules");
+  },
   );
   app.post("/devices/:id/screen-time/rules/other", (c) => phoneChange(c, (body, rules) => otherFrom(body, rules), "other", "other"));
 
@@ -322,7 +333,7 @@ export function screenTimeWebRoutes(deps: Deps, h: ScreenTimeWebHelpers): Hono<W
     if (!device) return noPhone(c);
     const body = await c.req.parseBody({ all: true });
     try {
-      setPhoneSettings(ctx(), device.id, { measure: first(body, "measure") === "1", zone: first(body, "zone"), day_starts: first(body, "day_starts") }, asParent(c));
+      setPhoneSettings(ctx(c), device.id, { measure: first(body, "measure") === "1", zone: first(body, "zone"), day_starts: first(body, "day_starts") }, asParent(c));
     } catch (error) {
       if (error instanceof RuleRefused) return rulesPage(c, device.id, { error: error.message }, 400);
       throw error;
@@ -335,7 +346,7 @@ export function screenTimeWebRoutes(deps: Deps, h: ScreenTimeWebHelpers): Hono<W
     if (!device) return noPhone(c);
     const stageId = first(await c.req.parseBody({ all: true }), "stage");
     try {
-      moveToStage(ctx(), device.id, stageId || null, asParent(c));
+      moveToStage(ctx(c), device.id, stageId || null, asParent(c));
     } catch (error) {
       if (error instanceof RuleRefused) return rulesPage(c, device.id, { error: error.message }, 400);
       throw error;
@@ -347,7 +358,7 @@ export function screenTimeWebRoutes(deps: Deps, h: ScreenTimeWebHelpers): Hono<W
     const device = deviceOf(c);
     if (!device) return noPhone(c);
     try {
-      resetToStage(ctx(), device.id, asParent(c));
+      resetToStage(ctx(c), device.id, asParent(c));
     } catch (error) {
       if (error instanceof RuleRefused) return rulesPage(c, device.id, { error: error.message }, 400);
       throw error;
@@ -361,7 +372,7 @@ export function screenTimeWebRoutes(deps: Deps, h: ScreenTimeWebHelpers): Hono<W
     const body = await c.req.parseBody({ all: true });
     const minutes = Number(first(body, "minutes"));
     try {
-      giveExtraTime(ctx(), device.id, { limitId: first(body, "limit") || "*", minutes }, asParent(c));
+      giveExtraTime(ctx(c), device.id, { limitId: first(body, "limit") || "*", minutes }, asParent(c));
     } catch (error) {
       if (error instanceof RuleRefused) return rulesPage(c, device.id, { error: error.message }, 400);
       throw error;
@@ -372,12 +383,14 @@ export function screenTimeWebRoutes(deps: Deps, h: ScreenTimeWebHelpers): Hono<W
   // ── The family agreement ───────────────────────────────────────────
 
   app.get("/devices/:id/agreement", (c) => {
+    const db = fam(c);
     const device = deviceOf(c);
     if (!device) return noPhone(c);
     return render(c, <AgreementPage view={h.view(c)} device={device} versions={agreementVersions(db, device.id)} message={saved(c)} />);
   });
 
   app.post("/devices/:id/agreement", async (c) => {
+    const db = fam(c);
     const device = deviceOf(c);
     if (!device) return noPhone(c);
     const body = await c.req.parseBody({ all: true });
@@ -385,7 +398,7 @@ export function screenTimeWebRoutes(deps: Deps, h: ScreenTimeWebHelpers): Hono<W
     const texts = all(body, "text");
     const sections = titles.map((title, i) => ({ title, text: texts[i] ?? "" }));
     try {
-      saveAgreement(ctx(), device.id, sections, asParent(c));
+      saveAgreement(ctx(c), device.id, sections, asParent(c));
     } catch (error) {
       if (error instanceof RuleRefused) {
         return render(c, <AgreementPage view={h.view(c)} device={device} versions={agreementVersions(db, device.id)} error={error.message} />, 400);
@@ -398,19 +411,23 @@ export function screenTimeWebRoutes(deps: Deps, h: ScreenTimeWebHelpers): Hono<W
   // ── Stages ─────────────────────────────────────────────────────────
 
   const stagesPage = (c: WebContext, extra: { error?: string } = {}, status: ContentfulStatusCode = 200) =>
-    render(
-      c,
-      <StagesPage
-        view={h.view(c)}
-        stages={listStages(db).map((stage) => ({ stage, phones: phonesOnStage(db, stage.id) }))}
-        phones={db.prepare<[], { id: string; name: string }>("SELECT id, name FROM devices WHERE revoked_at IS NULL ORDER BY name COLLATE NOCASE").all()}
-        message={extra.error ? undefined : saved(c)}
-        error={extra.error}
-      />,
-      status,
-    );
+    {
+    const db = fam(c);
+    return render(
+        c,
+        <StagesPage
+          view={h.view(c)}
+          stages={listStages(db).map((stage) => ({ stage, phones: phonesOnStage(db, stage.id) }))}
+          phones={db.prepare<[], { id: string; name: string }>("SELECT id, name FROM devices WHERE devices.family_id = @family AND revoked_at IS NULL ORDER BY name COLLATE NOCASE").all()}
+          message={extra.error ? undefined : saved(c)}
+          error={extra.error}
+        />,
+        status,
+      );
+  };
 
   const stagePage = (c: WebContext, id: string, extra: { error?: string } = {}, status: ContentfulStatusCode = 200) => {
+    const db = fam(c);
     const stage = getStage(db, id);
     if (!stage) return h.message(c, "No such stage", "It may have been deleted.", 404, { href: "/stages", label: "Back to stages" });
     const before = listStages(db)
@@ -436,13 +453,14 @@ export function screenTimeWebRoutes(deps: Deps, h: ScreenTimeWebHelpers): Hono<W
   app.get("/stages", (c) => stagesPage(c));
 
   app.post("/stages", async (c) => {
+    const db = fam(c);
     const body = await c.req.parseBody({ all: true });
     const from = first(body, "from");
     let rules: RuleSet = structuredClone(NO_RULES);
     if (from.startsWith("stage:")) rules = structuredClone(getStage(db, from.slice(6))?.rules ?? NO_RULES);
     else if (from.startsWith("phone:")) rules = structuredClone(phoneRules(db, from.slice(6)).rules);
     try {
-      const done = saveStage(ctx(), null, { name: first(body, "name"), how: first(body, "how"), rules }, asParent(c));
+      const done = saveStage(ctx(c), null, { name: first(body, "name"), how: first(body, "how"), rules }, asParent(c));
       return c.redirect(`/stages/${done.stage.id}?saved=stage_created`);
     } catch (error) {
       if (error instanceof RuleRefused) return stagesPage(c, { error: error.message }, 400);
@@ -454,13 +472,14 @@ export function screenTimeWebRoutes(deps: Deps, h: ScreenTimeWebHelpers): Hono<W
 
   /** A change to a stage: its name, number and words, or its rules. */
   const stageChange = async (c: WebContext, change: (body: Form, stage: NonNullable<ReturnType<typeof getStage>>) => { name?: string; number?: number; how?: string | null; rules?: RuleSet }, section: string) => {
+    const db = fam(c);
     const id = c.req.param("sid") ?? "";
     const stage = getStage(db, id);
     if (!stage) return h.message(c, "No such stage", "It may have been deleted.", 404, { href: "/stages", label: "Back to stages" });
     const body = await c.req.parseBody({ all: true });
     try {
       const next = change(body, stage);
-      saveStage(ctx(), id, { name: next.name ?? stage.name, number: next.number ?? stage.number, how: next.how !== undefined ? next.how : stage.how, rules: next.rules ?? stage.rules }, asParent(c));
+      saveStage(ctx(c), id, { name: next.name ?? stage.name, number: next.number ?? stage.number, how: next.how !== undefined ? next.how : stage.how, rules: next.rules ?? stage.rules }, asParent(c));
     } catch (error) {
       if (error instanceof FormProblem || error instanceof RuleRefused) return stagePage(c, id, { error: error.message }, 400);
       throw error;
@@ -481,7 +500,10 @@ export function screenTimeWebRoutes(deps: Deps, h: ScreenTimeWebHelpers): Hono<W
       "top",
     ),
   );
-  app.post("/stages/:sid/limits", (c) => stageChange(c, (body, stage) => ({ rules: limitFrom(body, stage.rules, familyLabels(db)) }), "limits"));
+  app.post("/stages/:sid/limits", (c) => {
+    const db = fam(c);
+    return stageChange(c, (body, stage) => ({ rules: limitFrom(body, stage.rules, familyLabels(db)) }), "limits");
+  });
   app.post("/stages/:sid/limits/:item/remove", (c) =>
     stageChange(c, (_body, stage) => ({ rules: { ...stage.rules, limits: stage.rules.limits.filter((l) => l.id !== c.req.param("item")) } }), "limits"),
   );
@@ -493,7 +515,7 @@ export function screenTimeWebRoutes(deps: Deps, h: ScreenTimeWebHelpers): Hono<W
 
   app.post("/stages/:sid/delete", (c) => {
     try {
-      deleteStage(ctx(), c.req.param("sid"), asParent(c));
+      deleteStage(ctx(c), c.req.param("sid"), asParent(c));
     } catch (error) {
       if (error instanceof RuleRefused) return stagePage(c, c.req.param("sid"), { error: error.message }, 400);
       throw error;

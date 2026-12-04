@@ -1,15 +1,16 @@
 /** Starts the Belay server. Configuration comes from the environment (docs/server.md). */
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
-import { googleOnlyParents, googleRedirectUri } from "./auth/google.js";
-import { parentCount, newSetupToken } from "./auth/parents.js";
+import { googleRedirectUri } from "./auth/google.js";
+import { newSetupToken } from "./auth/parents.js";
 import { ConfigError, loadConfig } from "./config.js";
-import { type DB, openDatabase } from "./db.js";
+import { type ServerDb, openDatabase } from "./db.js";
 import { makeDeps } from "./deps.js";
-import { cleanAgentTemp } from "./family/agent.js";
+import { adoptAgentFiles, cleanAgentTemp } from "./family/agent.js";
 import { cleanUp } from "./maintenance.js";
 import { serveDegraded } from "./ops/degraded.js";
 import { startOps } from "./ops/jobs.js";
+import { familyCount, googleOnlyParentCount, needsSetup, operatorFamily } from "./tenancy.js";
 
 function main(): void {
   let config;
@@ -25,7 +26,7 @@ function main(): void {
     }
     throw error;
   }
-  let db: DB;
+  let db: ServerDb;
   try {
     db = openDatabase(config.dataDir);
   } catch (error) {
@@ -36,9 +37,14 @@ function main(): void {
   const deps = makeDeps(config, db);
   const app = createApp(deps);
 
-  if (parentCount(db) === 0) {
+  // Until the server's own family has a parent: on a server that hosts families, sign-up waits for it.
+  if (needsSetup(db)) {
     const token = newSetupToken(db, Date.now());
     console.log(`No parent account yet. Open this link within 24 hours to create the first one:\n\n  ${config.publicUrl}/setup?token=${token}\n`);
+  }
+  if (config.signup !== "closed") {
+    const cap = config.maxFamilies === null ? "no cap on families" : `at most ${config.maxFamilies} families`;
+    console.log(`This server hosts families: sign-up is ${config.signup === "open" ? "open to anyone" : "by invitation (the signup-link command)"}, ${cap}; ${familyCount(db)} now.`);
   }
   if (config.publicUrl.startsWith("http:")) {
     console.warn("BELAY_PUBLIC_URL is plain http: fine for testing on your own network, but phones and claude.ai need https.");
@@ -46,7 +52,7 @@ function main(): void {
   if (config.google) {
     console.log(`Sign in with Google is on. Its client's authorized redirect URI in Google Cloud Console must be exactly ${googleRedirectUri(config.publicUrl)}`);
   } else {
-    const googleOnly = googleOnlyParents(db);
+    const googleOnly = googleOnlyParentCount(db);
     if (googleOnly > 0) {
       console.warn(
         `${googleOnly} parent${googleOnly === 1 ? " signs" : "s sign"} in only with Google, and Sign in with Google is off: set BELAY_GOOGLE_CLIENT_ID and BELAY_GOOGLE_CLIENT_SECRET, or give them a password with the reset-password command (docs/server.md).`,
@@ -59,6 +65,9 @@ function main(): void {
     deps.waiters.changed(deviceId);
   };
   cleanUp(db, Date.now(), changed);
+  // A server from before families kept its versions of Belay in agents/: they're its family's.
+  const first = operatorFamily(db);
+  if (first) adoptAgentFiles(config.agentsDir, first.id);
   cleanAgentTemp(config.agentsDir, Date.now());
   const timer = setInterval(() => {
     cleanUp(db, Date.now(), changed);

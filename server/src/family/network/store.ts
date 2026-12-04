@@ -49,7 +49,7 @@ interface SettingsRow {
 
 /** The phone's switch; null when no parent ever turned it on (off). */
 export function networkSettings(db: DB, deviceId: string): NetworkSettings | null {
-  const row = db.prepare<[string], SettingsRow>("SELECT enabled, enabled_at, changed_at, dropped, dropped_at FROM network_settings WHERE device_id = ?").get(deviceId);
+  const row = db.prepare<[string], SettingsRow>("SELECT enabled, enabled_at, changed_at, dropped, dropped_at FROM network_settings WHERE network_settings.family_id = @family AND device_id = ?").get(deviceId);
   return row ? { enabled: row.enabled === 1, enabledAt: row.enabled_at, changedAt: row.changed_at, dropped: row.dropped, droppedAt: row.dropped_at } : null;
 }
 
@@ -59,7 +59,7 @@ export function networkSettings(db: DB, deviceId: string): NetworkSettings | nul
  */
 export function privateDomainsOf(db: DB, deviceId: string): string[] {
   return db
-    .prepare<[string], { domain: string }>("SELECT domain FROM network_private_domains WHERE device_id = ? ORDER BY domain")
+    .prepare<[string], { domain: string }>("SELECT domain FROM network_private_domains WHERE network_private_domains.family_id = @family AND device_id = ? ORDER BY domain")
     .all(deviceId)
     .map((r) => r.domain);
 }
@@ -75,8 +75,8 @@ export interface PrivateWebsite {
 export function listPrivateWebsites(db: DB, deviceId: string): PrivateWebsite[] {
   return db
     .prepare<[string], { domain: string; added_at: number; added_by: string | null }>(
-      `SELECT d.domain, d.added_at, p.name AS added_by FROM network_private_domains d LEFT JOIN parents p ON p.id = d.added_by
-       WHERE d.device_id = ? ORDER BY d.domain`,
+      `SELECT d.domain, d.added_at, p.name AS added_by FROM network_private_domains d LEFT JOIN parents p ON p.family_id = d.family_id AND p.id = d.added_by
+       WHERE d.family_id = @family AND d.device_id = ? ORDER BY d.domain`,
     )
     .all(deviceId)
     .map((r) => ({ domain: r.domain, addedAt: r.added_at, addedBy: r.added_by }));
@@ -154,15 +154,15 @@ export function saveNetworkDays(db: DB, deviceId: string, days: NetworkDay[], no
     const s = networkSettings(db, deviceId);
     if (!s?.enabled) {
       out.dropped = days.length;
-      if (s && days.length) db.prepare("UPDATE network_settings SET dropped = dropped + ?, dropped_at = ? WHERE device_id = ?").run(days.length, now, deviceId);
+      if (s && days.length) db.prepare("UPDATE network_settings SET dropped = dropped + ?, dropped_at = ? WHERE network_settings.family_id = @family AND device_id = ?").run(days.length, now, deviceId);
       return out;
     }
     const upsert = db.prepare(
-      `INSERT INTO network_days (device_id, day, zone, as_of, dropped, received_at) VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO network_days (family_id, device_id, day, zone, as_of, dropped, received_at) VALUES (@family, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (device_id, day) DO UPDATE SET zone = excluded.zone, as_of = excluded.as_of, dropped = excluded.dropped, received_at = excluded.received_at`,
     );
-    const clear = db.prepare("DELETE FROM network_lookups WHERE device_id = ? AND day = ?");
-    const add = db.prepare("INSERT OR REPLACE INTO network_lookups (device_id, day, package, domain, lookups) VALUES (?, ?, ?, ?, ?)");
+    const clear = db.prepare("DELETE FROM network_lookups WHERE network_lookups.family_id = @family AND device_id = ? AND day = ?");
+    const add = db.prepare("INSERT OR REPLACE INTO network_lookups (family_id, device_id, day, package, domain, lookups) VALUES (@family, ?, ?, ?, ?, ?)");
     const privateDomains = privateDomainsOf(db, deviceId);
     for (const d of days) {
       if (!validDay(d.day) || d.day > latestUsageDay(now, d.zone) || d.day < opts.oldest) continue;
@@ -198,18 +198,18 @@ export interface NetworkDayView {
 export function networkDays(db: DB, deviceId: string, opts: { from?: string; to?: string; limit?: number } = {}): NetworkDayView[] {
   const rows = db
     .prepare<[string, string, string, number], { day: string; zone: string; as_of: number; dropped: number; received_at: number }>(
-      "SELECT day, zone, as_of, dropped, received_at FROM network_days WHERE device_id = ? AND day >= ? AND day <= ? ORDER BY day DESC LIMIT ?",
+      "SELECT day, zone, as_of, dropped, received_at FROM network_days WHERE network_days.family_id = @family AND device_id = ? AND day >= ? AND day <= ? ORDER BY day DESC LIMIT ?",
     )
     .all(deviceId, opts.from ?? "0000-00-00", opts.to ?? "9999-99-99", opts.limit ?? 100);
   const entries = db.prepare<[string, string], NetworkEntryView>(
-    "SELECT package, domain, lookups FROM network_lookups WHERE device_id = ? AND day = ? ORDER BY lookups DESC, package, domain",
+    "SELECT package, domain, lookups FROM network_lookups WHERE network_lookups.family_id = @family AND device_id = ? AND day = ? ORDER BY lookups DESC, package, domain",
   );
   return rows.map((r) => ({ day: r.day, zone: r.zone, asOf: r.as_of, dropped: r.dropped, receivedAt: r.received_at, entries: entries.all(deviceId, r.day) }));
 }
 
 /** How many days the server keeps for the phone, and the oldest. */
 export function networkKept(db: DB, deviceId: string): { days: number; oldest: string | null } {
-  const row = db.prepare<[string], { n: number; oldest: string | null }>("SELECT COUNT(*) AS n, MIN(day) AS oldest FROM network_days WHERE device_id = ?").get(deviceId);
+  const row = db.prepare<[string], { n: number; oldest: string | null }>("SELECT COUNT(*) AS n, MIN(day) AS oldest FROM network_days WHERE network_days.family_id = @family AND device_id = ?").get(deviceId);
   return { days: row?.n ?? 0, oldest: row?.oldest ?? null };
 }
 
@@ -218,5 +218,5 @@ export function networkKept(db: DB, deviceId: string): { days: number; oldest: s
  * day no phone can have counted yet. Returns the days deleted.
  */
 export function pruneNetwork(db: DB, now: number, days: number): number {
-  return db.prepare("DELETE FROM network_days WHERE day < ? OR day > ?").run(networkCutoff(now, days), latestUsageDay(now, "")).changes;
+  return db.prepare("DELETE FROM network_days WHERE network_days.family_id = @family AND (day < ? OR day > ?)").run(networkCutoff(now, days), latestUsageDay(now, "")).changes;
 }

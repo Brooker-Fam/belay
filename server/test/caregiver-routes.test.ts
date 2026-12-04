@@ -38,7 +38,7 @@ async function family() {
   const value = careCookie.split("=")[1] ?? "";
   const csrf = /name="_csrf" value="([^"]+)"/.exec(await (await get(t, "/care", careCookie)).text())?.[1] ?? "";
   expect(csrf).not.toBe("");
-  const caregiverId = (t.deps.db.prepare("SELECT id FROM caregivers").get() as { id: string }).id;
+  const caregiverId = (t.deps.server.prepare("SELECT id FROM caregivers").get() as { id: string }).id;
   return { t, sam, phone, careCookie, value, csrf, caregiverId };
 }
 
@@ -122,9 +122,9 @@ describe("a caregiver's session is no session anywhere but /care", () => {
     // Most of them need a parent's sign-in (or a phone's token) first, and the caregiver's answer was that too.
     expect(signInFirst).toBeGreaterThan(routes.length * 0.8);
     // Nothing a caregiver sent changed anything a parent keeps.
-    expect(f.t.deps.db.prepare("SELECT COUNT(*) AS n FROM caregivers").get()).toEqual({ n: 1 });
-    expect(f.t.deps.db.prepare("SELECT paused FROM policies WHERE device_id = ?").get(f.phone.deviceId)).toEqual({ paused: 0 });
-    expect(listGrants(f.t.deps.db)).toEqual([]);
+    expect(f.t.deps.server.prepare("SELECT COUNT(*) AS n FROM caregivers").get()).toEqual({ n: 1 });
+    expect(f.t.deps.server.prepare("SELECT paused FROM policies WHERE device_id = ?").get(f.phone.deviceId)).toEqual({ paused: 0 });
+    expect(listGrants(f.t.db)).toEqual([]);
   });
 
   it("the parents' sign-in, the OAuth sign-in and consent, and MCP refuse a caregiver", async () => {
@@ -152,7 +152,7 @@ describe("a caregiver's session is no session anywhere but /care", () => {
     expect(approve.status).toBe(200);
     expect(approve.headers.get("location")).toBeNull();
     expect(await approve.text()).toContain("Sign in again to approve");
-    expect(f.t.deps.db.prepare("SELECT COUNT(*) AS n FROM oauth_codes").get()).toEqual({ n: 0 });
+    expect(f.t.deps.server.prepare("SELECT COUNT(*) AS n FROM oauth_codes").get()).toEqual({ n: 0 });
     // MCP takes no caregiver session as a token.
     const mcp = await f.t.app.request("/mcp", {
       method: "POST",
@@ -198,8 +198,8 @@ describe("a caregiver's session is no session anywhere but /care", () => {
       expect(await answer(call(method, path, `__Host-belay_care=${parentValue}`)), `${method} ${path} with the parent's session in the caregiver's cookie`).toEqual(none);
     }
     // Nothing a parent's session sent there paused the phone or turned notifications on.
-    expect(f.t.deps.db.prepare("SELECT paused FROM policies WHERE device_id = ?").get(f.phone.deviceId)).toEqual({ paused: 0 });
-    expect(f.t.deps.db.prepare("SELECT COUNT(*) AS n FROM caregiver_push").get()).toEqual({ n: 0 });
+    expect(f.t.deps.server.prepare("SELECT paused FROM policies WHERE device_id = ?").get(f.phone.deviceId)).toEqual({ paused: 0 });
+    expect(f.t.deps.server.prepare("SELECT COUNT(*) AS n FROM caregiver_push").get()).toEqual({ n: 0 });
   });
 
   it("a parent's session gets nothing on the caregiver pages: it isn't a caregiver's", async () => {

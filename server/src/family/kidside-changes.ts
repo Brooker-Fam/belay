@@ -34,15 +34,15 @@ export function markHelpSeen(ctx: PolicyContext, deviceId: string, requestId: st
   return changePolicy(ctx, deviceId, who, (log) => {
     const { db, now } = ctx;
     const row = db
-      .prepare<[string, string], { kind: string; status: string; seen_at: number | null }>("SELECT kind, status, seen_at FROM requests WHERE device_id = ? AND id = ?")
+      .prepare<[string, string], { kind: string; status: string; seen_at: number | null }>("SELECT kind, status, seen_at FROM requests WHERE requests.family_id = @family AND device_id = ? AND id = ?")
       .get(deviceId, requestId);
     if (!row || row.kind !== "help") return null;
     if (row.seen_at !== null) return { already: true, seenAt: row.seen_at };
     // Shown to the kid with the answer: nothing hidden or reordered.
     const note = kidWords(noteText, LIMITS.answerNote);
-    db.prepare("UPDATE requests SET seen_at = ?, seen_by = ? WHERE device_id = ? AND id = ?").run(now, parentOf(who), deviceId, requestId);
+    db.prepare("UPDATE requests SET seen_at = ?, seen_by = ? WHERE requests.family_id = @family AND device_id = ? AND id = ?").run(now, parentOf(who), deviceId, requestId);
     if (row.status === "pending") {
-      db.prepare("UPDATE requests SET status = 'approved', note = ?, answered_by = ?, answered_at = ? WHERE device_id = ? AND id = ?").run(note, parentOf(who), now, deviceId, requestId);
+      db.prepare("UPDATE requests SET status = 'approved', note = ?, answered_by = ?, answered_at = ? WHERE requests.family_id = @family AND device_id = ? AND id = ?").run(note, parentOf(who), now, deviceId, requestId);
     }
     log("request.seen", { kind: "help", ...(row.status === "withdrawn" ? { withdrawn: true } : {}), note: note ?? undefined });
     return { already: false, seenAt: now };
@@ -60,7 +60,7 @@ export function setKidNumber(ctx: PolicyContext, deviceId: string, number: strin
     const before = phoneHelp(db, deviceId);
     if (before.kidNumber === number) return { number };
     db.prepare(
-      "INSERT INTO phone_help (device_id, kid_number, changed_at) VALUES (?, ?, ?) ON CONFLICT (device_id) DO UPDATE SET kid_number = excluded.kid_number, changed_at = excluded.changed_at",
+      "INSERT INTO phone_help (family_id, device_id, kid_number, changed_at) VALUES (@family, ?, ?, ?) ON CONFLICT (device_id) DO UPDATE SET kid_number = excluded.kid_number, changed_at = excluded.changed_at",
     ).run(deviceId, number, now);
     log("help.kid_number", { set: number !== null });
     return { number };
@@ -86,7 +86,7 @@ export function setPhoneParentNumbers(ctx: PolicyContext, deviceId: string, list
     const before = phoneHelp(db, deviceId).ownParentNumbers;
     if (JSON.stringify(before) === JSON.stringify(numbers)) return { numbers: numbers ?? getSettings(db).parentNumbers };
     db.prepare(
-      "INSERT INTO phone_help (device_id, parent_numbers, changed_at) VALUES (?, ?, ?) ON CONFLICT (device_id) DO UPDATE SET parent_numbers = excluded.parent_numbers, changed_at = excluded.changed_at",
+      "INSERT INTO phone_help (family_id, device_id, parent_numbers, changed_at) VALUES (@family, ?, ?, ?) ON CONFLICT (device_id) DO UPDATE SET parent_numbers = excluded.parent_numbers, changed_at = excluded.changed_at",
     ).run(deviceId, numbers === null ? null : JSON.stringify(numbers), now);
     log("help.parent_numbers", numbers === null ? { family: true } : { count: numbers.length });
     return { numbers: numbers ?? getSettings(db).parentNumbers };
@@ -120,7 +120,7 @@ export function removePhoneParentNumber(ctx: PolicyContext, deviceId: string, na
 /** Every phone, connected or not: a family setting reaches each one's policy. */
 const allPhones = (db: DB): string[] =>
   db
-    .prepare<[], { id: string }>("SELECT id FROM devices ORDER BY rowid")
+    .prepare<[], { id: string }>("SELECT id FROM devices WHERE devices.family_id = @family ORDER BY rowid")
     .all()
     .map((r) => r.id);
 

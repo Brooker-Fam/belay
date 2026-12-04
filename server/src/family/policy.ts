@@ -306,7 +306,7 @@ export function defaultRules(): Rules {
 }
 
 export function getRules(db: DB, deviceId: string): Rules {
-  const row = db.prepare<[string], PolicyRow>("SELECT * FROM policies WHERE device_id = ?").get(deviceId);
+  const row = db.prepare<[string], PolicyRow>("SELECT * FROM policies WHERE policies.family_id = @family AND device_id = ?").get(deviceId);
   if (!row) return defaultRules();
   const stored = parseJson(row.restrictions);
   const restrictions = noRestrictions();
@@ -337,9 +337,9 @@ export function getRules(db: DB, deviceId: string): Rules {
 
 function saveRules(db: DB, deviceId: string, rules: Rules, now: number): void {
   db.prepare(
-    `INSERT INTO policies (device_id, version, changed_at, protected_at, new_apps, paused, pause_until, pause_note, pause_set_at, pause_caregiver,
+    `INSERT INTO policies (family_id, device_id, version, changed_at, protected_at, new_apps, paused, pause_until, pause_note, pause_set_at, pause_caregiver,
        restrictions, private_dns, chrome, hide_browsers, maintenance_until, frp_accounts, play_accounts, support_message, ask_first_at, new_apps_at)
-     VALUES (@device_id, 0, @now, @protected_at, @new_apps, @paused, @pause_until, @pause_note, @pause_set_at, @pause_caregiver,
+     VALUES (@family, @device_id, 0, @now, @protected_at, @new_apps, @paused, @pause_until, @pause_note, @pause_set_at, @pause_caregiver,
        @restrictions, @private_dns, @chrome, @hide_browsers, @maintenance_until, @frp_accounts, @play_accounts, @support_message, @ask_first_at, @new_apps_at)
      ON CONFLICT (device_id) DO UPDATE SET protected_at = excluded.protected_at, new_apps = excluded.new_apps, paused = excluded.paused,
        pause_until = excluded.pause_until, pause_note = excluded.pause_note, pause_set_at = excluded.pause_set_at,
@@ -371,7 +371,7 @@ function saveRules(db: DB, deviceId: string, rules: Rules, now: number): void {
 }
 
 export function policyVersion(db: DB, deviceId: string): number {
-  return db.prepare<[string], { version: number }>("SELECT version FROM policies WHERE device_id = ?").get(deviceId)?.version ?? 0;
+  return db.prepare<[string], { version: number }>("SELECT version FROM policies WHERE policies.family_id = @family AND device_id = ?").get(deviceId)?.version ?? 0;
 }
 
 /** The pause in force now, if any. */
@@ -412,7 +412,7 @@ interface DecisionRow {
 }
 
 const DECISION_SELECT = `SELECT d.package, d.state, d.decided_by, p.name AS parent_name, d.client_name, d.proposal_id, d.decided_at, d.note
-  FROM app_decisions d LEFT JOIN parents p ON p.id = d.parent_id`;
+  FROM app_decisions d LEFT JOIN parents p ON p.family_id = d.family_id AND p.id = d.parent_id`;
 
 function toDecision(r: DecisionRow): Decision {
   return {
@@ -431,7 +431,7 @@ function toDecision(r: DecisionRow): Decision {
 export function currentDecisions(db: DB, deviceId: string): Map<string, Decision & { state: AppState }> {
   const rows = db
     .prepare<[string, string], DecisionRow>(
-      `${DECISION_SELECT} WHERE d.device_id = ? AND d.id IN (SELECT MAX(id) FROM app_decisions WHERE device_id = ? GROUP BY package)
+      `${DECISION_SELECT} WHERE d.family_id = @family AND d.device_id = ? AND d.id IN (SELECT MAX(id) FROM app_decisions WHERE app_decisions.family_id = @family AND device_id = ? GROUP BY package)
        ORDER BY d.package`,
     )
     .all(deviceId, deviceId);
@@ -442,7 +442,7 @@ export function currentDecisions(db: DB, deviceId: string): Map<string, Decision
 
 export function currentDecision(db: DB, deviceId: string, pkg: string): (Decision & { state: AppState }) | null {
   const row = db
-    .prepare<[string, string], DecisionRow>(`${DECISION_SELECT} WHERE d.device_id = ? AND d.package = ? ORDER BY d.id DESC LIMIT 1`)
+    .prepare<[string, string], DecisionRow>(`${DECISION_SELECT} WHERE d.family_id = @family AND d.device_id = ? AND d.package = ? ORDER BY d.id DESC LIMIT 1`)
     .get(deviceId, pkg);
   return row && row.state !== "undecided" ? { ...toDecision(row), state: row.state } : null;
 }
@@ -450,7 +450,7 @@ export function currentDecision(db: DB, deviceId: string, pkg: string): (Decisio
 /** Every decision about one app, newest first. */
 export function decisionHistory(db: DB, deviceId: string, pkg: string): Decision[] {
   return db
-    .prepare<[string, string], DecisionRow>(`${DECISION_SELECT} WHERE d.device_id = ? AND d.package = ? ORDER BY d.id DESC`)
+    .prepare<[string, string], DecisionRow>(`${DECISION_SELECT} WHERE d.family_id = @family AND d.device_id = ? AND d.package = ? ORDER BY d.id DESC`)
     .all(deviceId, pkg)
     .map(toDecision);
 }
@@ -480,7 +480,7 @@ export function neverBlockedReason(db: DB, deviceId: string, pkg: string): strin
 
 /** Whether the phone has ever reported this app (it's in its app list, now or before a removal). */
 function reported(db: DB, deviceId: string, pkg: string): boolean {
-  return !!db.prepare("SELECT 1 FROM apps WHERE device_id = ? AND package = ?").get(deviceId, pkg);
+  return !!db.prepare("SELECT 1 FROM apps WHERE apps.family_id = @family AND device_id = ? AND package = ?").get(deviceId, pkg);
 }
 
 /**
@@ -491,8 +491,8 @@ function reported(db: DB, deviceId: string, pkg: string): boolean {
 export function preDecisions(db: DB, deviceId: string): (Decision & { state: AppState })[] {
   return db
     .prepare<[string, string], DecisionRow>(
-      `${DECISION_SELECT} WHERE d.device_id = ? AND d.id IN (SELECT MAX(id) FROM app_decisions WHERE device_id = ? GROUP BY package)
-         AND d.state != 'undecided' AND NOT EXISTS (SELECT 1 FROM apps a WHERE a.device_id = d.device_id AND a.package = d.package)
+      `${DECISION_SELECT} WHERE d.family_id = @family AND d.device_id = ? AND d.id IN (SELECT MAX(id) FROM app_decisions WHERE app_decisions.family_id = @family AND device_id = ? GROUP BY package)
+         AND d.state != 'undecided' AND NOT EXISTS (SELECT 1 FROM apps a WHERE a.family_id = d.family_id AND a.device_id = d.device_id AND a.package = d.package)
        ORDER BY d.decided_at DESC, d.id DESC`,
     )
     .all(deviceId, deviceId)
@@ -540,8 +540,8 @@ function requestAnswers(db: DB, deviceId: string, now: number): Policy["requests
         given_minutes: number | null;
       }
     >(
-      `SELECT r.id, r.status, r.note, r.answered_at, p.name AS answered_by, r.given_minutes FROM requests r LEFT JOIN parents p ON p.id = r.answered_by
-       WHERE r.device_id = ? AND r.status NOT IN ('superseded', 'withdrawn') AND (r.status = 'pending' OR r.received_at >= ? OR r.answered_at >= ?)
+      `SELECT r.id, r.status, r.note, r.answered_at, p.name AS answered_by, r.given_minutes FROM requests r LEFT JOIN parents p ON p.family_id = r.family_id AND p.id = r.answered_by
+       WHERE r.family_id = @family AND r.device_id = ? AND r.status NOT IN ('superseded', 'withdrawn') AND (r.status = 'pending' OR r.received_at >= ? OR r.answered_at >= ?)
        ORDER BY r.received_at DESC, r.rowid DESC LIMIT ?`,
     )
     .all(deviceId, since, since, MAX_POLICY_REQUESTS)
@@ -564,7 +564,7 @@ function requestAnswers(db: DB, deviceId: string, now: number): Policy["requests
 function agentUpdate(db: DB, deviceId: string): Policy["agent_update"] {
   const offer = db
     .prepare<[string], { sha256: string; size: number; version_code: number; version_name: string | null }>(
-      "SELECT f.sha256, f.size, f.version_code, f.version_name FROM agent_offers o JOIN agent_files f ON f.sha256 = o.sha256 WHERE o.device_id = ?",
+      "SELECT f.sha256, f.size, f.version_code, f.version_name FROM agent_offers o JOIN agent_files f ON f.family_id = o.family_id AND f.sha256 = o.sha256 WHERE o.family_id = @family AND o.device_id = ?",
     )
     .get(deviceId);
   if (!offer) return null;
@@ -580,7 +580,7 @@ function agentUpdate(db: DB, deviceId: string): Policy["agent_update"] {
 function recoveryCheck(db: DB, deviceId: string): Policy["recovery"] {
   const key = db
     .prepare<[string], { version: number; salt: string; hash: string; used_at: number | null }>(
-      "SELECT version, salt, hash, used_at FROM recovery_keys WHERE device_id = ? ORDER BY version DESC LIMIT 1",
+      "SELECT version, salt, hash, used_at FROM recovery_keys WHERE recovery_keys.family_id = @family AND device_id = ? ORDER BY version DESC LIMIT 1",
     )
     .get(deviceId);
   return key && key.used_at === null ? { version: key.version, salt: key.salt, hash: key.hash } : null;
@@ -595,7 +595,7 @@ function recoveryCheck(db: DB, deviceId: string): Policy["recovery"] {
 function commandsFor(db: DB, deviceId: string): Policy["commands"] {
   return db
     .prepare<[string], Omit<Policy["commands"][number], "via" | "caregiver"> & { client_name: string | null; caregiver_name: string | null }>(
-      "SELECT id, kind, issued_at, expires_at, client_name, caregiver_name FROM commands WHERE device_id = ? AND result IS NULL AND replaced_at IS NULL ORDER BY issued_at, rowid",
+      "SELECT id, kind, issued_at, expires_at, client_name, caregiver_name FROM commands WHERE commands.family_id = @family AND device_id = ? AND result IS NULL AND replaced_at IS NULL ORDER BY issued_at, rowid",
     )
     .all(deviceId)
     .map(({ client_name, caregiver_name, ...c }) => ({
@@ -734,7 +734,7 @@ export function changePolicies<T>(ctx: PolicyContext, deviceIds: string[], actor
       saveRules(db, id, stored, now);
       const version = stored.version + 1;
       if (policyBytes(after, version, now) > LIMITS.maxPolicyBytes && Buffer.byteLength(after) > Buffer.byteLength(was)) throw new RuleRefused(TOO_LARGE);
-      db.prepare("UPDATE policies SET version = ?, changed_at = ? WHERE device_id = ?").run(version, now, id);
+      db.prepare("UPDATE policies SET version = ?, changed_at = ? WHERE policies.family_id = @family AND device_id = ?").run(version, now, id);
       changed.push(id);
     }
     for (const [action, detail] of entries) audit(db, now, actor, action, { detail: { ...detail, phones_changed: changed.length } });
@@ -765,7 +765,7 @@ function mutate<T>(ctx: PolicyContext, deviceId: string, actor: Actor, change: (
       if (actor.kind !== "phone" && policyBytes(after, version, now) > LIMITS.maxPolicyBytes && Buffer.byteLength(after) > Buffer.byteLength(before)) {
         throw new RuleRefused(TOO_LARGE);
       }
-      db.prepare("UPDATE policies SET version = ?, changed_at = ? WHERE device_id = ?").run(version, now, deviceId);
+      db.prepare("UPDATE policies SET version = ?, changed_at = ? WHERE policies.family_id = @family AND device_id = ?").run(version, now, deviceId);
     }
     for (const [action, detail] of entries) audit(db, now, actor, action, { deviceId, detail: { ...detail, ...(changed ? { version } : {}) } });
     return { result, version, changed };
@@ -791,16 +791,16 @@ function insertDecision(
   d: { deviceId: string; pkg: string; state: Decision["state"]; by: DecidedBy; parentId: string | null; clientName?: string | null; proposalId?: string | null; note?: string | null },
 ): void {
   db.prepare(
-    `INSERT INTO app_decisions (device_id, package, state, decided_by, parent_id, client_name, proposal_id, decided_at, note)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO app_decisions (family_id, device_id, package, state, decided_by, parent_id, client_name, proposal_id, decided_at, note)
+     VALUES (@family, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(d.deviceId, d.pkg, d.state, d.by, d.parentId, d.clientName ?? null, d.proposalId ?? null, now, d.note ?? null);
 }
 
 function appLabel(db: DB, deviceId: string, pkg: string): string | null {
   return (
-    db.prepare<[string, string], { label: string }>("SELECT label FROM apps WHERE device_id = ? AND package = ?").get(deviceId, pkg)?.label ??
+    db.prepare<[string, string], { label: string }>("SELECT label FROM apps WHERE apps.family_id = @family AND device_id = ? AND package = ?").get(deviceId, pkg)?.label ??
     db
-      .prepare<[string, string], { label: string }>("SELECT label FROM requests WHERE device_id = ? AND package = ? AND kind = 'app' ORDER BY received_at DESC")
+      .prepare<[string, string], { label: string }>("SELECT label FROM requests WHERE requests.family_id = @family AND device_id = ? AND package = ? AND kind = 'app' ORDER BY received_at DESC")
       .get(deviceId, pkg)?.label ??
     null
   );
@@ -811,7 +811,7 @@ function undecidedUserApps(db: DB, deviceId: string): { package: string; label: 
   const decided = currentDecisions(db, deviceId);
   return db
     .prepare<[string], { package: string; label: string; install_seen_at: number }>(
-      "SELECT package, label, install_seen_at FROM apps WHERE device_id = ? AND present = 1 AND system = 0 ORDER BY label COLLATE NOCASE, package",
+      "SELECT package, label, install_seen_at FROM apps WHERE apps.family_id = @family AND device_id = ? AND present = 1 AND system = 0 ORDER BY label COLLATE NOCASE, package",
     )
     .all(deviceId)
     .filter((a) => !decided.has(a.package));
@@ -897,7 +897,7 @@ function approveOpenRequests(db: DB, now: number, deviceId: string, pkg: string,
   return db
     .prepare(
       `UPDATE requests SET status = 'approved', note = ?, answered_by = ?, answered_at = ?
-       WHERE device_id = ? AND package = ? AND kind = 'app' AND status IN ('pending', 'talk')`,
+       WHERE requests.family_id = @family AND device_id = ? AND package = ? AND kind = 'app' AND status IN ('pending', 'talk')`,
     )
     .run(note, parentOf(who), now, deviceId, pkg).changes;
 }
@@ -1077,7 +1077,7 @@ export function insertCommandRow(db: DB, deviceId: string, kind: CommandKind, no
   if (who.kind === "caregiver" && kind === "remove_other_users") throw new Error("A caregiver only locks the phone or checks where it is");
   const id = newId();
   db.prepare(
-    "INSERT INTO commands (id, device_id, kind, issued_at, expires_at, issued_by, client_name, caregiver_id, caregiver_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO commands (family_id, id, device_id, kind, issued_at, expires_at, issued_by, client_name, caregiver_id, caregiver_name) VALUES (@family, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     id,
     deviceId,
@@ -1103,7 +1103,7 @@ export function lockPhone(ctx: PolicyContext, deviceId: string, input: { minutes
   return mutate(ctx, deviceId, who, (rules, log) => {
     const { db, now } = ctx;
     const pause = applyPause(now, rules, { minutes, note: input.note }, who, log);
-    db.prepare("UPDATE commands SET replaced_at = ? WHERE device_id = ? AND kind = 'lock_now' AND result IS NULL AND replaced_at IS NULL").run(now, deviceId);
+    db.prepare("UPDATE commands SET replaced_at = ? WHERE commands.family_id = @family AND device_id = ? AND kind = 'lock_now' AND result IS NULL AND replaced_at IS NULL").run(now, deviceId);
     const command = insertCommandRow(db, deviceId, "lock_now", now, now + LOCK_NOW_MS, who);
     log("command.issued", { kind: "lock_now", command, expires_at: now + LOCK_NOW_MS });
     return { ...pause, command };
@@ -1345,7 +1345,7 @@ export function answerRequest(
         contact_number: string | null;
         contact_id: string | null;
       }
-    >("SELECT id, kind, package, label, status, superseded_by, limit_id, extra_id, agreement_version, contact_name, contact_number, contact_id FROM requests WHERE device_id = ? AND id = ?");
+    >("SELECT id, kind, package, label, status, superseded_by, limit_id, extra_id, agreement_version, contact_name, contact_number, contact_id FROM requests WHERE requests.family_id = @family AND device_id = ? AND id = ?");
     let found = find.get(deviceId, requestId);
     // Asked again since (a page from before): the answer goes to the request that took its place.
     for (let hops = 0; found?.status === "superseded" && found.superseded_by !== null && hops < 50; hops++) found = find.get(deviceId, found.superseded_by);
@@ -1360,7 +1360,7 @@ export function answerRequest(
     let extraId: string | null = null;
     if (row.kind === "more_time") {
       // Answering again: the earlier answer's extra time goes; this one decides.
-      if (row.extra_id) db.prepare("DELETE FROM extra_time WHERE device_id = ? AND id = ?").run(deviceId, row.extra_id);
+      if (row.extra_id) db.prepare("DELETE FROM extra_time WHERE extra_time.family_id = @family AND device_id = ? AND id = ?").run(deviceId, row.extra_id);
       if (answer === "approved") {
         const given = opts.minutes;
         if (given === undefined || !Number.isInteger(given) || given < 1 || given > 240) throw new RuleRefused("Choose how many minutes to give: 1 to 240.");
@@ -1369,7 +1369,7 @@ export function answerRequest(
         extraId = insertExtra(db, deviceId, { limitId: row.limit_id ?? "*", minutes, package: null, requestId, day }, now, parentOf(who));
       }
     }
-    db.prepare("UPDATE requests SET status = ?, note = ?, answered_by = ?, answered_at = ?, given_minutes = ?, extra_id = ? WHERE device_id = ? AND id = ?").run(
+    db.prepare("UPDATE requests SET status = ?, note = ?, answered_by = ?, answered_at = ?, given_minutes = ?, extra_id = ? WHERE requests.family_id = @family AND device_id = ? AND id = ?").run(
       answer,
       note,
       parentOf(who),
@@ -1395,7 +1395,7 @@ export function answerRequest(
         { parentId: parentOf(who), clientName: null },
       );
       if ("problem" in made) throw new RuleRefused(made.problem);
-      db.prepare("UPDATE requests SET contact_id = ? WHERE device_id = ? AND id = ?").run(made.contactId, deviceId, requestId);
+      db.prepare("UPDATE requests SET contact_id = ? WHERE requests.family_id = @family AND device_id = ? AND id = ?").run(made.contactId, deviceId, requestId);
       contact = { id: made.contactId, name: made.name, existing: made.existing, unblocked: made.unblocked };
       if (!made.existing) log("calls.changed", { changes: made.changes, ...(made.unblocked.length ? { unblocked: made.unblocked } : {}), request: requestId });
     }

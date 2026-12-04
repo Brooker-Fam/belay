@@ -17,7 +17,7 @@ import { type PolicyContext, RuleRefused } from "../family/policy.js";
 import { recentRequests } from "../family/requests.js";
 import { getSettings } from "../settings.js";
 import { CallsPage } from "./pages/calls.js";
-import { all, first, render, type WebEnv } from "./routes.js";
+import { all, fam, first, render, type WebEnv } from "./routes.js";
 import type { View } from "./ui.js";
 
 type WebContext = Context<WebEnv>;
@@ -45,10 +45,9 @@ class FormProblem extends Error {}
 const ACTIONS = new Set(["ring", "voicemail", "reject"]);
 
 export function callsWebRoutes(deps: Deps, h: CallsWebHelpers): Hono<WebEnv> {
-  const { db } = deps;
   const app = new Hono<WebEnv>();
-  const ctx = (): PolicyContext => ({
-    db,
+  const ctx = (c: WebContext): PolicyContext => ({
+    db: fam(c),
     now: deps.now(),
     changed: (id) => {
       deps.waiters.changed(id);
@@ -59,10 +58,14 @@ export function callsWebRoutes(deps: Deps, h: CallsWebHelpers): Hono<WebEnv> {
     if (!session) throw new Error("no session");
     return { kind: "parent", parentId: session.parent.id } as const;
   };
-  const deviceOf = (c: WebContext) => getDevice(db, c.req.param("id") ?? "", getSettings(db), deps.now());
+  const deviceOf = (c: WebContext) => {
+    const db = fam(c);
+    return getDevice(db, c.req.param("id") ?? "", getSettings(db), deps.now());
+  };
   const noPhone = (c: WebContext) => h.message(c, "No such phone", "It may have been deleted.", 404, { href: "/", label: "Back to phones" });
 
   const page = (c: WebContext, deviceId: string, extra: { error?: string } = {}, status: ContentfulStatusCode = 200) => {
+    const db = fam(c);
     const now = deps.now();
     const settings = getSettings(db);
     const device = getDevice(db, deviceId, settings, now);
@@ -127,7 +130,7 @@ export function callsWebRoutes(deps: Deps, h: CallsWebHelpers): Hono<WebEnv> {
         if (!ACTIONS.has(unknown) || !ACTIONS.has(withheld)) throw new FormProblem("Choose ring, voicemail or refused for callers who aren't contacts, and for callers with no caller ID.");
         const turningOn = first(body, "enabled") === "1";
         setCalls(
-          ctx(),
+          ctx(c),
           deviceId,
           {
             ...(turningOn ? { enabled: true } : {}),
@@ -150,7 +153,7 @@ export function callsWebRoutes(deps: Deps, h: CallsWebHelpers): Hono<WebEnv> {
     change(
       c,
       (_body, deviceId) => {
-        setCalls(ctx(), deviceId, { enabled: false }, asParent(c));
+        setCalls(ctx(c), deviceId, { enabled: false }, asParent(c));
         return "calls_off";
       },
       "calls",
@@ -168,7 +171,7 @@ export function callsWebRoutes(deps: Deps, h: CallsWebHelpers): Hono<WebEnv> {
           .filter(Boolean);
         if (!numbers.length) throw new FormProblem("Give the contact a number, in international form, like +15555550100.");
         saveContact(
-          ctx(),
+          ctx(c),
           deviceId,
           {
             ...(id ? { id } : {}),
@@ -190,7 +193,7 @@ export function callsWebRoutes(deps: Deps, h: CallsWebHelpers): Hono<WebEnv> {
     change(
       c,
       (_body, deviceId) => {
-        removeContact(ctx(), deviceId, c.req.param("cid"), asParent(c));
+        removeContact(ctx(c), deviceId, c.req.param("cid"), asParent(c));
         return "contact_removed";
       },
       "contacts",
@@ -201,7 +204,7 @@ export function callsWebRoutes(deps: Deps, h: CallsWebHelpers): Hono<WebEnv> {
     change(
       c,
       (body, deviceId) => {
-        blockNumber(ctx(), deviceId, first(body, "number"), asParent(c));
+        blockNumber(ctx(c), deviceId, first(body, "number"), asParent(c));
         return "blocked";
       },
       "blocked",
@@ -212,7 +215,7 @@ export function callsWebRoutes(deps: Deps, h: CallsWebHelpers): Hono<WebEnv> {
     change(
       c,
       (body, deviceId) => {
-        unblockNumber(ctx(), deviceId, first(body, "number"), asParent(c));
+        unblockNumber(ctx(c), deviceId, first(body, "number"), asParent(c));
         return "unblocked";
       },
       "blocked",
@@ -223,7 +226,7 @@ export function callsWebRoutes(deps: Deps, h: CallsWebHelpers): Hono<WebEnv> {
     change(
       c,
       (body, deviceId) => {
-        setPrivateNumber(ctx(), deviceId, first(body, "number"), true, asParent(c));
+        setPrivateNumber(ctx(c), deviceId, first(body, "number"), true, asParent(c));
         return "private";
       },
       "private",
@@ -234,7 +237,7 @@ export function callsWebRoutes(deps: Deps, h: CallsWebHelpers): Hono<WebEnv> {
     change(
       c,
       (body, deviceId) => {
-        setPrivateNumber(ctx(), deviceId, first(body, "number"), false, asParent(c));
+        setPrivateNumber(ctx(c), deviceId, first(body, "number"), false, asParent(c));
         return "private_removed";
       },
       "private",

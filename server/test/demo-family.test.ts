@@ -38,20 +38,21 @@ describe("the demo's family", () => {
   beforeAll(async () => {
     t = testServer({ config: { demoBanner: true } });
     // As npm run demo does, before seeding: the banner shows only on the demo's own database.
-    markDatabase(t.deps.db, "0123456789abcdef0123456789abcdef", t.now());
+    markDatabase(t.deps.server, "0123456789abcdef0123456789abcdef", t.now());
     seeded = await seedDemo({
-      db: t.deps.db,
+      server: t.deps.server,
+      db: t.db,
       config: t.deps.config,
       now: t.now(),
       zone: ZONE,
       password: "a made-up password for the demo",
       observe: (method, url, body) => sent.push(checkRequest(method, url, body)),
     });
-    cookie = `__Host-belay=${createSession(t.deps.db, t.now(), seeded.parentId).cookie}`;
+    cookie = `__Host-belay=${createSession(t.db, t.now(), seeded.parentId).cookie}`;
   });
 
   it("is one parent and one phone, with made-up apps and numbers only", () => {
-    const db = t.deps.db;
+    const db = t.db;
     expect(listParents(db).map((p) => p.username)).toEqual(["demo"]);
     const phones = listDevices(db, getSettings(db), t.now());
     expect(phones.map((p) => [p.name, p.status, p.facts?.model])).toEqual([[PHONE_NAME, "ok", "Demo phone (simulated)"]]);
@@ -66,10 +67,10 @@ describe("the demo's family", () => {
   });
 
   it("has a week of history: installs, updates, a removal, answered and waiting requests", () => {
-    const db = t.deps.db;
-    const kinds = db.prepare<[string], { kind: string }>("SELECT DISTINCT kind FROM app_events WHERE device_id = ?").all(seeded.deviceId).map((r) => r.kind);
+    const db = t.db;
+    const kinds = db.prepare<[string], { kind: string }>("SELECT DISTINCT kind FROM app_events WHERE family_id = @family AND device_id = ?").all(seeded.deviceId).map((r) => r.kind);
     expect(kinds.sort()).toEqual(["installed", "removed", "updated"]);
-    const first = db.prepare<[], { at: number }>("SELECT MIN(at) AS at FROM audit_log").get()?.at ?? t.now();
+    const first = db.prepare<[], { at: number }>("SELECT MIN(at) AS at FROM audit_log WHERE family_id = @family").get()?.at ?? t.now();
     expect(t.now() - first).toBeGreaterThan(6 * DAY);
     const requests = recentRequests(db, t.now(), { limit: 50 });
     const of = (kind: string, status: string) => requests.filter((r) => r.kind === kind && r.status === status);
@@ -86,7 +87,7 @@ describe("the demo's family", () => {
   });
 
   it("has screen time with a limit, school and bedtime, a stage and an agreement", () => {
-    const db = t.deps.db;
+    const db = t.db;
     const rules = phoneRules(db, seeded.deviceId);
     expect(rules.settings.measure).toBe(true);
     expect(rules.rules.limits.map((l) => l.name)).toEqual(["Games"]);
@@ -103,8 +104,8 @@ describe("the demo's family", () => {
   });
 
   it("leaves location and network logging off, for a parent to turn on", () => {
-    expect(locationSettings(t.deps.db, seeded.deviceId)?.mode ?? "off").toBe("off");
-    expect(networkSettings(t.deps.db, seeded.deviceId)?.enabled ?? false).toBe(false);
+    expect(locationSettings(t.db, seeded.deviceId)?.mode ?? "off").toBe("off");
+    expect(networkSettings(t.db, seeded.deviceId)?.enabled ?? false).toBe(false);
   });
 
   it("was made through the device API with only what its schemas accept", () => {
@@ -113,9 +114,9 @@ describe("the demo's family", () => {
   });
 
   it("leaves the phone with the rules the server has, applied", () => {
-    const device = getDevice(t.deps.db, seeded.deviceId, getSettings(t.deps.db), t.now());
-    expect(device?.enforcement?.policy_version).toBe(policyVersion(t.deps.db, seeded.deviceId));
-    expect(seeded.phone.policy?.version).toBe(policyVersion(t.deps.db, seeded.deviceId));
+    const device = getDevice(t.db, seeded.deviceId, getSettings(t.db), t.now());
+    expect(device?.enforcement?.policy_version).toBe(policyVersion(t.db, seeded.deviceId));
+    expect(seeded.phone.policy?.version).toBe(policyVersion(t.db, seeded.deviceId));
     expect(device?.problems).toEqual([]);
   });
 
@@ -137,7 +138,7 @@ describe("the demo's family", () => {
 
   const pages = (): [string, string][] => {
     const base = `/devices/${seeded.deviceId}`;
-    const stage = listStages(t.deps.db)[0]?.id ?? "";
+    const stage = listStages(t.db)[0]?.id ?? "";
     return [
       ["Phones", "/"],
       ["a phone", base],
@@ -188,16 +189,16 @@ describe("the demo's week, whenever and wherever it's made", () => {
       const now = Date.parse(iso);
       const t = testServer();
       const sent: Sent[] = [];
-      const seeded = await seedDemo({ db: t.deps.db, config: t.deps.config, now, zone, password: "a made-up password for the demo", observe: (m, u, b) => sent.push(checkRequest(m, u, b)) });
+      const seeded = await seedDemo({ server: t.deps.server, db: t.db, config: t.deps.config, now, zone, password: "a made-up password for the demo", observe: (m, u, b) => sent.push(checkRequest(m, u, b)) });
       expect(sent.filter((s) => s.problem !== null)).toEqual([]);
-      const waiting = recentRequests(t.deps.db, now, { limit: 50 }).filter((r) => r.status === "pending");
+      const waiting = recentRequests(t.db, now, { limit: 50 }).filter((r) => r.status === "pending");
       expect(waiting.map((r) => r.id).sort()).toEqual([seeded.waiting.app, seeded.waiting.moreTime].sort());
-      const days = usageDays(t.deps.db, seeded.deviceId);
+      const days = usageDays(t.db, seeded.deviceId);
       expect(days.length).toBeGreaterThanOrEqual(7);
-      const games = new Set(phoneRules(t.deps.db, seeded.deviceId).rules.limits[0]?.packages);
+      const games = new Set(phoneRules(t.db, seeded.deviceId).rules.limits[0]?.packages);
       for (const d of days) expect(d.apps.filter((a) => games.has(a.package)).reduce((n, a) => n + a.minutes, 0), d.day).toBeLessThanOrEqual(105);
       // Nothing happened after now.
-      const last = t.deps.db.prepare<[], { at: number }>("SELECT MAX(at) AS at FROM audit_log").get()?.at ?? 0;
+      const last = t.deps.server.prepare<[], { at: number }>("SELECT MAX(at) AS at FROM audit_log").get()?.at ?? 0;
       expect(last).toBeLessThanOrEqual(now);
     });
   }

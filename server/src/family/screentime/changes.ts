@@ -215,11 +215,11 @@ export function moveToStage(ctx: PolicyContext, deviceId: string, stageId: strin
       checkRuleSet(to.rules, neverBlockedOn(db, deviceId));
       savePhoneRow(db, deviceId, current.settings, structuredClone(NO_OWN), now);
       db.prepare(
-        "INSERT INTO phone_stages (device_id, stage_id, since, set_by) VALUES (?, ?, ?, ?) ON CONFLICT (device_id) DO UPDATE SET stage_id = excluded.stage_id, since = excluded.since, set_by = excluded.set_by",
+        "INSERT INTO phone_stages (family_id, device_id, stage_id, since, set_by) VALUES (@family, ?, ?, ?, ?) ON CONFLICT (device_id) DO UPDATE SET stage_id = excluded.stage_id, since = excluded.since, set_by = excluded.set_by",
       ).run(deviceId, to.id, now, who.kind === "parent" ? who.parentId : null);
     } else {
       savePhoneRow(db, deviceId, current.settings, ownFor(null, current.rules), now);
-      db.prepare("DELETE FROM phone_stages WHERE device_id = ?").run(deviceId);
+      db.prepare("DELETE FROM phone_stages WHERE phone_stages.family_id = @family AND device_id = ?").run(deviceId);
     }
     const classification = classifyScreenTimeChange(
       sideOf(current.settings, current.rules, from && { number: from.number, name: from.name }),
@@ -294,23 +294,23 @@ export function saveStage(ctx: PolicyContext, id: string | null, input: StageInp
   // Every phone on any stage: a change of number changes which stage comes next. Off belay's
   // words are in every phone's rules (Phase 11), on a stage or not.
   const phones = existing?.offBelay
-    ? db.prepare<[], { id: string }>("SELECT id FROM devices").all().map((r) => r.id)
-    : db.prepare<[], { device_id: string }>("SELECT device_id FROM phone_stages").all().map((r) => r.device_id);
+    ? db.prepare<[], { id: string }>("SELECT id FROM devices WHERE devices.family_id = @family").all().map((r) => r.id)
+    : db.prepare<[], { device_id: string }>("SELECT device_id FROM phone_stages WHERE phone_stages.family_id = @family").all().map((r) => r.device_id);
   const how = input.how ? cleanText(input.how, STAGE_LIMITS.how) || null : null;
   const stageId = id ?? newId();
   const done = changePolicies(ctx, phones, who, (log) => {
     const taken = others.find((s) => s.number === number);
     if (taken && existing) {
       // Swap, through a number no stage has (numbers are unique at every step).
-      db.prepare("UPDATE stages SET number = 100000 WHERE id = ?").run(existing.id);
-      db.prepare("UPDATE stages SET number = ? WHERE id = ?").run(existing.number, taken.id);
+      db.prepare("UPDATE stages SET number = 100000 WHERE stages.family_id = @family AND id = ?").run(existing.id);
+      db.prepare("UPDATE stages SET number = ? WHERE stages.family_id = @family AND id = ?").run(existing.number, taken.id);
     } else if (taken) {
       // In before it: it and the later ones move up by one, through numbers no stage has.
-      db.prepare("UPDATE stages SET number = number + 100000 WHERE number >= ?").run(number);
-      db.prepare("UPDATE stages SET number = number - 99999 WHERE number >= 100000").run();
+      db.prepare("UPDATE stages SET number = number + 100000 WHERE stages.family_id = @family AND number >= ?").run(number);
+      db.prepare("UPDATE stages SET number = number - 99999 WHERE stages.family_id = @family AND number >= 100000").run();
     }
     if (existing) {
-      db.prepare("UPDATE stages SET number = ?, name = ?, how = ?, rules = ?, updated_at = ?, updated_by = ? WHERE id = ?").run(
+      db.prepare("UPDATE stages SET number = ?, name = ?, how = ?, rules = ?, updated_at = ?, updated_by = ? WHERE stages.family_id = @family AND id = ?").run(
         number,
         name,
         how,
@@ -320,7 +320,7 @@ export function saveStage(ctx: PolicyContext, id: string | null, input: StageInp
         stageId,
       );
     } else {
-      db.prepare("INSERT INTO stages (id, number, name, how, rules, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(
+      db.prepare("INSERT INTO stages (family_id, id, number, name, how, rules, created_at, updated_at, updated_by) VALUES (@family, ?, ?, ?, ?, ?, ?, ?, ?)").run(
         stageId,
         number,
         name,
@@ -352,9 +352,9 @@ export function deleteStage(ctx: PolicyContext, id: string, who: Person): void {
   if (stage.offBelay) throw new RuleRefused(`Every family has ${stage.name}, the last stage: it can't be deleted.`);
   const on = phonesOnStage(db, id);
   if (on.length) throw new RuleRefused(`${on.map((p) => p.name).join(" and ")} ${on.length === 1 ? "is" : "are"} on this stage. Move ${on.length === 1 ? "it" : "them"} to another stage first.`);
-  const phones = db.prepare<[], { device_id: string }>("SELECT device_id FROM phone_stages").all().map((r) => r.device_id);
+  const phones = db.prepare<[], { device_id: string }>("SELECT device_id FROM phone_stages WHERE phone_stages.family_id = @family").all().map((r) => r.device_id);
   changePolicies(ctx, phones, who, (log) => {
-    db.prepare("DELETE FROM stages WHERE id = ?").run(id);
+    db.prepare("DELETE FROM stages WHERE stages.family_id = @family AND id = ?").run(id);
     log("stage.deleted", { stage: stage.name });
   });
 }

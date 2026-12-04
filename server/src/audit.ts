@@ -36,8 +36,8 @@ export function audit(
   extra: { deviceId?: string | null; detail?: Record<string, unknown> } = {},
 ): number {
   const result = db.prepare(
-    `INSERT INTO audit_log (at, actor, parent_id, client_name, device_id, action, detail, caregiver_id, caregiver_name)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO audit_log (family_id, at, actor, parent_id, client_name, device_id, action, detail, caregiver_id, caregiver_name)
+     VALUES (@family, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     at,
     actor.kind,
@@ -72,9 +72,9 @@ export function listAudit(db: DB, opts: { before?: number; limit: number; includ
       `SELECT a.id, a.at, a.actor, a.parent_id, p.name AS parent_name, a.client_name, a.device_id, d.name AS device_name,
               a.action, a.detail, a.caregiver_name
        FROM audit_log a
-       LEFT JOIN parents p ON p.id = a.parent_id
-       LEFT JOIN devices d ON d.id = a.device_id
-       WHERE a.id < ? AND (? OR a.action NOT LIKE 'ai.read%')
+       LEFT JOIN parents p ON p.family_id = a.family_id AND p.id = a.parent_id
+       LEFT JOIN devices d ON d.family_id = a.family_id AND d.id = a.device_id
+       WHERE a.family_id = @family AND a.id < ? AND (? OR a.action NOT LIKE 'ai.read%')
        ORDER BY a.id DESC LIMIT ?`,
     )
     .all(opts.before ?? Number.MAX_SAFE_INTEGER, opts.includeReads ? 1 : 0, opts.limit);

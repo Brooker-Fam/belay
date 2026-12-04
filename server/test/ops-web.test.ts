@@ -44,7 +44,7 @@ describe("This server, on the Phones page", () => {
   it("the last backup, the last check, and a reminder that unencrypted backups shouldn't leave the machine", async () => {
     const { t, sam } = await family();
     await runDailyBackup(dailyContext(t));
-    recordCheck(t.deps.db, { kind: "verify", at: T0 - 12 * DAY, file: "belay-2026-11-04.db", ok: true, detail: null, parentId: null });
+    recordCheck(t.deps.server, { kind: "verify", at: T0 - 12 * DAY, file: "belay-2026-11-04.db", ok: true, detail: null, parentId: null });
     let page = await home(t, sam.cookie);
     expect(page).toMatch(/Last backup: today, 10:00 AM \(\d+ KB\); last verified: 12 days ago\./);
     expect(page).toContain("Backups aren't encrypted. Before copying them off this machine, set a backup passphrase");
@@ -70,11 +70,11 @@ describe("This server, on the Phones page", () => {
     const res = await postForm(t, "/server/drill", { _csrf: sam.csrf }, { cookie: sam.cookie });
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("/#server");
-    expect(latestCheck(t.deps.db, "drill")).toMatchObject({ kind: "drill", at: T0, ok: true, parentId: sam.parent.id });
+    expect(latestCheck(t.deps.server, "drill")).toMatchObject({ kind: "drill", at: T0, ok: true, parentId: sam.parent.id });
     const page = await home(t, sam.cookie);
     expect(page).toContain("Restore drill: the last one was just now.");
     expect(page).not.toContain("Time for a restore drill");
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", action: "backup.drill", parentName: "Sam" });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", action: "backup.drill", parentName: "Sam" });
     expect(words(await (await get(t, "/activity", sam.cookie)).text())).toContain("Sam on the web did a restore drill");
   });
 
@@ -83,12 +83,12 @@ describe("This server, on the Phones page", () => {
     expect((await postForm(t, "/server/drill", {})).status).toBe(401);
     expect((await postForm(t, "/server/drill", { _csrf: "wrong" }, { cookie: sam.cookie })).status).toBe(403);
     expect((await postForm(t, "/server/drill", { _csrf: sam.csrf }, { cookie: sam.cookie, origin: "https://evil.example" })).status).toBe(403);
-    expect(latestCheck(t.deps.db, "drill")).toBeNull();
+    expect(latestCheck(t.deps.server, "drill")).toBeNull();
   });
 
   it("says when this server is a restore drill's scratch copy", async () => {
     const { t, sam } = await family();
-    t.deps.db.prepare("INSERT INTO settings (key, value) VALUES (?, ?)").run(DRILL_KEY, JSON.stringify({ at: T0, from: "belay-2026-11-16.db.enc" }));
+    t.deps.server.prepare("INSERT INTO settings (key, value) VALUES (?, ?)").run(DRILL_KEY, JSON.stringify({ at: T0, from: "belay-2026-11-16.db.enc" }));
     expect(await home(t, sam.cookie)).toContain(
       "This is a restore drill's scratch copy, restored today, 10:00 AM from belay-2026-11-16.db.enc. It sends no notifications.",
     );
@@ -107,7 +107,7 @@ describe("the daily summary, in Settings", () => {
     const res = await postForm(t, "/settings/digest", { _csrf: sam.csrf, on: "1", hour: "20" }, { cookie: sam.cookie });
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("/settings?saved=digest#digest");
-    expect(getDigest(t.deps.db)).toEqual({ hour: 20, parents: [sam.parent.id] });
+    expect(getDigest(t.db)).toEqual({ hour: 20, parents: [sam.parent.id] });
     html = await (await get(t, "/settings?saved=digest", sam.cookie)).text();
     expect(html).toContain("Daily summary saved.");
     expect(html).toContain('<input type="checkbox" name="on" value="1" checked=""/>');
@@ -117,10 +117,10 @@ describe("the daily summary, in Settings", () => {
     expect(html).toContain('<input type="checkbox" name="on" value="1"/>');
     expect(html).toContain('<option value="20" selected="">8 PM</option>');
 
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ action: "settings.digest", detail: { on: true, hour: 20 } });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ action: "settings.digest", detail: { on: true, hour: 20 } });
     expect(words(await (await get(t, "/activity", sam.cookie)).text())).toContain("Sam on the web turned their daily summary on, at 8 PM");
     await postForm(t, "/settings/digest", { _csrf: sam.csrf, hour: "20" }, { cookie: sam.cookie });
-    expect(getDigest(t.deps.db).parents).toEqual([]);
+    expect(getDigest(t.db).parents).toEqual([]);
     expect(words(await (await get(t, "/activity", sam.cookie)).text())).toContain("Sam on the web turned their daily summary off");
   });
 
@@ -134,6 +134,6 @@ describe("the daily summary, in Settings", () => {
       expect(html).toContain("<h1");
       expect(html).toContain("Pick an hour from the list, then save again.");
     }
-    expect(getDigest(t.deps.db)).toEqual({ hour: 19, parents: [] });
+    expect(getDigest(t.db)).toEqual({ hour: 19, parents: [] });
   });
 });

@@ -88,7 +88,7 @@ interface SettingsRow {
 
 /** The phone's location settings, or null when a parent never set any (no location at all). */
 export function locationSettings(db: DB, deviceId: string): LocationSettings | null {
-  const row = db.prepare<[string], SettingsRow>("SELECT * FROM location_settings WHERE device_id = ?").get(deviceId);
+  const row = db.prepare<[string], SettingsRow>("SELECT * FROM location_settings WHERE location_settings.family_id = @family AND device_id = ?").get(deviceId);
   if (!row) return null;
   return {
     mode: row.mode,
@@ -110,8 +110,8 @@ export function locationSettings(db: DB, deviceId: string): LocationSettings | n
 /** Saves the settings a parent chose (the counts of dropped fixes are the phone's, kept as they are). */
 export function saveLocationSettings(db: DB, deviceId: string, s: Omit<LocationSettings, "dropped" | "droppedAt" | "changedAt">, now: number): void {
   db.prepare(
-    `INSERT INTO location_settings (device_id, mode, every_minutes, hours_start, hours_end, provider, fallback_fused, keep_on, lost_since, lost_message, lost_number, lost_ended_at, changed_at)
-     VALUES (@device_id, @mode, @every_minutes, @hours_start, @hours_end, @provider, @fallback_fused, @keep_on, @lost_since, @lost_message, @lost_number, @lost_ended_at, @now)
+    `INSERT INTO location_settings (family_id, device_id, mode, every_minutes, hours_start, hours_end, provider, fallback_fused, keep_on, lost_since, lost_message, lost_number, lost_ended_at, changed_at)
+     VALUES (@family, @device_id, @mode, @every_minutes, @hours_start, @hours_end, @provider, @fallback_fused, @keep_on, @lost_since, @lost_message, @lost_number, @lost_ended_at, @now)
      ON CONFLICT (device_id) DO UPDATE SET mode = excluded.mode, every_minutes = excluded.every_minutes, hours_start = excluded.hours_start,
        hours_end = excluded.hours_end, provider = excluded.provider, fallback_fused = excluded.fallback_fused, keep_on = excluded.keep_on,
        lost_since = excluded.lost_since, lost_message = excluded.lost_message, lost_number = excluded.lost_number, lost_ended_at = excluded.lost_ended_at,
@@ -166,14 +166,14 @@ const toPlace = (r: PlaceRow): Place => ({
 /** The phone's places, oldest first. */
 export function listPlaces(db: DB, deviceId: string): Place[] {
   return db
-    .prepare<[string], PlaceRow>("SELECT id, name, lat, lng, radius_m, notify_arrive, notify_leave, created_at, updated_at FROM places WHERE device_id = ? ORDER BY created_at, rowid")
+    .prepare<[string], PlaceRow>("SELECT id, name, lat, lng, radius_m, notify_arrive, notify_leave, created_at, updated_at FROM places WHERE places.family_id = @family AND device_id = ? ORDER BY created_at, rowid")
     .all(deviceId)
     .map(toPlace);
 }
 
 export function getPlace(db: DB, deviceId: string, id: string): Place | null {
   const row = db
-    .prepare<[string, string], PlaceRow>("SELECT id, name, lat, lng, radius_m, notify_arrive, notify_leave, created_at, updated_at FROM places WHERE device_id = ? AND id = ?")
+    .prepare<[string, string], PlaceRow>("SELECT id, name, lat, lng, radius_m, notify_arrive, notify_leave, created_at, updated_at FROM places WHERE places.family_id = @family AND device_id = ? AND id = ?")
     .get(deviceId, id);
   return row ? toPlace(row) : null;
 }
@@ -287,8 +287,8 @@ export function insertFix(
   return (
     db
       .prepare(
-        `INSERT INTO fixes (device_id, id, at, lat, lng, accuracy_m, provider, reason, command_id, request_id, mock, received_at, lost_ended_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (device_id, id) DO NOTHING`,
+        `INSERT INTO fixes (family_id, device_id, id, at, lat, lng, accuracy_m, provider, reason, command_id, request_id, mock, received_at, lost_ended_at)
+         VALUES (@family, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (device_id, id) DO NOTHING`,
       )
       .run(
         deviceId,

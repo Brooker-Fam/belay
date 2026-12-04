@@ -18,7 +18,7 @@ async function family() {
   const t = testServer();
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Alex's phone");
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
   const parent = { kind: "parent", parentId: sam.parent.id } as const;
   setLocation(ctx(), phone.deviceId, { mode: "periodic" }, parent);
   const locations = (fixes: unknown[], events: unknown[] = []) => deviceCall(t, phone.token, "locations", { fixes, place_events: events });
@@ -26,7 +26,7 @@ async function family() {
 }
 
 const ids = (t: TestServer, deviceId: string) =>
-  listFixes(t.deps.db, deviceId, { limit: 500 })
+  listFixes(t.db, deviceId, { limit: 500 })
     .map((f) => f.id)
     .sort();
 
@@ -40,32 +40,32 @@ describe("keeping where the phone was", () => {
     const answer = fix({ at: t.now(), reason: "on_demand", command_id: check });
     await locations([periodic, near, answer], [{ id: "event-0001", place_id: place.id, kind: "arrived", at: t.now(), fix_id: periodic.id }]);
     t.advance(7 * DAY - 1);
-    cleanUp(t.deps.db, t.now());
+    cleanUp(t.deps.server, t.now());
     expect(ids(t, phone.deviceId)).toEqual([periodic.id, near.id, answer.id].sort());
     t.advance(1);
-    cleanUp(t.deps.db, t.now());
+    cleanUp(t.deps.server, t.now());
     expect(ids(t, phone.deviceId)).toEqual([answer.id]);
     t.advance(23 * DAY);
-    cleanUp(t.deps.db, t.now());
+    cleanUp(t.deps.server, t.now());
     expect(ids(t, phone.deviceId)).toEqual([]);
-    expect(listPlaceEvents(t.deps.db, phone.deviceId)).toHaveLength(1);
+    expect(listPlaceEvents(t.db, phone.deviceId)).toHaveLength(1);
     t.advance(60 * DAY);
-    cleanUp(t.deps.db, t.now());
-    expect(listPlaceEvents(t.deps.db, phone.deviceId)).toHaveLength(0);
+    cleanUp(t.deps.server, t.now());
+    expect(listPlaceEvents(t.db, phone.deviceId)).toHaveLength(0);
     // The check itself is gone once it's been over for a month, as a lock_now's is.
-    expect(t.deps.db.prepare("SELECT COUNT(*) AS n FROM commands WHERE kind = 'locate_now'").get()).toEqual({ n: 0 });
+    expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM commands WHERE kind = 'locate_now'").get()).toEqual({ n: 0 });
   });
 
   it("the family chooses how long, within limits", async () => {
     const { t, phone, locations } = await family();
-    updateSettings(t.deps.db, { locationDays: { periodic: 1 } });
-    expect(getSettings(t.deps.db).locationDays).toEqual({ periodic: 1, checks: 30, placeEvents: 90, lostAfter: 7 });
-    expect(() => updateSettings(t.deps.db, { locationDays: { periodic: 31 } })).toThrow();
-    expect(() => updateSettings(t.deps.db, { locationDays: { placeEvents: 0 } })).toThrow();
+    updateSettings(t.db, { locationDays: { periodic: 1 } });
+    expect(getSettings(t.db).locationDays).toEqual({ periodic: 1, checks: 30, placeEvents: 90, lostAfter: 7 });
+    expect(() => updateSettings(t.db, { locationDays: { periodic: 31 } })).toThrow();
+    expect(() => updateSettings(t.db, { locationDays: { placeEvents: 0 } })).toThrow();
     const periodic = fix({ at: t.now() });
     await locations([periodic]);
     t.advance(DAY);
-    cleanUp(t.deps.db, t.now());
+    cleanUp(t.deps.server, t.now());
     expect(ids(t, phone.deviceId)).toEqual([]);
   });
 
@@ -74,7 +74,7 @@ describe("keeping where the phone was", () => {
     const ahead = fix({ at: t.now() + 365 * DAY });
     await locations([ahead]);
     t.advance(7 * DAY);
-    cleanUp(t.deps.db, t.now());
+    cleanUp(t.deps.server, t.now());
     expect(ids(t, phone.deviceId)).toEqual([]);
   });
 
@@ -84,14 +84,14 @@ describe("keeping where the phone was", () => {
     const lost = fix({ at: t.now(), reason: "lost" });
     await locations([lost]);
     t.advance(60 * DAY);
-    cleanUp(t.deps.db, t.now());
+    cleanUp(t.deps.server, t.now());
     expect(ids(t, phone.deviceId)).toEqual([lost.id]);
     setLost(ctx(), phone.deviceId, null, parent);
     t.advance(7 * DAY - 1);
-    cleanUp(t.deps.db, t.now());
+    cleanUp(t.deps.server, t.now());
     expect(ids(t, phone.deviceId)).toEqual([lost.id]);
     t.advance(1);
-    cleanUp(t.deps.db, t.now());
+    cleanUp(t.deps.server, t.now());
     expect(ids(t, phone.deviceId)).toEqual([]);
   });
 
@@ -102,11 +102,11 @@ describe("keeping where the phone was", () => {
     const alone = fix({ at: t.now(), reason: "help" });
     await locations([alone]);
     t.advance(400 * DAY);
-    cleanUp(t.deps.db, t.now());
+    cleanUp(t.deps.server, t.now());
     expect(ids(t, phone.deviceId)).toEqual([shared.id]);
     // Without its request (as if it were deleted), it goes too.
-    t.deps.db.prepare("DELETE FROM requests WHERE id = 'request-0001'").run();
-    cleanUp(t.deps.db, t.now());
+    t.deps.server.prepare("DELETE FROM requests WHERE id = 'request-0001'").run();
+    cleanUp(t.deps.server, t.now());
     expect(ids(t, phone.deviceId)).toEqual([]);
   });
 
@@ -114,10 +114,10 @@ describe("keeping where the phone was", () => {
     const { t, phone, ctx, parent, locations } = await family();
     savePlace(ctx(), phone.deviceId, { name: "School", ...SPOT, radiusM: 150, notify: [] }, parent);
     await locations([fix()]);
-    t.deps.db.prepare("UPDATE devices SET revoked_at = ?, token_hash = NULL WHERE id = ?").run(t.now(), phone.deviceId);
-    t.deps.db.prepare("DELETE FROM devices WHERE id = ?").run(phone.deviceId);
+    t.deps.server.prepare("UPDATE devices SET revoked_at = ?, token_hash = NULL WHERE id = ?").run(t.now(), phone.deviceId);
+    t.deps.server.prepare("DELETE FROM devices WHERE id = ?").run(phone.deviceId);
     for (const table of ["fixes", "places", "place_events", "location_settings"]) {
-      expect(t.deps.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get(), table).toEqual({ n: 0 });
+      expect(t.deps.server.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get(), table).toEqual({ n: 0 });
     }
   });
 });

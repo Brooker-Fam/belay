@@ -14,7 +14,7 @@
 import { createCipheriv, createECDH, createHmac, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, type JsonWebKey, type KeyObject } from "node:crypto";
 import { browserKindOf } from "./auth/browsers.js";
 import { newId } from "./crypto.js";
-import type { DB } from "./db.js";
+import type { DB, ServerDb } from "./db.js";
 import type { Deps } from "./deps.js";
 import { oneLine } from "./text.js";
 
@@ -37,10 +37,10 @@ function keysFrom(jwk: JsonWebKey): VapidKeys {
   return { publicKey: b64(Buffer.concat([Buffer.from([4]), unb64(pub.x), unb64(pub.y)])), privateKey };
 }
 
-const keyCache = new WeakMap<DB, VapidKeys>();
+const keyCache = new WeakMap<ServerDb, VapidKeys>();
 
-/** The server's VAPID key pair, made the first time it's needed. */
-export function vapidKeys(db: DB): VapidKeys {
+/** The server's VAPID key pair, made the first time it's needed: the operator's, one for every family. */
+export function vapidKeys(db: ServerDb): VapidKeys {
   const cached = keyCache.get(db);
   if (cached) return cached;
   const read = (): VapidKeys | null => {
@@ -182,12 +182,12 @@ const MAX_PER_PARENT = 20;
 /** Saves a browser for a parent (once per endpoint), keeping each parent's 20 newest. */
 export function saveSubscription(db: DB, now: number, parentId: string, input: SubscriptionInput, name: string): PushSubscription {
   return db.transaction(() => {
-    const existing = db.prepare<[string], { id: string }>("SELECT id FROM push_subscriptions WHERE endpoint = ?").get(input.endpoint);
+    const existing = db.prepare<[string], { id: string }>("SELECT id FROM push_subscriptions WHERE push_subscriptions.family_id = @family AND endpoint = ?").get(input.endpoint);
     const id = existing?.id ?? newId();
     if (existing) {
-      db.prepare("UPDATE push_subscriptions SET parent_id = ?, p256dh = ?, auth = ?, name = ? WHERE id = ?").run(parentId, input.p256dh, input.auth, name, id);
+      db.prepare("UPDATE push_subscriptions SET parent_id = ?, p256dh = ?, auth = ?, name = ? WHERE push_subscriptions.family_id = @family AND id = ?").run(parentId, input.p256dh, input.auth, name, id);
     } else {
-      db.prepare("INSERT INTO push_subscriptions (id, parent_id, endpoint, p256dh, auth, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+      db.prepare("INSERT INTO push_subscriptions (family_id, id, parent_id, endpoint, p256dh, auth, name, created_at) VALUES (@family, ?, ?, ?, ?, ?, ?, ?)").run(
         id,
         parentId,
         input.endpoint,
@@ -198,10 +198,10 @@ export function saveSubscription(db: DB, now: number, parentId: string, input: S
       );
     }
     db.prepare(
-      `DELETE FROM push_subscriptions WHERE parent_id = ? AND id NOT IN
-         (SELECT id FROM push_subscriptions WHERE parent_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?)`,
+      `DELETE FROM push_subscriptions WHERE push_subscriptions.family_id = @family AND parent_id = ? AND id NOT IN
+         (SELECT id FROM push_subscriptions WHERE push_subscriptions.family_id = @family AND parent_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?)`,
     ).run(parentId, parentId, MAX_PER_PARENT);
-    const row = db.prepare<[string], SubscriptionRow>("SELECT * FROM push_subscriptions WHERE id = ?").get(id);
+    const row = db.prepare<[string], SubscriptionRow>("SELECT * FROM push_subscriptions WHERE push_subscriptions.family_id = @family AND id = ?").get(id);
     if (!row) throw new Error("subscription vanished");
     return toSubscription(row);
   }).immediate();
@@ -209,8 +209,8 @@ export function saveSubscription(db: DB, now: number, parentId: string, input: S
 
 export function listSubscriptions(db: DB, parentId?: string): PushSubscription[] {
   const rows = parentId
-    ? db.prepare<[string], SubscriptionRow>("SELECT * FROM push_subscriptions WHERE parent_id = ? ORDER BY created_at, rowid").all(parentId)
-    : db.prepare<[], SubscriptionRow>("SELECT * FROM push_subscriptions ORDER BY created_at, rowid").all();
+    ? db.prepare<[string], SubscriptionRow>("SELECT * FROM push_subscriptions WHERE push_subscriptions.family_id = @family AND parent_id = ? ORDER BY created_at, rowid").all(parentId)
+    : db.prepare<[], SubscriptionRow>("SELECT * FROM push_subscriptions WHERE push_subscriptions.family_id = @family ORDER BY created_at, rowid").all();
   return rows.map(toSubscription);
 }
 
@@ -218,10 +218,10 @@ export function listSubscriptions(db: DB, parentId?: string): PushSubscription[]
 export function removeSubscription(db: DB, parentId: string, which: { id: string } | { endpoint: string }): PushSubscription | null {
   const row =
     "id" in which
-      ? db.prepare<[string, string], SubscriptionRow>("SELECT * FROM push_subscriptions WHERE id = ? AND parent_id = ?").get(which.id, parentId)
-      : db.prepare<[string, string], SubscriptionRow>("SELECT * FROM push_subscriptions WHERE endpoint = ? AND parent_id = ?").get(which.endpoint, parentId);
+      ? db.prepare<[string, string], SubscriptionRow>("SELECT * FROM push_subscriptions WHERE push_subscriptions.family_id = @family AND id = ? AND parent_id = ?").get(which.id, parentId)
+      : db.prepare<[string, string], SubscriptionRow>("SELECT * FROM push_subscriptions WHERE push_subscriptions.family_id = @family AND endpoint = ? AND parent_id = ?").get(which.endpoint, parentId);
   if (!row) return null;
-  db.prepare("DELETE FROM push_subscriptions WHERE id = ?").run(row.id);
+  db.prepare("DELETE FROM push_subscriptions WHERE push_subscriptions.family_id = @family AND id = ?").run(row.id);
   return toSubscription(row);
 }
 
@@ -278,9 +278,9 @@ export interface SendResult {
 const TIMEOUT_MS = 5000;
 const TTL_SECONDS = 24 * 3600;
 
-/** Sends a notice to every parent's browsers, or one parent's. Nothing is sent when nobody subscribed. */
-export async function sendNotice(deps: Deps, notice: Notice, opts: { parentId?: string } = {}): Promise<SendResult> {
-  return pushTo(deps, listSubscriptions(deps.db, opts.parentId), notice, "push_subscriptions");
+/** Sends a notice to every parent's browsers in the family, or one parent's. Nothing is sent when nobody subscribed. */
+export async function sendNotice(deps: Deps, db: DB, notice: Notice, opts: { parentId?: string } = {}): Promise<SendResult> {
+  return pushTo(deps, db, listSubscriptions(db, opts.parentId), notice, "push_subscriptions");
 }
 
 /** A browser to push to: a parent's (`push_subscriptions`), or a caregiver's (`caregiver_push`, Phase 12). */
@@ -291,13 +291,13 @@ export type PushBrowser = Pick<PushSubscription, "id" | "endpoint" | "p256dh" | 
  * push service no longer knows is deleted from its own table, which a parent's and a caregiver's
  * browsers never share.
  */
-export async function pushTo(deps: Deps, subscriptions: PushBrowser[], notice: Notice, table: "push_subscriptions" | "caregiver_push"): Promise<SendResult> {
+export async function pushTo(deps: Deps, db: DB, subscriptions: PushBrowser[], notice: Notice, table: "push_subscriptions" | "caregiver_push"): Promise<SendResult> {
   const result: SendResult = { sent: 0, removed: 0, failed: 0 };
   if (!subscriptions.length) return result;
-  const keys = vapidKeys(deps.db);
+  const keys = vapidKeys(deps.server);
   const payload = Buffer.from(JSON.stringify(notice), "utf8");
   const forget = (id: string) => {
-    deps.db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
+    db.prepare(`DELETE FROM ${table} WHERE family_id = @family AND id = ?`).run(id);
     result.removed++;
   };
   await Promise.all(
@@ -327,7 +327,7 @@ export async function pushTo(deps: Deps, subscriptions: PushBrowser[], notice: N
           forget(s.id);
           deps.log("A browser's notifications ended: its push service no longer knows it.");
         } else if (response.ok) {
-          deps.db.prepare(`UPDATE ${table} SET last_sent_at = ? WHERE id = ?`).run(deps.now(), s.id);
+          db.prepare(`UPDATE ${table} SET last_sent_at = ? WHERE family_id = @family AND id = ?`).run(deps.now(), s.id);
           result.sent++;
         } else {
           result.failed++;
@@ -343,8 +343,8 @@ export async function pushTo(deps: Deps, subscriptions: PushBrowser[], notice: N
 }
 
 /** Sends without waiting, so whatever caused the notice never waits for a push service. */
-export function notifyParents(deps: Deps, notice: Notice): void {
-  void sendNotice(deps, notice).catch((error: unknown) => {
+export function notifyParents(deps: Deps, db: DB, notice: Notice): void {
+  void sendNotice(deps, db, notice).catch((error: unknown) => {
     deps.log(`Notices didn't go out: ${error instanceof Error ? error.message : "error"}.`);
   });
 }

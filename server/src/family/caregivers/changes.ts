@@ -66,7 +66,7 @@ const canList = (can: Record<CaregiverCan, boolean>): CaregiverCan[] => CAREGIVE
 
 function phoneNames(db: DB, ids: string[]): string[] {
   return ids.flatMap((id) => {
-    const row = db.prepare<[string], { name: string }>("SELECT name FROM devices WHERE id = ?").get(id);
+    const row = db.prepare<[string], { name: string }>("SELECT name FROM devices WHERE devices.family_id = @family AND id = ?").get(id);
     return row ? [row.name] : [];
   });
 }
@@ -77,7 +77,7 @@ export function caregiverProblem(db: DB, input: CaregiverInput, exceptId?: strin
   if (!name || name.length > NAME_MAX) return `Name them in 1 to ${NAME_MAX} characters, like Grandma. Your kid sees this name.`;
   if (caregiverNameTaken(db, name, exceptId)) return "Another caregiver has that name already. Give each one a name your kid can tell apart.";
   if (input.phones.length === 0) return "Choose at least one phone.";
-  if (input.phones.some((id) => !db.prepare("SELECT 1 FROM devices WHERE id = ?").get(id))) return "Choose phones from the list.";
+  if (input.phones.some((id) => !db.prepare("SELECT 1 FROM devices WHERE devices.family_id = @family AND id = ?").get(id))) return "Choose phones from the list.";
   if (!CAREGIVER_CAN.some((k) => input.can[k])) return "Choose at least one thing they may do.";
   return null;
 }
@@ -98,14 +98,14 @@ export function endProblem(endsAt: number | null, now: number): string | null {
  */
 function setPhones(db: DB, caregiverId: string, phones: string[], help: boolean, now: number): void {
   const wanted = [...new Set(phones)];
-  const remove = db.prepare("DELETE FROM caregiver_phones WHERE caregiver_id = ? AND device_id = ?");
-  for (const r of db.prepare<[string], { device_id: string }>("SELECT device_id FROM caregiver_phones WHERE caregiver_id = ?").all(caregiverId)) {
+  const remove = db.prepare("DELETE FROM caregiver_phones WHERE caregiver_phones.family_id = @family AND caregiver_id = ? AND device_id = ?");
+  for (const r of db.prepare<[string], { device_id: string }>("SELECT device_id FROM caregiver_phones WHERE caregiver_phones.family_id = @family AND caregiver_id = ?").all(caregiverId)) {
     if (!wanted.includes(r.device_id)) remove.run(caregiverId, r.device_id);
   }
-  const add = db.prepare("INSERT INTO caregiver_phones (caregiver_id, device_id, help_from) VALUES (?, ?, ?) ON CONFLICT (caregiver_id, device_id) DO NOTHING");
+  const add = db.prepare("INSERT INTO caregiver_phones (family_id, caregiver_id, device_id, help_from) VALUES (@family, ?, ?, ?) ON CONFLICT (caregiver_id, device_id) DO NOTHING");
   for (const id of wanted) add.run(caregiverId, id, help ? now : null);
-  if (help) db.prepare("UPDATE caregiver_phones SET help_from = ? WHERE caregiver_id = ? AND help_from IS NULL").run(now, caregiverId);
-  else db.prepare("UPDATE caregiver_phones SET help_from = NULL WHERE caregiver_id = ?").run(caregiverId);
+  if (help) db.prepare("UPDATE caregiver_phones SET help_from = ? WHERE caregiver_phones.family_id = @family AND caregiver_id = ? AND help_from IS NULL").run(now, caregiverId);
+  else db.prepare("UPDATE caregiver_phones SET help_from = NULL WHERE caregiver_phones.family_id = @family AND caregiver_id = ?").run(caregiverId);
 }
 
 function mustGet(db: DB, id: string): Caregiver {
@@ -131,8 +131,8 @@ export function addCaregiver(ctx: PolicyContext, input: CaregiverInput & { endsA
   const phones = [...new Set(input.phones)];
   const { result: link } = changePolicies(ctx, phones, who, (log) => {
     db.prepare(
-      `INSERT INTO caregivers (id, name, can_status, can_pause, can_help, can_locate, access_from, ends_at, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO caregivers (family_id, id, name, can_status, can_pause, can_help, can_locate, access_from, ends_at, created_by, created_at, updated_at)
+       VALUES (@family, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(id, name, input.can.status ? 1 : 0, input.can.pause ? 1 : 0, input.can.help ? 1 : 0, input.can.locate ? 1 : 0, now, input.endsAt, parentOf(who), now, now);
     setPhones(db, id, phones, input.can.help, now);
     log("caregiver.added", { caregiver: name, phones: phoneNames(db, phones), can: canList(input.can), until: input.endsAt });
@@ -153,7 +153,7 @@ export function changeCaregiver(ctx: PolicyContext, id: string, input: Caregiver
   const name = cleanCaregiverName(input.name);
   const phones = [...new Set(input.phones)];
   changePolicies(ctx, [...new Set([...before.phones, ...phones])], who, (log) => {
-    db.prepare("UPDATE caregivers SET name = ?, can_status = ?, can_pause = ?, can_help = ?, can_locate = ?, updated_at = ? WHERE id = ?").run(
+    db.prepare("UPDATE caregivers SET name = ?, can_status = ?, can_pause = ?, can_help = ?, can_locate = ?, updated_at = ? WHERE caregivers.family_id = @family AND id = ?").run(
       name,
       input.can.status ? 1 : 0,
       input.can.pause ? 1 : 0,
@@ -182,11 +182,11 @@ export function renewCaregiver(ctx: PolicyContext, id: string, endsAt: number, w
     if (again) {
       // Its time may have come before the hourly clean-up ended it: what goes when access ends goes now.
       forgetAccess(db, id);
-      db.prepare("UPDATE caregivers SET ends_at = ?, access_from = ?, ended_at = NULL, ended_by = NULL, updated_at = ? WHERE id = ?").run(endsAt, now, now, id);
+      db.prepare("UPDATE caregivers SET ends_at = ?, access_from = ?, ended_at = NULL, ended_by = NULL, updated_at = ? WHERE caregivers.family_id = @family AND id = ?").run(endsAt, now, now, id);
       // Help begins again too: what the kid asked while they had no access is never theirs.
-      db.prepare("UPDATE caregiver_phones SET help_from = ? WHERE caregiver_id = ? AND help_from IS NOT NULL").run(now, id);
+      db.prepare("UPDATE caregiver_phones SET help_from = ? WHERE caregiver_phones.family_id = @family AND caregiver_id = ? AND help_from IS NOT NULL").run(now, id);
     } else {
-      db.prepare("UPDATE caregivers SET ends_at = ?, updated_at = ? WHERE id = ?").run(endsAt, now, id);
+      db.prepare("UPDATE caregivers SET ends_at = ?, updated_at = ? WHERE caregivers.family_id = @family AND id = ?").run(endsAt, now, id);
     }
     log("caregiver.renewed", { caregiver: before.name, until: endsAt, ...(again ? { again: true } : {}) });
   });
@@ -196,8 +196,8 @@ export function renewCaregiver(ctx: PolicyContext, id: string, endsAt: number, w
 /** What goes when access ends: every session, every browser, and any link not used yet. */
 function forgetAccess(db: DB, id: string): void {
   endCaregiverSessions(db, id);
-  db.prepare("DELETE FROM caregiver_push WHERE caregiver_id = ?").run(id);
-  db.prepare("DELETE FROM caregiver_links WHERE caregiver_id = ? AND used_at IS NULL").run(id);
+  db.prepare("DELETE FROM caregiver_push WHERE caregiver_push.family_id = @family AND caregiver_id = ?").run(id);
+  db.prepare("DELETE FROM caregiver_links WHERE caregiver_links.family_id = @family AND caregiver_id = ? AND used_at IS NULL").run(id);
 }
 
 /**
@@ -212,7 +212,7 @@ export function endCaregiver(ctx: PolicyContext, id: string, who: Person, opts: 
   if (before.endedAt !== null) return false;
   const atItsEnd = opts.atItsEnd === true;
   changePolicies(ctx, before.phones, who, (log) => {
-    db.prepare("UPDATE caregivers SET ended_at = ?, ended_by = ?, updated_at = ? WHERE id = ?").run(atItsEnd ? Math.min(before.endsAt, now) : now, parentOf(who), now, id);
+    db.prepare("UPDATE caregivers SET ended_at = ?, ended_by = ?, updated_at = ? WHERE caregivers.family_id = @family AND id = ?").run(atItsEnd ? Math.min(before.endsAt, now) : now, parentOf(who), now, id);
     forgetAccess(db, id);
     log(atItsEnd ? "caregiver.access_ended" : "caregiver.ended", { caregiver: before.name });
   });
@@ -225,7 +225,7 @@ export function removeCaregiver(ctx: PolicyContext, id: string, who: Parent): vo
   const before = mustGet(db, id);
   if (accessCurrent(before, now)) throw new RuleRefused(`End ${before.name}'s access first, then remove them.`);
   changePolicies(ctx, before.phones, who, (log) => {
-    db.prepare("DELETE FROM caregivers WHERE id = ?").run(id);
+    db.prepare("DELETE FROM caregivers WHERE caregivers.family_id = @family AND id = ?").run(id);
     log("caregiver.removed", { caregiver: before.name });
   });
 }
@@ -245,7 +245,7 @@ export function newCaregiverLink(ctx: PolicyContext, id: string, who: Parent): s
 
 /** The hourly clean-up: ends every caregiver's access whose time came. Their phones get new policies. */
 export function endExpiredCaregivers(ctx: PolicyContext): number {
-  const due = ctx.db.prepare<[number], { id: string }>("SELECT id FROM caregivers WHERE ended_at IS NULL AND ends_at <= ?").all(ctx.now);
+  const due = ctx.db.prepare<[number], { id: string }>("SELECT id FROM caregivers WHERE caregivers.family_id = @family AND ended_at IS NULL AND ends_at <= ?").all(ctx.now);
   return due.filter((r) => endCaregiver(ctx, r.id, { kind: "server" }, { atItsEnd: true })).length;
 }
 
@@ -266,12 +266,12 @@ const limiter = (deps: Deps, action: CareAction) => (KIND[action] === "checks" ?
  * Null when the caregiver may do this to the phone now, by the hourly limits; else why not, and
  * when to try again. The activity log says so once an hour, however often they try. Counts nothing.
  */
-export function careLimited(deps: Deps, c: Caregiver, action: CareAction, phone: { id: string; name: string }): string | null {
+export function careLimited(deps: Deps, db: DB, c: Caregiver, action: CareAction, phone: { id: string; name: string }): string | null {
   const verdict = limiter(deps, action).check(careKey(c, phone.id));
   if (verdict.ok) return null;
   const kind = KIND[action];
   if (deps.limits.careLimitedLog.hit(`${careKey(c, phone.id)} ${kind}`).ok) {
-    audit(deps.db, deps.now(), careActor(c), "caregiver.limited", { deviceId: phone.id, detail: { what: kind, limit: CARE_PER_HOUR[kind] } });
+    audit(db, deps.now(), careActor(c), "caregiver.limited", { deviceId: phone.id, detail: { what: kind, limit: CARE_PER_HOUR[kind] } });
   }
   const minutes = Math.max(1, Math.ceil(verdict.retryAfterSeconds / 60));
   const again = `Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`;

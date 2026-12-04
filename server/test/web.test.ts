@@ -8,7 +8,7 @@ describe("first-run setup", () => {
     const t = testServer();
     expect((await get(t, "/setup")).status).toBe(400);
     expect((await get(t, "/setup?token=wrong")).status).toBe(400);
-    const token = newSetupToken(t.deps.db, t.now());
+    const token = newSetupToken(t.deps.server, t.now());
     const page = await get(t, `/setup?token=${token}`);
     expect(page.status).toBe(200);
     expect(await page.text()).toContain("Create the first parent account");
@@ -16,7 +16,7 @@ describe("first-run setup", () => {
 
   it("creates the first parent once, with a long enough password", async () => {
     const t = testServer();
-    const token = newSetupToken(t.deps.db, t.now());
+    const token = newSetupToken(t.deps.server, t.now());
     const fields = { token, name: "Sam", username: "sam", password: PASSWORD, repeat: PASSWORD, timezone: "America/New_York" };
     const short = await postForm(t, "/setup", { ...fields, password: "short", repeat: "short" });
     expect(short.status).toBe(400);
@@ -37,7 +37,7 @@ describe("first-run setup", () => {
 
   it("expires after a day", async () => {
     const t = testServer();
-    const token = newSetupToken(t.deps.db, t.now());
+    const token = newSetupToken(t.deps.server, t.now());
     t.advance(24 * 3_600_000);
     expect((await get(t, `/setup?token=${token}`)).status).toBe(400);
   });
@@ -76,7 +76,7 @@ describe("signing in", () => {
   it("signs out everywhere", async () => {
     const t = testServer();
     const a = await signIn(t);
-    const other = createSession(t.deps.db, t.now(), a.parent.id);
+    const other = createSession(t.db, t.now(), a.parent.id);
     const otherCookie = `__Host-belay=${other.cookie}`;
     expect((await get(t, "/settings", otherCookie)).status).toBe(200);
     expect((await postForm(t, "/settings/sign-out-everywhere", { _csrf: a.csrf }, { cookie: a.cookie })).status).toBe(302);
@@ -135,7 +135,7 @@ describe("CSRF", () => {
 describe("pages", () => {
   async function family() {
     const t = testServer();
-    updateSettings(t.deps.db, { timezone: "America/New_York" });
+    updateSettings(t.db, { timezone: "America/New_York" });
     const a = await signIn(t);
     const phone = await enrollPhone(t, "Sam's phone");
     await deviceCall(t, phone.token, "inventory", snapshot([pkg("com.example.maps"), pkg("com.android.settings", { system: true, source: "preinstalled" })], T0));

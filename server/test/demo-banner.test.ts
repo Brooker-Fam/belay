@@ -17,7 +17,7 @@ const BANNER = "Demo: a made-up family. Nothing here is real.";
 /** A server as `npm run demo` starts it: BELAY_DEMO_BANNER=1, on a database the demo marked as its own. */
 function demoServer() {
   const t = testServer({ config: { demoBanner: true } });
-  markDatabase(t.deps.db, "0123456789abcdef0123456789abcdef", t.now());
+  markDatabase(t.deps.server, "0123456789abcdef0123456789abcdef", t.now());
   return t;
 }
 
@@ -51,7 +51,7 @@ describe("the demo banner", () => {
 
   it("is on a caregiver's pages too, signed in or out", async () => {
     const t = demoServer();
-    updateSettings(t.deps.db, { timezone: "America/New_York" });
+    updateSettings(t.db, { timezone: "America/New_York" });
     const parent = await signIn(t);
     const phone = await enrollPhone(t, "A made-up phone");
     // A parent adds a caregiver (made up), who joins with the link the page shows.
@@ -75,8 +75,8 @@ describe("the demo banner", () => {
 
   it("with BELAY_DEMO_BANNER=1 on a real family's database (no demo mark), is on none of its pages", async () => {
     const t = testServer({ config: { demoBanner: true } });
-    expect(isDemoDatabase(t.deps.db)).toBe(false);
-    updateSettings(t.deps.db, { timezone: "America/New_York" });
+    expect(isDemoDatabase(t.deps.server)).toBe(false);
+    updateSettings(t.db, { timezone: "America/New_York" });
     const parent = await signIn(t);
     const phone = await enrollPhone(t, "Alex's phone");
     await deviceCall(t, phone.token, "requests", { requests: [{ id: "request-0001", kind: "help", asked_at: t.now(), reason: "A real one" }] });
@@ -97,8 +97,8 @@ describe("the demo banner", () => {
       expect(html, path).not.toContain("Belay demo");
     }
     // A database marked with something else, or an id that isn't one, isn't the demo's either.
-    t.deps.db.prepare("INSERT INTO settings (key, value) VALUES ('demo', ?)").run(JSON.stringify({ id: "not an id" }));
-    expect(isDemoDatabase(t.deps.db)).toBe(false);
+    t.deps.server.prepare("INSERT INTO settings (key, value) VALUES ('demo', ?)").run(JSON.stringify({ id: "not an id" }));
+    expect(isDemoDatabase(t.deps.server)).toBe(false);
   });
 
   it("is on no other server's pages", async () => {

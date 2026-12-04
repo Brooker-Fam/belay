@@ -24,7 +24,7 @@ export function setNetworkLog(ctx: PolicyContext, deviceId: string, on: boolean,
     const { db, now } = ctx;
     if ((networkSettings(db, deviceId)?.enabled ?? false) === on) return { already: true };
     db.prepare(
-      `INSERT INTO network_settings (device_id, enabled, enabled_at, changed_at, changed_by) VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO network_settings (family_id, device_id, enabled, enabled_at, changed_at, changed_by) VALUES (@family, ?, ?, ?, ?, ?)
        ON CONFLICT (device_id) DO UPDATE SET enabled = excluded.enabled, enabled_at = COALESCE(excluded.enabled_at, network_settings.enabled_at),
          changed_at = excluded.changed_at, changed_by = excluded.changed_by`,
     ).run(deviceId, on ? 1 : 0, on ? now : null, now, who.kind === "parent" ? who.parentId : null);
@@ -55,16 +55,16 @@ export function setPrivateWebsite(ctx: PolicyContext, deviceId: string, input: s
     if (list.includes(domain) === on) return { domain, already: true };
     if (on) {
       if (list.length >= LIMITS.maxPrivateDomains) throw new RuleRefused(`A phone can have at most ${LIMITS.maxPrivateDomains} private websites.`);
-      db.prepare("INSERT INTO network_private_domains (device_id, domain, added_at, added_by) VALUES (?, ?, ?, ?)").run(
+      db.prepare("INSERT INTO network_private_domains (family_id, device_id, domain, added_at, added_by) VALUES (@family, ?, ?, ?, ?)").run(
         deviceId,
         domain,
         now,
         who.kind === "parent" ? who.parentId : null,
       );
       // Never kept, from before either: what the server kept of it, and of the names under it, goes.
-      db.prepare("DELETE FROM network_lookups WHERE device_id = ? AND (domain = ? OR substr(domain, ?) = ?)").run(deviceId, domain, -(domain.length + 1), `.${domain}`);
+      db.prepare("DELETE FROM network_lookups WHERE network_lookups.family_id = @family AND (device_id = ? AND (domain = ? OR substr(domain, ?) = ?))").run(deviceId, domain, -(domain.length + 1), `.${domain}`);
     } else {
-      db.prepare("DELETE FROM network_private_domains WHERE device_id = ? AND domain = ?").run(deviceId, domain);
+      db.prepare("DELETE FROM network_private_domains WHERE network_private_domains.family_id = @family AND device_id = ? AND domain = ?").run(deviceId, domain);
     }
     log(on ? "network.private_added" : "network.private_removed", { count: 1 });
     return { domain, already: false };

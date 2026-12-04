@@ -16,12 +16,12 @@ async function family() {
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Sam's phone");
   await deviceCall(t, phone.token, "inventory", snapshot([pkg("com.example.maps", { label: "Trail Maps" }), pkg("com.example.chat", { label: "Chatter Box" })], T0));
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
   const parent = { kind: "parent", parentId: sam.parent.id } as const;
   const claude = { kind: "ai", parentId: sam.parent.id, clientName: "Claude" } as const;
-  const propose = (change: ProposalChange, reason = "x") => createProposal(t.deps.db, t.now(), phone.deviceId, change, reason, { parentId: sam.parent.id, clientName: "Claude" }).proposal;
+  const propose = (change: ProposalChange, reason = "x") => createProposal(t.db, t.now(), phone.deviceId, change, reason, { parentId: sam.parent.id, clientName: "Claude" }).proposal;
   const approve = (id: string) => approveProposal(ctx(), id, sam.parent.id);
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   return { t, sam, phone, ctx, parent, claude, propose, approve, policy };
 }
 
@@ -35,8 +35,8 @@ describe("approving a proposal that's out of date", () => {
     const version = policy().version;
     expect(approve(stale.id)).toEqual({ ok: false, outdated: true, reason: "The phone was paused again after this was proposed: it's a different pause now." });
     expect(policy()).toMatchObject({ version, pause: { until: null, note: "Grounded" } });
-    expect(getProposal(t.deps.db, stale.id)).toMatchObject({ status: "outdated", decidedBy: "Sam", outdatedWhy: expect.stringContaining("different pause") as unknown });
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", action: "proposal.outdated", detail: { change: "Resume the paused phone", client: "Claude" } });
+    expect(getProposal(t.db, stale.id)).toMatchObject({ status: "outdated", decidedBy: "Sam", outdatedWhy: expect.stringContaining("different pause") as unknown });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", action: "proposal.outdated", detail: { change: "Resume the paused phone", client: "Claude" } });
     expect(approve(stale.id)).toEqual({ ok: false, reason: "It was already out of date." });
   });
 
@@ -46,7 +46,7 @@ describe("approving a proposal that's out of date", () => {
     t.advance(MIN);
     decideApp(ctx(), phone.deviceId, "com.example.chat", "blocked", parent, { note: "Strangers message kids here" });
     expect(approve(stale.id)).toMatchObject({ ok: false, outdated: true, reason: "The app's rule changed after this was proposed." });
-    expect(currentDecision(t.deps.db, phone.deviceId, "com.example.chat")).toMatchObject({ state: "blocked", decidedBy: "parent" });
+    expect(currentDecision(t.db, phone.deviceId, "com.example.chat")).toMatchObject({ state: "blocked", decidedBy: "parent" });
     expect(policy().apps.decisions).toEqual([{ package: "com.example.chat", state: "blocked" }]);
   });
 
@@ -56,7 +56,7 @@ describe("approving a proposal that's out of date", () => {
     const fresh = propose({ kind: "allow_app", package: "com.example.chat" }, "It's the class chat");
     t.advance(60 * MIN);
     expect(approve(fresh.id).ok).toBe(true);
-    expect(currentDecision(t.deps.db, phone.deviceId, "com.example.chat")).toMatchObject({ state: "allowed", decidedBy: "parent", proposalId: fresh.id });
+    expect(currentDecision(t.db, phone.deviceId, "com.example.chat")).toMatchObject({ state: "allowed", decidedBy: "parent", proposalId: fresh.id });
   });
 
   it("an 'allow_app' for an app whose request a parent declined since is out of date", async () => {
@@ -68,7 +68,7 @@ describe("approving a proposal that's out of date", () => {
     t.advance(MIN);
     answerRequest(ctx(), phone.deviceId, "request-0001", "declined", parent, "Not yet");
     expect(approve(stale.id)).toMatchObject({ ok: false, outdated: true, reason: "A parent answered the kid's request for this app after this was proposed." });
-    expect(currentDecision(t.deps.db, phone.deviceId, "com.example.game")).toBeNull();
+    expect(currentDecision(t.db, phone.deviceId, "com.example.game")).toBeNull();
   });
 
   it("one that wouldn't loosen anything any more is out of date too", async () => {

@@ -69,10 +69,14 @@ computer, that makes the key, builds and signs the APK, and provisions the phone
 page in desktop Chrome over WebUSB (Tango, MIT). One provisioning plan file drives both the page and
 `provision.sh`, so they can't drift. The key never touches the family's server.
 
-**[Phase 9: more families](phase9-more-families.md).** Not built. A configurable application id,
-with a check that each id is signed by its own family's key and registered by its own developer
-account. Later, an optional server for a few families who trust its operator, with every query
-scoped to one family and tests that prove it.
+**[Phase 9: more families](phase9-more-families.md).** A configurable application id, with a
+check that each id is signed by its own family's key and registered by its own developer account:
+not built. Its second part, one server for many families, is
+**[hosted Belay](hosted-belay.md)**, being built: open sign-up (a username and password, or
+Google, which is optional), every family walled off from the others by a family-scoped data layer,
+the database's constraints and a test that walks every route as two families; the operator's
+command-line tools; a parent deletes the whole family; what COPPA likely asks of the operator. A
+server without `BELAY_SIGNUP` stays one family's, as before.
 
 **[Phase 10: living with Android's own parental controls](phase10-android-parental-controls.md).**
 Built; its Pixel checks are in [phase6-checklist.md](../phase6-checklist.md), sections 4 and 5.

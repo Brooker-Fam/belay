@@ -264,7 +264,7 @@ export function writeSide(db: DB, deviceId: string, current: CallsSide, desired:
   // Removed numbers go first, so a number can move from one contact to another in one change.
   for (const c of desired.contacts) {
     const was = before.get(c.id);
-    if (was && !same(dataOf(was), dataOf(c))) db.prepare("DELETE FROM contact_numbers WHERE device_id = ? AND contact_id = ?").run(deviceId, c.id);
+    if (was && !same(dataOf(was), dataOf(c))) db.prepare("DELETE FROM contact_numbers WHERE contact_numbers.family_id = @family AND device_id = ? AND contact_id = ?").run(deviceId, c.id);
   }
   for (const c of desired.contacts) {
     const was = before.get(c.id);
@@ -278,16 +278,16 @@ export function writeSide(db: DB, deviceId: string, current: CallsSide, desired:
       if (was.has(n)) continue;
       insertNumber(db, deviceId, kind, n, now, by);
       // A number made private is never recorded: the records kept of it before go too.
-      if (kind === "private") db.prepare("DELETE FROM call_records WHERE device_id = ? AND number = ?").run(deviceId, n);
+      if (kind === "private") db.prepare("DELETE FROM call_records WHERE call_records.family_id = @family AND device_id = ? AND number = ?").run(deviceId, n);
     }
   }
   // Nor is a contact who has a private number, whichever came first, the number or the contact:
   // a record names the contact, not the number, and a call with them may have been with it
   // (records.ts keeps none of theirs).
   db.prepare(
-    `DELETE FROM call_records WHERE device_id = ? AND contact_id IN (
-       SELECT n.contact_id FROM contact_numbers n JOIN call_numbers p ON p.device_id = n.device_id AND p.number = n.number AND p.kind = 'private'
-       WHERE n.device_id = ?)`,
+    `DELETE FROM call_records WHERE call_records.family_id = @family AND device_id = ? AND contact_id IN (
+       SELECT n.contact_id FROM contact_numbers n JOIN call_numbers p ON p.family_id = n.family_id AND p.device_id = n.device_id AND p.number = n.number AND p.kind = 'private'
+       WHERE n.family_id = @family AND n.device_id = ?)`,
   ).run(deviceId, deviceId);
 }
 

@@ -25,9 +25,9 @@ const LINK = /^https:\/\/belay\.example\.org\/care\/join\/([A-Za-z0-9_-]{43})$/;
 
 async function family() {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   const phone = await enrollPhone(t, "CI phone");
-  const policy = (id = phone.deviceId) => Policy.parse(buildPolicy(t.deps.db, id, t.now()));
+  const policy = (id = phone.deviceId) => Policy.parse(buildPolicy(t.db, id, t.now()));
   return { t, phone, policy };
 }
 
@@ -35,7 +35,7 @@ async function cli(t: TestServer, ...argv: string[]) {
   const out: string[] = [];
   const err: string[] = [];
   const code = await runCommand(argv, {
-    db: t.deps.db,
+    server: t.deps.server,
     config: t.deps.config,
     now: t.now(),
     out: (line) => out.push(line),
@@ -46,7 +46,7 @@ async function cli(t: TestServer, ...argv: string[]) {
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
-const lastEntry = (t: TestServer) => listAudit(t.deps.db, { limit: 1, includeReads: false })[0];
+const lastEntry = (t: TestServer) => listAudit(t.db, { limit: 1, includeReads: false })[0];
 
 /** The caregiver joins with the link, then reads their page: their cookie, its CSRF token, and the page. */
 async function join(t: TestServer, link: string, username = "ci-grandma") {
@@ -79,7 +79,7 @@ describe("caregiver-add", () => {
       action: "caregiver.added",
       detail: { caregiver: "Grandma", phones: ["CI phone"], can: ["status", "pause", "help"], until: THURSDAY_6PM_MS, phones_changed: 1 },
     });
-    expect(listCaregivers(t.deps.db)).toMatchObject([{ name: "Grandma", createdBy: null, joined: false, accessFrom: T0, endsAt: THURSDAY_6PM_MS }]);
+    expect(listCaregivers(t.db)).toMatchObject([{ name: "Grandma", createdBy: null, joined: false, accessFrom: T0, endsAt: THURSDAY_6PM_MS }]);
     // The parents' Activity page says the server did it.
     const sam = await signIn(t);
     const activity = await (await get(t, "/activity", sam.cookie)).text();
@@ -151,7 +151,7 @@ describe("caregiver-add", () => {
     expect((await cli(t, "caregiver-add", "CI phone", "--name", "Coach Lee", "--lock", ...until)).err).toBe(
       'Usage: caregiver-add "<phone>" ["<phone>" ...] --name <words> --until <time> [--can status,pause,help,locate]',
     );
-    expect(listCaregivers(t.deps.db).map((c) => c.name)).toEqual(["Grandma"]);
+    expect(listCaregivers(t.db).map((c) => c.name)).toEqual(["Grandma"]);
     // Exactly 30 days is fine, as on the page.
     expect((await cli(t, "caregiver-add", "CI phone", "--name", "Coach Lee", "--can", "status", "--until", "2026-12-16T10:00")).code).toBe(0);
   });
@@ -226,7 +226,7 @@ describe("caregiver-renew", () => {
     expect(again.out).toBe(
       "Grandma has access again, until 2026-11-21T18:00:00-05:00, from now: the help requests from before don't show to them. Their phones list them within seconds if they're online. They sign in with the password they chose.",
     );
-    expect(listCaregivers(t.deps.db)[0]).toMatchObject({ accessFrom: T0 + DAY, endedAt: null });
+    expect(listCaregivers(t.db)[0]).toMatchObject({ accessFrom: T0 + DAY, endedAt: null });
     expect(lastEntry(t)).toMatchObject({ actor: "server", action: "caregiver.renewed", detail: { again: true } });
     expect(policy().caregivers.map((c) => c.name)).toEqual(["Grandma"]);
     // One who never joined lost their link when access ended: the Caregivers page makes a new one.
@@ -258,15 +258,15 @@ describe("caregiver-end", () => {
     expect(policy().caregivers).toEqual([]);
     expect(policy().pause).toEqual({ until: T0 + 30 * MIN, note: null, caregiver: "Grandma" });
     expect((await get(t, "/care", care.cookie)).headers.get("location")).toBe("/care/login?next=%2Fcare");
-    expect(getCaregiver(t.deps.db, listCaregivers(t.deps.db)[0]?.id ?? "")).toMatchObject({ endedAt: T0 + MIN, endedBy: null });
+    expect(getCaregiver(t.db, listCaregivers(t.db)[0]?.id ?? "")).toMatchObject({ endedAt: T0 + MIN, endedBy: null });
     expect(lastEntry(t)).toMatchObject({ actor: "server", action: "caregiver.ended", detail: { caregiver: "Grandma" } });
     expect(await cli(t, "caregiver-end", "Grandma")).toEqual({ code: 0, out: "Grandma's access had ended already, at 2026-11-16T10:01:00-05:00.", err: "" });
     // Access that ends at its time is the hourly clean-up's: logged as its own, at that time.
     await cli(t, "caregiver-add", "CI phone", "--name", "Coach Lee", "--until", "2026-11-16T12:00");
     t.advance(3 * 60 * MIN);
     expect((await cli(t, "caregiver-end", "Coach Lee")).out).toBe("Coach Lee's access had ended already, at 2026-11-16T12:00:00-05:00.");
-    cleanUp(t.deps.db, t.now());
+    cleanUp(t.deps.server, t.now());
     expect(lastEntry(t)).toMatchObject({ actor: "server", action: "caregiver.access_ended", detail: { caregiver: "Coach Lee" } });
-    expect(listCaregivers(t.deps.db).find((c) => c.name === "Coach Lee")?.endedAt).toBe(Date.UTC(2026, 10, 16, 17, 0, 0));
+    expect(listCaregivers(t.db).find((c) => c.name === "Coach Lee")?.endedAt).toBe(Date.UTC(2026, 10, 16, 17, 0, 0));
   });
 });

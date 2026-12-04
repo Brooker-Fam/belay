@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import Database from "better-sqlite3";
-import type { DB } from "../src/db.js";
+import type { ServerDb } from "../src/db.js";
 
 export const MARKER_FILE = "belay-demo.json";
 /** The server's database file (src/db.ts). */
@@ -124,7 +124,7 @@ export function openDemoDir(dir: string | null, now = Date.now()): DemoDir {
 }
 
 /** Marks a new database as the demo's, with the directory's id: openDemoDir checks it before opening the database again. */
-export function markDatabase(db: DB, id: string, now: number): void {
+export function markDatabase(db: ServerDb, id: string, now: number): void {
   // No function of the server's keeps a row like this: it's the demo's own, like setup_token or vapid.
   db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING").run(SETTING, JSON.stringify({ id, made_at: now, by: "npm run demo" }));
 }

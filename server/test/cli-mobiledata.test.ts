@@ -13,9 +13,9 @@ import { deviceCall, enrollPhone, testServer, T0, type TestServer } from "./help
 
 async function family() {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   const phone = await enrollPhone(t, "CI phone");
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   return { t, phone, policy };
 }
 
@@ -23,7 +23,7 @@ async function cli(t: TestServer, ...argv: string[]) {
   const out: string[] = [];
   const err: string[] = [];
   const code = await runCommand(argv, {
-    db: t.deps.db,
+    server: t.deps.server,
     config: t.deps.config,
     now: t.now(),
     out: (line) => out.push(line),
@@ -45,7 +45,7 @@ describe("wifi-only and mobile-data", () => {
     });
     expect(policy().mobile_data).toEqual({ wifi_only: ["family.brooker.belay.fixture"], measure: false });
     expect((await cli(t, "wifi-only", "CI phone", "family.brooker.belay.fixture")).out).toBe("CI phone: family.brooker.belay.fixture was Wi-Fi only already.");
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "server", action: "mobile_data.wifi_only_added" });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "server", action: "mobile_data.wifi_only_added" });
     const refused = await cli(t, "wifi-only", "CI phone", "com.android.phone");
     expect(refused.code).toBe(1);
     expect(refused.err).toContain("com.android.phone can't be Wi-Fi only.");

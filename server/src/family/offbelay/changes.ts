@@ -32,7 +32,7 @@ export interface HandedOver {
 }
 
 function revoked(db: DB, deviceId: string): boolean {
-  return db.prepare<[string], { revoked_at: number | null }>("SELECT revoked_at FROM devices WHERE id = ?").get(deviceId)?.revoked_at != null;
+  return db.prepare<[string], { revoked_at: number | null }>("SELECT revoked_at FROM devices WHERE devices.family_id = @family AND id = ?").get(deviceId)?.revoked_at != null;
 }
 
 /**
@@ -47,11 +47,11 @@ export function handOver(ctx: PolicyContext, deviceId: string, who: Person): Cha
   if (revoked(db, deviceId)) throw new RuleRefused("This phone is disconnected, so it wouldn't get the hand-over.");
   return db.transaction(() => {
     const done = liftForHandover(ctx, deviceId, who, (log, lifted) => {
-      db.prepare("INSERT INTO handovers (device_id, at, by_parent, version) VALUES (?, ?, ?, 0)").run(deviceId, now, who.kind === "parent" ? who.parentId : null);
+      db.prepare("INSERT INTO handovers (family_id, device_id, at, by_parent, version) VALUES (@family, ?, ?, ?, 0)").run(deviceId, now, who.kind === "parent" ? who.parentId : null);
       log("policy.handover", { lifted: lifted.restrictions, frp_accounts_removed: lifted.frpAccounts, play_accounts_removed: lifted.playAccounts });
       return lifted;
     });
-    db.prepare("UPDATE handovers SET version = ? WHERE device_id = ?").run(done.version, deviceId);
+    db.prepare("UPDATE handovers SET version = ? WHERE handovers.family_id = @family AND device_id = ?").run(done.version, deviceId);
     const handover = handoverOf(db, deviceId);
     if (!handover) throw new Error("the hand-over wasn't recorded");
     return { ...done, result: { already: false, handover, lifted: done.result.restrictions, frpAccounts: done.result.frpAccounts, playAccounts: done.result.playAccounts } };
@@ -66,7 +66,7 @@ export function cancelHandover(ctx: PolicyContext, deviceId: string, who: Person
   onlyPeople(who);
   const { db } = ctx;
   return changePolicy(ctx, deviceId, who, (log) => {
-    const was = db.prepare("DELETE FROM handovers WHERE device_id = ?").run(deviceId).changes > 0;
+    const was = db.prepare("DELETE FROM handovers WHERE handovers.family_id = @family AND device_id = ?").run(deviceId).changes > 0;
     if (was) log("policy.handover_cancelled");
     return { was };
   });

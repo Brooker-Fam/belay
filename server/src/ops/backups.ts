@@ -9,8 +9,8 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, statfsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { DB } from "../db.js";
-import { getSettings } from "../settings.js";
+import type { ServerDb } from "../db.js";
+import { serverTimezone } from "../tenancy.js";
 import { oneLine } from "../text.js";
 import { dayKey, durations, zoned } from "../time.js";
 import { DEFAULT_SCRYPT, encryptFile, type ScryptParams } from "./crypt.js";
@@ -75,7 +75,7 @@ const toRecord = (r: BackupRow): BackupRecord => ({
 /** Records kept: about a year of daily backups, failures and all. */
 const RECORDS_KEPT = 400;
 
-export function recordBackup(db: DB, r: Omit<BackupRecord, "id">): BackupRecord {
+export function recordBackup(db: ServerDb, r: Omit<BackupRecord, "id">): BackupRecord {
   return db.transaction(() => {
     const { lastInsertRowid } = db
       .prepare(
@@ -89,7 +89,7 @@ export function recordBackup(db: DB, r: Omit<BackupRecord, "id">): BackupRecord 
 }
 
 /** The newest backup, or the newest daily one, or the newest that worked. */
-export function latestBackup(db: DB, filter: { kind?: BackupRecord["kind"]; ok?: boolean } = {}): BackupRecord | null {
+export function latestBackup(db: ServerDb, filter: { kind?: BackupRecord["kind"]; ok?: boolean } = {}): BackupRecord | null {
   const row = db
     .prepare<{ kind: string | null; ok: number | null }, BackupRow>(
       `SELECT * FROM backups WHERE (@kind IS NULL OR kind = @kind) AND (@ok IS NULL OR ok = @ok) ORDER BY started_at DESC, id DESC LIMIT 1`,
@@ -98,7 +98,7 @@ export function latestBackup(db: DB, filter: { kind?: BackupRecord["kind"]; ok?:
   return row ? toRecord(row) : null;
 }
 
-export function listBackups(db: DB, limit = 20): BackupRecord[] {
+export function listBackups(db: ServerDb, limit = 20): BackupRecord[] {
   return db.prepare<[number], BackupRow>("SELECT * FROM backups ORDER BY started_at DESC, id DESC LIMIT ?").all(limit).map(toRecord);
 }
 
@@ -134,14 +134,14 @@ function parseDetail(json: string | null): Record<string, unknown> | null {
   }
 }
 
-export function recordCheck(db: DB, r: Omit<CheckRecord, "id">): CheckRecord {
+export function recordCheck(db: ServerDb, r: Omit<CheckRecord, "id">): CheckRecord {
   const { lastInsertRowid } = db
     .prepare("INSERT INTO backup_checks (kind, at, file, ok, detail, parent_id) VALUES (?, ?, ?, ?, ?, ?)")
     .run(r.kind, r.at, r.file, r.ok ? 1 : 0, r.detail ? JSON.stringify(r.detail) : null, r.parentId);
   return { id: Number(lastInsertRowid), ...r };
 }
 
-export function latestCheck(db: DB, kind: CheckRecord["kind"]): CheckRecord | null {
+export function latestCheck(db: ServerDb, kind: CheckRecord["kind"]): CheckRecord | null {
   const row = db.prepare<[string], CheckRow>("SELECT * FROM backup_checks WHERE kind = ? ORDER BY at DESC, id DESC LIMIT 1").get(kind);
   return row ? { id: row.id, kind: row.kind, at: row.at, file: row.file, ok: row.ok === 1, detail: parseDetail(row.detail), parentId: row.parent_id } : null;
 }
@@ -187,7 +187,7 @@ export function backupPassphrase(env: NodeJS.ProcessEnv): string | null {
 // ── Writing one ─────────────────────────────────────────────────────────
 
 /** The database's size: its pages, as this connection sees them (the WAL included). */
-export function databaseBytes(db: DB): number {
+export function databaseBytes(db: ServerDb): number {
   return (db.pragma("page_count", { simple: true }) as number) * (db.pragma("page_size", { simple: true }) as number);
 }
 
@@ -240,7 +240,7 @@ const STAGE_PREFIX = ".belay-backup-";
  * dir already holds it in the clear, and is as private), never in the backup's own folder, which
  * may be a USB stick or a synced folder. An in-memory database's: the system's temporary folder.
  */
-function stagingHome(db: DB): string {
+function stagingHome(db: ServerDb): string {
   return db.memory ? tmpdir() : dirname(db.name);
 }
 
@@ -264,7 +264,7 @@ function clearStaleStages(home: string): void {
  * database, never in the backup's folder, and only the sealed copy is written there and renamed;
  * the private folder is deleted however it ends. Refuses when it would leave a disk nearly full.
  */
-export async function writeBackup(db: DB, file: string, opts: WriteOptions): Promise<Written> {
+export async function writeBackup(db: ServerDb, file: string, opts: WriteOptions): Promise<Written> {
   if (existsSync(file)) throw new BackupError(`${file} already exists.`);
   const dir = dirname(file);
   if (!existsSync(dir)) throw new BackupError(`The folder ${dir} doesn't exist.`);
@@ -318,8 +318,8 @@ export async function writeBackup(db: DB, file: string, opts: WriteOptions): Pro
 // ── The daily job ───────────────────────────────────────────────────────
 
 /** Whether the daily backup should run now: after 2 AM, none worked today, and no failed try in the last hour. */
-export function dailyBackupDue(db: DB, now: number): boolean {
-  const tz = getSettings(db).timezone;
+export function dailyBackupDue(db: ServerDb, now: number): boolean {
+  const tz = serverTimezone(db);
   if (zoned(now, tz).hour < BACKUP_HOUR) return false;
   const worked = latestBackup(db, { kind: "daily", ok: true });
   if (worked && dayKey(worked.startedAt, tz) === dayKey(now, tz)) return false;
@@ -361,7 +361,7 @@ export function pruneBackups(dir: string, keep = BACKUPS_KEPT): string[] {
 }
 
 export interface DailyContext {
-  db: DB;
+  db: ServerDb;
   dataDir: string;
   now: () => number;
   /** The passphrase (backupPassphrase); a throw fails the backup, with its words recorded. */
@@ -371,7 +371,7 @@ export interface DailyContext {
   disk?: (path: string) => DiskSpace;
 }
 
-const running = new WeakSet<DB>();
+const running = new WeakSet<ServerDb>();
 
 function reason(error: unknown): string {
   return oneLine(error instanceof Error ? error.message : String(error), 300) || "unknown error";
@@ -387,7 +387,7 @@ export async function runDailyBackup(ctx: DailyContext, opts: { force?: boolean 
   const startedAt = ctx.now();
   if (!opts.force && !dailyBackupDue(db, startedAt)) return null;
   running.add(db);
-  const day = dayKey(startedAt, getSettings(db).timezone);
+  const day = dayKey(startedAt, serverTimezone(db));
   let file = `belay-${day}.db`;
   let encrypted = false;
   try {

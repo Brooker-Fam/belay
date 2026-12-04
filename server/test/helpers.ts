@@ -3,28 +3,36 @@ import { createDecipheriv, createECDH, createHmac, randomBytes, type ECDH } from
 import { createApp } from "../src/app.js";
 import { createParent, createSession } from "../src/auth/parents.js";
 import { testConfig, type Config } from "../src/config.js";
-import { openDatabase } from "../src/db.js";
+import { type DB, type ServerDb, familyDb, openDatabase } from "../src/db.js";
 import { makeDeps, type Deps } from "../src/deps.js";
 import { createEnrollmentCode } from "../src/device/enroll.js";
 import type { Device, Event, Fix, Package } from "../src/device/schemas.js";
 import { saveCareSubscription } from "../src/family/caregivers/push.js";
 import { saveSubscription } from "../src/push.js";
+import { createFamily, onlyFamily } from "../src/tenancy.js";
 
 export const T0 = Date.UTC(2026, 10, 16, 15, 0, 0); // Mon Nov 16 2026, 10:00 in New York
 
 export interface TestServer {
   app: ReturnType<typeof createApp>;
   deps: Deps;
+  /**
+   * The server's family, its operator's own, as on a server set up with its setup link: the one
+   * every test's made-up data is in, unless a test makes more (tenancy.ts).
+   */
+  readonly db: DB;
   now(): number;
   advance(ms: number): void;
   logs: string[];
 }
 
-export function testServer(opts: { config?: Partial<Config>; fetch?: typeof fetch; locateWaitMs?: number } = {}): TestServer {
+/** `family: false`: a server with no family yet, as before its setup link is opened. */
+export function testServer(opts: { config?: Partial<Config>; fetch?: typeof fetch; locateWaitMs?: number; family?: boolean } = {}): TestServer {
   let clock = T0;
   const logs: string[] = [];
-  const db = openDatabase(":memory:");
-  const deps = makeDeps(testConfig(opts.config), db, {
+  const server = openDatabase(":memory:");
+  const family = opts.family === false ? null : createFamily(server, T0, "setup", { operator: true });
+  const deps = makeDeps(testConfig(opts.config), server, {
     now: () => clock,
     log: (m) => logs.push(m),
     fetch:
@@ -38,12 +46,21 @@ export function testServer(opts: { config?: Partial<Config>; fetch?: typeof fetc
   return {
     app: createApp(deps),
     deps,
+    get db(): DB {
+      if (!family) throw new Error("This test server has no family yet");
+      return family;
+    },
     now: () => clock,
     advance: (ms) => {
       clock += ms;
     },
     logs,
   };
+}
+
+/** The handle of a database's only family: a restored backup's, or one migrated from before families. */
+export function onlyFamilyDb(server: ServerDb): DB {
+  return familyDb(server, onlyFamily(server)?.id ?? "");
 }
 
 export function device(overrides: Partial<Device> = {}, health: Partial<Device["health"]> = {}): Device {
@@ -135,7 +152,7 @@ export function deviceCall(t: TestServer, token: string, path: string, body: unk
 }
 
 export async function enrollPhone(t: TestServer, name = "Test phone"): Promise<{ token: string; deviceId: string }> {
-  const { code } = createEnrollmentCode(t.deps.db, t.now(), { deviceName: name, createdBy: null });
+  const { code } = createEnrollmentCode(t.db, t.now(), { deviceName: name, createdBy: null });
   const res = await post(t, "/api/v1/enroll", { code, device: device() });
   if (res.status !== 200) throw new Error(`enroll failed: ${res.status} ${await res.text()}`);
   const body = (await res.json()) as { token: string; device_id: string };
@@ -153,7 +170,7 @@ export interface EventRow {
 }
 
 export function events(t: TestServer, deviceId: string): EventRow[] {
-  return t.deps.db
+  return t.deps.server
     .prepare<[string], EventRow>(
       "SELECT id, kind, package, detection, backfilled, from_code, to_code FROM app_events WHERE device_id = ? ORDER BY received_at, rowid",
     )
@@ -161,7 +178,7 @@ export function events(t: TestServer, deviceId: string): EventRow[] {
 }
 
 export function appState(t: TestServer, deviceId: string, name: string) {
-  return t.deps.db
+  return t.deps.server
     .prepare<[string, string], { present: number; version_code: number; install_seen_at: number; permissions: string; source: string; details_known: number }>(
       "SELECT present, version_code, install_seen_at, permissions, source, details_known FROM apps WHERE device_id = ? AND package = ?",
     )
@@ -227,7 +244,7 @@ export function browserFor(t: TestServer, parentId: string, fetchCalls: () => [u
   const endpoint = `https://fcm.googleapis.com/fcm/send/${randomBytes(6).toString("hex")}`;
   // Phase 12: a caregiver's browser (parentId is then the caregiver's id), kept apart from the parents'.
   const save = as === "parent" ? saveSubscription : saveCareSubscription;
-  save(t.deps.db, t.now(), parentId, { endpoint, p256dh: b64(keys.getPublicKey()), auth: b64(auth) }, "Chrome on Android");
+  save(t.db, t.now(), parentId, { endpoint, p256dh: b64(keys.getPublicKey()), auth: b64(auth) }, "Chrome on Android");
   return {
     notices: (): { title: string; body: string; url: string; urgent?: boolean; urgency: string }[] =>
       fetchCalls()
@@ -247,8 +264,8 @@ export const PASSWORD = "correct horse battery staple";
 
 /** A parent with a signed-in session: the cookie and the session's CSRF token. */
 export async function signIn(t: TestServer, username = "sam", name = "Sam") {
-  const parent = await createParent(t.deps.db, t.now(), { name, username, password: PASSWORD });
-  const session = createSession(t.deps.db, t.now(), parent.id);
+  const parent = await createParent(t.db, t.now(), { name, username, password: PASSWORD });
+  const session = createSession(t.db, t.now(), parent.id);
   return { parent, cookie: `__Host-belay=${session.cookie}`, csrf: session.csrf };
 }
 

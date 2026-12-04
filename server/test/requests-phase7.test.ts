@@ -18,9 +18,9 @@ async function family() {
   const t = testServer({ fetch: fetch as unknown as typeof globalThis.fetch });
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Alex's phone");
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
   const parent = { kind: "parent", parentId: sam.parent.id } as const;
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   const browser = browserFor(t, sam.parent.id, () => fetch.mock.calls);
   return { t, sam, phone, ctx, parent, fetch, policy, browser };
 }
@@ -56,14 +56,14 @@ describe("I need help", () => {
       urgent: true,
       urgency: "high",
     });
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")).toMatchObject({
+    expect(getRequest(t.db, phone.deviceId, "request-0001")).toMatchObject({
       kind: "help",
       status: "pending",
       reason: "I'm lost near the station",
       seenAt: null,
       fix: { reason: "help", lat: 40.1, lng: -73.2 },
     });
-    expect(listAudit(t.deps.db, { limit: 5, includeReads: false }).map((e) => [e.actor, e.action, e.detail?.kind])).toContainEqual(["phone", "request.made", "help"]);
+    expect(listAudit(t.db, { limit: 5, includeReads: false }).map((e) => [e.actor, e.action, e.detail?.kind])).toContainEqual(["phone", "request.made", "help"]);
   });
 
   it("says what the kid wrote, end-to-end encrypted, and stays at the top, counted as waiting, until a parent sees it", async () => {
@@ -76,9 +76,9 @@ describe("I need help", () => {
     });
     t.advance(60_000);
     await send(t, phone.token, talk(t, "request-0003", "My curfew"));
-    expect(listRequests(t.deps.db, { deviceId: phone.deviceId }).map((r) => r.id)).toEqual(["request-0002", "request-0003", "request-0001"]);
-    expect(pendingRequestCount(t.deps.db)).toBe(3);
-    expect(unseenHelp(t.deps.db).map((r) => r.id)).toEqual(["request-0002"]);
+    expect(listRequests(t.db, { deviceId: phone.deviceId }).map((r) => r.id)).toEqual(["request-0002", "request-0003", "request-0001"]);
+    expect(pendingRequestCount(t.db)).toBe(3);
+    expect(unseenHelp(t.db).map((r) => r.id)).toEqual(["request-0002"]);
     expect(policy().requests.find((r) => r.id === "request-0002")).toEqual({ id: "request-0002", status: "pending", note: null, answered_at: null, answered_by: null, minutes: null });
     expect(policy().help_seen).toEqual([]);
 
@@ -90,10 +90,10 @@ describe("I need help", () => {
     expect(seen.version).toBe(before + 1);
     expect(policy().help_seen).toEqual([{ request_id: "request-0002", at: t.now(), by: "Sam" }]);
     expect(policy().requests.find((r) => r.id === "request-0002")).toEqual({ id: "request-0002", status: "approved", note: "On my way", answered_at: t.now(), answered_by: "Sam", minutes: null });
-    expect(unseenHelp(t.deps.db)).toEqual([]);
-    expect(pendingRequestCount(t.deps.db)).toBe(2);
-    expect(listRequests(t.deps.db, { deviceId: phone.deviceId }).map((r) => r.id)).toEqual(["request-0003", "request-0001", "request-0002"]);
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", action: "request.seen", detail: { kind: "help", note: "On my way" } });
+    expect(unseenHelp(t.db)).toEqual([]);
+    expect(pendingRequestCount(t.db)).toBe(2);
+    expect(listRequests(t.db, { deviceId: phone.deviceId }).map((r) => r.id)).toEqual(["request-0003", "request-0001", "request-0002"]);
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", action: "request.seen", detail: { kind: "help", note: "On my way" } });
     // Seen again: nothing changes. Answering it isn't how it's done.
     expect(markHelpSeen(ctx(), phone.deviceId, "request-0002", parent)).toMatchObject({ changed: false, result: { already: true } });
     expect(() => answerRequest(ctx(), phone.deviceId, "request-0002", "approved", parent, null)).toThrow(RuleRefused);
@@ -120,10 +120,10 @@ describe("I need help", () => {
     const { t, phone, ctx, parent, policy } = await family();
     expect(policy().location).toBeNull();
     const fixOf = (id: string) => {
-      const r = getRequest(t.deps.db, phone.deviceId, id);
+      const r = getRequest(t.db, phone.deviceId, id);
       return r?.kind === "help" ? r.fix : undefined;
     };
-    const count = () => t.deps.db.prepare("SELECT COUNT(*) AS n FROM fixes").get();
+    const count = () => t.deps.server.prepare("SELECT COUNT(*) AS n FROM fixes").get();
     // The phone sends the request at once, then again with the words and the fix (the same id).
     await send(t, phone.token, help(t, "request-0001"));
     expect(fixOf("request-0001")).toBeNull();
@@ -156,7 +156,7 @@ describe("I need help", () => {
     expect((await send(t, phone.token, ...batch(0))).status).toBe(200);
     expect((await send(t, phone.token, ...batch(50))).status).toBe(200);
     expect((await send(t, phone.token, help(t, "request-0999"))).status).toBe(429);
-    expect(unseenHelp(t.deps.db)).toHaveLength(100);
+    expect(unseenHelp(t.db)).toHaveLength(100);
   });
 });
 
@@ -167,7 +167,7 @@ describe("Talk to my parent", () => {
     await vi.waitFor(() => {
       expect(browser.notices()[0]).toMatchObject({ body: 'Alex\'s phone: the kid would like to talk: "Getting a game"', url: "/requests#request-request-0001", urgency: "normal" });
     });
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")).toMatchObject({ kind: "talk", status: "pending", reason: "Getting a game" });
+    expect(getRequest(t.db, phone.deviceId, "request-0001")).toMatchObject({ kind: "talk", status: "pending", reason: "Getting a game" });
     const done = answerRequest(ctx(), phone.deviceId, "request-0001", "talk", parent, "After dinner");
     expect(done.result).toMatchObject({ kind: "talk" });
     expect(policy().requests).toEqual([{ id: "request-0001", status: "talk", note: "After dinner", answered_at: t.now(), answered_by: "Sam", minutes: null }]);
@@ -186,7 +186,7 @@ describe("Talk to my parent", () => {
     ]) {
       expect((await send(t, phone.token, bad)).status, JSON.stringify(bad)).toBe(400);
     }
-    expect(listRequests(t.deps.db)).toEqual([]);
+    expect(listRequests(t.db)).toEqual([]);
   });
 });
 
@@ -200,16 +200,16 @@ describe("withdrawing", () => {
     t.advance(60_000);
     const res = await send(t, phone.token, { id: "request-0001", kind: "app", package: "com.example.chat", label: "Chatter", asked_at: t.now() - 60_000, withdrawn_at: t.now() });
     expect(res.status).toBe(200);
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")).toMatchObject({ status: "withdrawn", withdrawnAt: t.now() });
+    expect(getRequest(t.db, phone.deviceId, "request-0001")).toMatchObject({ status: "withdrawn", withdrawnAt: t.now() });
     const after = policy();
     expect(after.version).toBe(before.version + 1);
     expect(after.requests.map((r) => r.id)).toEqual(["request-0002"]);
-    expect(pendingRequestCount(t.deps.db)).toBe(1);
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "phone", action: "request.withdrawn", detail: { kind: "app" } });
+    expect(pendingRequestCount(t.db)).toBe(1);
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "phone", action: "request.withdrawn", detail: { kind: "app" } });
     // It can't be answered now, and sending it again changes nothing.
-    expect(() => answerRequest({ db: t.deps.db, now: t.now() }, phone.deviceId, "request-0001", "approved", { kind: "server" }, null)).toThrow(RuleRefused);
+    expect(() => answerRequest({ db: t.db, now: t.now() }, phone.deviceId, "request-0001", "approved", { kind: "server" }, null)).toThrow(RuleRefused);
     await send(t, phone.token, { id: "request-0001", kind: "app", package: "com.example.chat", label: "Chatter", reason: "Please", asked_at: t.now() });
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")).toMatchObject({ status: "withdrawn", reason: null });
+    expect(getRequest(t.db, phone.deviceId, "request-0001")).toMatchObject({ status: "withdrawn", reason: null });
   });
 
   it("an answered request can't be withdrawn", async () => {
@@ -217,7 +217,7 @@ describe("withdrawing", () => {
     await send(t, phone.token, talk(t, "request-0001", "My curfew"));
     answerRequest(ctx(), phone.deviceId, "request-0001", "approved", parent, "OK");
     await send(t, phone.token, talk(t, "request-0001", "My curfew", { withdrawn_at: t.now() }));
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")).toMatchObject({ status: "approved", withdrawnAt: null });
+    expect(getRequest(t.db, phone.deviceId, "request-0001")).toMatchObject({ status: "approved", withdrawnAt: null });
     expect(policy().requests).toHaveLength(1);
   });
 
@@ -225,14 +225,14 @@ describe("withdrawing", () => {
     const { t, phone, ctx, parent, policy } = await family();
     await send(t, phone.token, help(t, "request-0001", { reason: "Never mind" }));
     await send(t, phone.token, help(t, "request-0001", { withdrawn_at: t.now() }));
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")).toMatchObject({ status: "withdrawn", seenAt: null });
+    expect(getRequest(t.db, phone.deviceId, "request-0001")).toMatchObject({ status: "withdrawn", seenAt: null });
     expect(policy().requests).toEqual([]);
-    expect(unseenHelp(t.deps.db).map((r) => r.id)).toEqual(["request-0001"]);
-    expect(pendingRequestCount(t.deps.db)).toBe(1);
+    expect(unseenHelp(t.db).map((r) => r.id)).toEqual(["request-0001"]);
+    expect(pendingRequestCount(t.db)).toBe(1);
     markHelpSeen(ctx(), phone.deviceId, "request-0001", parent);
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")).toMatchObject({ status: "withdrawn", seenAt: t.now() });
+    expect(getRequest(t.db, phone.deviceId, "request-0001")).toMatchObject({ status: "withdrawn", seenAt: t.now() });
     expect(policy().help_seen).toEqual([{ request_id: "request-0001", at: t.now(), by: "Sam" }]);
-    expect(pendingRequestCount(t.deps.db)).toBe(0);
+    expect(pendingRequestCount(t.db)).toBe(0);
   });
 
   it("one made and withdrawn before it reached the server is kept as withdrawn, takes no one's place, and isn't news", async () => {
@@ -244,7 +244,7 @@ describe("withdrawing", () => {
     await send(t, phone.token, { id: "request-0002", kind: "app", package: "com.example.chat", label: "Chatter", asked_at: t.now(), withdrawn_at: t.now() });
     await new Promise((r) => setTimeout(r, 20));
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(listRequests(t.deps.db, { deviceId: phone.deviceId }).map((r) => [r.id, r.status])).toEqual([
+    expect(listRequests(t.db, { deviceId: phone.deviceId }).map((r) => [r.id, r.status])).toEqual([
       ["request-0001", "pending"],
       ["request-0002", "withdrawn"],
     ]);
@@ -259,7 +259,7 @@ describe("the policy's ai_reads and parent_numbers", () => {
     const changed: string[] = [];
     const done = changeFamilySettings(
       {
-        db: t.deps.db,
+        db: t.db,
         now: t.now(),
         changed: (id) => {
           changed.push(id);
@@ -271,9 +271,9 @@ describe("the policy's ai_reads and parent_numbers", () => {
     expect(done.phonesChanged).toBe(2);
     expect(changed.sort()).toEqual([phone.deviceId, second.deviceId].sort());
     expect(policy()).toMatchObject({ version: 1, ai_reads: ["apps", "device_status", "requests", "agreement", "location", "mobile_data"] });
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", action: "settings.changed", detail: { phones_changed: 2 } });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", action: "settings.changed", detail: { phones_changed: 2 } });
     // Nothing a phone sees changed: no new version.
-    expect(changeFamilySettings({ db: t.deps.db, now: t.now() }, { silentHours: 6 }, parent).phonesChanged).toBe(0);
+    expect(changeFamilySettings({ db: t.db, now: t.now() }, { silentHours: 6 }, parent).phonesChanged).toBe(0);
   });
 
   it("parent_numbers: the family's from Settings, or the phone's own; at most 4, E.164", async () => {
@@ -295,10 +295,10 @@ describe("the policy's ai_reads and parent_numbers", () => {
     expect(() => changeFamilySettings(ctx(), { parentNumbers: [{ name: "", number: "+15555550100" }] }, parent)).toThrow(RuleRefused);
     setPhoneParentNumbers(ctx(), phone.deviceId, null, parent);
     expect(policy().parent_numbers).toEqual([]);
-    expect(getSettings(t.deps.db).parentNumbers).toEqual([]);
+    expect(getSettings(t.db).parentNumbers).toEqual([]);
     // A number stored wrong (by hand) never reaches the phone.
-    updateSettings(t.deps.db, { parentNumbers: [{ name: "Mom", number: "+15555550100" }] });
-    t.deps.db.prepare("UPDATE settings SET value = ? WHERE key = 'parent_numbers'").run(JSON.stringify([{ name: "Mom", number: "call me" }, { name: "Dad", number: "+15555550101" }]));
+    updateSettings(t.db, { parentNumbers: [{ name: "Mom", number: "+15555550100" }] });
+    t.db.prepare("UPDATE family_settings SET value = ? WHERE family_id = @family AND key = 'parent_numbers'").run(JSON.stringify([{ name: "Mom", number: "call me" }, { name: "Dad", number: "+15555550101" }]));
     expect(policy().parent_numbers).toEqual([{ name: "Dad", number: "+15555550101" }]);
   });
 });

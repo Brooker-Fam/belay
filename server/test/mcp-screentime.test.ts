@@ -30,15 +30,15 @@ const games = (over: Partial<Limit> = {}): Limit => ({
 
 async function family() {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
-  const parent = await createParent(t.deps.db, t.now(), { name: "Sam", username: "sam", password: "correct horse battery staple" });
+  updateSettings(t.db, { timezone: "America/New_York" });
+  const parent = await createParent(t.db, t.now(), { name: "Sam", username: "sam", password: "correct horse battery staple" });
   const phone = await enrollPhone(t, "Alex's phone");
   await deviceCall(t, phone.token, "inventory", snapshot([pkg("com.example.blocks", { label: "Block Party" }), pkg("com.example.chat", { label: "Chatter" })], T0));
   const sam = { kind: "parent", parentId: parent.id } as const;
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now(), changed: (id) => { t.deps.waiters.changed(id); } });
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now(), changed: (id) => { t.deps.waiters.changed(id); } });
   setPhoneSettings(ctx(), phone.deviceId, { measure: true }, sam);
   setPhoneRules(ctx(), phone.deviceId, { ...NO_RULES, limits: [games()] }, sam);
-  const { token } = createPersonalToken(t.deps.db, t.now(), parent.id, "Claude", MCP);
+  const { token } = createPersonalToken(t.db, t.now(), parent.id, "Claude", MCP);
   const client = new Client({ name: "belay-test", version: "1.0.0" });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(MCP), {
@@ -57,7 +57,7 @@ async function family() {
     }
     return { json, text, isError: res.isError === true };
   };
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   return { t, parent, phone, sam, ctx, client, call, policy };
 }
 
@@ -101,7 +101,7 @@ describe("screen time over MCP", () => {
     });
     expect(json.days[1]).toMatchObject({ day: "2026-11-15", not_sent: expect.stringContaining("not zero") });
     expect(json.reminder).toContain("not a verdict");
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: true })[0]).toMatchObject({ actor: "ai", action: "ai.read", detail: { what: "screen time from 2026-11-10 to 2026-11-16" } });
+    expect(listAudit(t.db, { limit: 1, includeReads: true })[0]).toMatchObject({ actor: "ai", action: "ai.read", detail: { what: "screen time from 2026-11-10 to 2026-11-16" } });
     expect((await call("get_screen_time", { device: "Alex's phone", from: "2026-01-01" })).text).toContain("at most 92 days");
     expect((await call("get_screen_time", { device: "Alex's phone", from: "2026-11-17", to: "2026-11-16" })).isError).toBe(true);
   });
@@ -113,7 +113,7 @@ describe("screen time over MCP", () => {
     });
     let rules = (await call("get_rules", { device: "Alex's phone" })).json;
     expect(rules.today).toMatchObject({ day: "2026-11-16", belay_can_count: "yes", screen_minutes_so_far: 50, limits: [{ id: "l-games", state: "time left", used_minutes: 40, minutes_left: 20 }] });
-    updateSettings(t.deps.db, { aiScopes: { screen_time: false } });
+    updateSettings(t.db, { aiScopes: { screen_time: false } });
     const off = await call("get_screen_time", { device: "Alex's phone" });
     expect(off.isError).toBe(true);
     expect(off.text).toContain("turned off AI access to screen time");
@@ -143,7 +143,7 @@ describe("screen time over MCP", () => {
       untrusted: { name: "Starter", next: { name: "Explorer", how_to_get_there: "A month of kept limits", what_changes: [expect.stringContaining("1 h 30 min a day instead of 1 h")] } },
     });
     expect(json.agreement).toMatchObject({ version: 1, kid: "hasn't answered yet", untrusted: { sections: [{ title: "Phones at dinner", text: "In the basket." }] } });
-    updateSettings(t.deps.db, { aiScopes: { agreement: false } });
+    updateSettings(t.db, { aiScopes: { agreement: false } });
     const hidden = (await call("get_rules", { device: "Alex's phone" })).json;
     expect(hidden.stage).toContain("Hidden");
     expect(hidden.agreement).toContain("Hidden");
@@ -155,7 +155,7 @@ describe("screen time over MCP", () => {
     const { json } = await call("change_screen_time", { device: "Alex's phone", change: { limits: [{ id: "l-games", minutes: 30 }] }, reason: "The parent asked for half an hour." });
     expect(json).toMatchObject({ status: "done: it only tightens, so it applies at once", changes: [{ effect: "tightens" }], version: version + 1 });
     expect(policy().screen_time?.limits[0]?.minutes).toBe(30);
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "ai", clientName: "Claude", action: "screen_time.changed", detail: { effect: "tightens" } });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "ai", clientName: "Claude", action: "screen_time.changed", detail: { effect: "tightens" } });
     // A new limit and a new bedtime tighten too.
     const more = await call("change_screen_time", {
       device: "Alex's phone",
@@ -176,7 +176,7 @@ describe("screen time over MCP", () => {
     expect(policy()).toMatchObject({ version });
     const mixed = await call("change_screen_time", { device: "Alex's phone", change: { limits: [{ id: "l-games", minutes: 30 }], exempt_add: ["com.example.chat"] }, reason: "Swap." });
     expect(mixed.json.status).toContain("proposed");
-    const pending = listProposals(t.deps.db, { status: "pending" });
+    const pending = listProposals(t.db, { status: "pending" });
     expect(pending.map((p) => p.change.kind)).toEqual(["screen_time", "screen_time"]);
     // The same change again is the same proposal.
     expect((await call("change_screen_time", { device: "Alex's phone", change: { limits: [{ id: "l-games", minutes: 90 }] }, reason: "Again." })).json.note).toContain("already proposed");
@@ -186,7 +186,7 @@ describe("screen time over MCP", () => {
     const done = approveProposal(ctx(), raise?.id ?? "", parent.id);
     expect(done.ok).toBe(true);
     expect(policy().screen_time?.limits[0]?.minutes).toBe(90);
-    expect(listAudit(t.deps.db, { limit: 2, includeReads: false }).map((e) => [e.actor, e.action])).toEqual([
+    expect(listAudit(t.db, { limit: 2, includeReads: false }).map((e) => [e.actor, e.action])).toEqual([
       ["parent", "proposal.approved"],
       ["parent", "screen_time.changed"],
     ]);
@@ -205,7 +205,7 @@ describe("screen time over MCP", () => {
     expect(policy().stage).toBeNull();
     expect((await call("change_screen_time", { device: "Alex's phone", change: { stage: "Nope" }, reason: "x" })).text).toContain("The stages are: Starter");
     expect((await call("change_screen_time", { device: "Alex's phone", change: { stage: "Starter", exempt_add: ["com.example.chat"] }, reason: "x" })).text).toContain("on its own");
-    const [move] = listProposals(t.deps.db, { status: "pending" });
+    const [move] = listProposals(t.db, { status: "pending" });
     expect(move?.change).toEqual({ kind: "move_stage", stageId: starter.id, stageName: "Starter" });
     expect(approveProposal(ctx(), move?.id ?? "", parent.id).ok).toBe(true);
     expect(policy().stage).toMatchObject({ name: "Starter", number: 1 });
@@ -231,7 +231,7 @@ describe("screen time over MCP", () => {
     const p = policy();
     expect(p.pause).toEqual({ until: t.now() + 30 * MIN, note: null });
     expect(p.commands).toEqual([{ id: expect.any(String), kind: "lock_now", issued_at: t.now(), expires_at: t.now() + 10 * MIN, via: "Claude" }]);
-    expect(listAudit(t.deps.db, { limit: 2, includeReads: false }).map((e) => [e.actor, e.action, e.detail?.kind])).toEqual([
+    expect(listAudit(t.db, { limit: 2, includeReads: false }).map((e) => [e.actor, e.action, e.detail?.kind])).toEqual([
       ["ai", "command.issued", "lock_now"],
       ["ai", "phone.paused", undefined],
     ]);
@@ -293,7 +293,7 @@ describe("screen time over MCP", () => {
       ]),
     );
     expect(json.how_they_are_answered).toContain("15, 30 or 60 minutes");
-    updateSettings(t.deps.db, { aiScopes: { agreement: false } });
+    updateSettings(t.db, { aiScopes: { agreement: false } });
     expect((await call("list_requests", { device: "Alex's phone" })).json.requests.map((r: { kind: string }) => r.kind)).toEqual(["more time today"]);
   });
 
@@ -334,7 +334,7 @@ describe("screen time over MCP with the Apps category off", () => {
     expect(on.limits[0].untrusted.apps).toEqual([{ label: "Block Party", package: "com.example.blocks" }]);
     expect(on.which_apps).toBeUndefined();
 
-    updateSettings(t.deps.db, { aiScopes: { apps: false } });
+    updateSettings(t.db, { aiScopes: { apps: false } });
     const { json, text } = await call("get_rules", { device: "Alex's phone" });
     expect(json.which_apps).toContain("A parent turned off AI access to apps in Belay's settings, so the apps under each rule are only counted");
     expect(json.limits).toEqual([
@@ -351,7 +351,7 @@ describe("screen time over MCP with the Apps category off", () => {
 
   it("change_screen_time takes no apps (the eighth review's K2) and its words name none; get_screen_time shows the apps' packages, not their names", async () => {
     const { t, phone, call, policy } = await family();
-    updateSettings(t.deps.db, { aiScopes: { apps: false } });
+    updateSettings(t.db, { aiScopes: { apps: false } });
     const before = policy().version;
     // A change that names an app gets block_app's refusal, word for word: nothing changes, nothing is proposed.
     const blocked = await call("block_app", { device: "Alex's phone", package: "com.example.chat" });
@@ -360,7 +360,7 @@ describe("screen time over MCP with the Apps category off", () => {
       expect(refused).toEqual({ json: {}, text: blocked.text, isError: true });
     }
     expect(policy().version).toBe(before);
-    expect(listProposals(t.deps.db, { deviceId: phone.deviceId, status: "pending" })).toEqual([]);
+    expect(listProposals(t.db, { deviceId: phone.deviceId, status: "pending" })).toEqual([]);
     // One that names none still applies, in words that count no app.
     const done = await call("change_screen_time", { device: "Alex's phone", change: { limits: [{ id: "l-games", minutes: 30 }] }, reason: "The parent asked." });
     expect(done.json).toMatchObject({ status: "done: it only tightens, so it applies at once", changes: [{ effect: "tightens", untrusted: { change: expect.stringMatching(/^Games\..*: 30 min a day instead of 1 h, every day$/) } }] });
@@ -371,7 +371,7 @@ describe("screen time over MCP with the Apps category off", () => {
     const used = await call("get_screen_time", { device: "Alex's phone", from: "2026-11-16", to: "2026-11-16" });
     expect(used.json.days[0].top_apps).toEqual([{ minutes: 30, opens: 2, untrusted: { package: "com.example.blocks" } }]);
     expect(used.text).not.toContain("Block Party");
-    updateSettings(t.deps.db, { aiScopes: { apps: true } });
+    updateSettings(t.db, { aiScopes: { apps: true } });
     expect((await call("get_screen_time", { device: "Alex's phone", from: "2026-11-16", to: "2026-11-16" })).json.days[0].top_apps[0].untrusted).toEqual({ label: "Block Party", package: "com.example.blocks" });
   });
 });

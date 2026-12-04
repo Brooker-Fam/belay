@@ -64,16 +64,16 @@ export function saveUsage(
   return db.transaction((): SavedUsage => {
     let stored = 0;
     if (!opts.measure) return { accepted: days.length, stored };
-    const existing = db.prepare<[string, string, string], { as_of: number }>("SELECT as_of FROM usage_days WHERE device_id = ? AND day = ? AND zone = ?");
-    const zonesOf = db.prepare<[string, string], { n: number }>("SELECT COUNT(*) AS n FROM usage_days WHERE device_id = ? AND day = ?");
+    const existing = db.prepare<[string, string, string], { as_of: number }>("SELECT as_of FROM usage_days WHERE usage_days.family_id = @family AND device_id = ? AND day = ? AND zone = ?");
+    const zonesOf = db.prepare<[string, string], { n: number }>("SELECT COUNT(*) AS n FROM usage_days WHERE usage_days.family_id = @family AND device_id = ? AND day = ?");
     const upsert = db.prepare(
-      `INSERT INTO usage_days (device_id, day, zone, as_of, complete, screen_minutes, unlocks, by_hour, gaps, received_at)
-       VALUES (@device_id, @day, @zone, @as_of, @complete, @screen_minutes, @unlocks, @by_hour, @gaps, @now)
+      `INSERT INTO usage_days (family_id, device_id, day, zone, as_of, complete, screen_minutes, unlocks, by_hour, gaps, received_at)
+       VALUES (@family, @device_id, @day, @zone, @as_of, @complete, @screen_minutes, @unlocks, @by_hour, @gaps, @now)
        ON CONFLICT (device_id, day, zone) DO UPDATE SET as_of = excluded.as_of, complete = excluded.complete, screen_minutes = excluded.screen_minutes,
          unlocks = excluded.unlocks, by_hour = excluded.by_hour, gaps = excluded.gaps, received_at = excluded.received_at`,
     );
-    const clearApps = db.prepare("DELETE FROM usage_apps WHERE device_id = ? AND day = ? AND zone = ?");
-    const addApp = db.prepare("INSERT OR REPLACE INTO usage_apps (device_id, day, zone, package, minutes, opens) VALUES (?, ?, ?, ?, ?, ?)");
+    const clearApps = db.prepare("DELETE FROM usage_apps WHERE usage_apps.family_id = @family AND device_id = ? AND day = ? AND zone = ?");
+    const addApp = db.prepare("INSERT OR REPLACE INTO usage_apps (family_id, device_id, day, zone, package, minutes, opens) VALUES (@family, ?, ?, ?, ?, ?, ?)");
     for (const d of days) {
       if (!validDay(d.day) || d.day > latestUsageDay(now, d.zone) || (opts.oldest !== undefined && d.day < opts.oldest)) continue;
       // The same as_of replaces too: a complete day sent again after the phone's clock moved has
@@ -130,11 +130,11 @@ export function usageDays(db: DB, deviceId: string, opts: { from?: string; to?: 
   const rows = db
     .prepare<[string, string, string, number], DayRow>(
       `SELECT day, zone, as_of, complete, screen_minutes, unlocks, by_hour, gaps, received_at FROM usage_days
-       WHERE device_id = ? AND day >= ? AND day <= ? ORDER BY day DESC, as_of DESC LIMIT ?`,
+       WHERE usage_days.family_id = @family AND device_id = ? AND day >= ? AND day <= ? ORDER BY day DESC, as_of DESC LIMIT ?`,
     )
     .all(deviceId, opts.from ?? "0000-00-00", opts.to ?? "9999-99-99", opts.limit ?? 400);
   const apps = db.prepare<[string, string, string], { package: string; minutes: number; opens: number }>(
-    "SELECT package, minutes, opens FROM usage_apps WHERE device_id = ? AND day = ? AND zone = ? ORDER BY minutes DESC, package",
+    "SELECT package, minutes, opens FROM usage_apps WHERE usage_apps.family_id = @family AND device_id = ? AND day = ? AND zone = ? ORDER BY minutes DESC, package",
   );
   return rows.map((r) => {
     const byHour = parseList<number>(r.by_hour).map((n) => (typeof n === "number" ? n : 0));
@@ -180,8 +180,8 @@ export function retentionCutoff(now: number, months: number): string {
 export function pruneUsage(db: DB, now: number, months: number): number {
   const cutoff = retentionCutoff(now, months);
   return db.transaction(() => {
-    db.prepare("DELETE FROM extra_time WHERE day < ?").run(cutoff);
-    return db.prepare("DELETE FROM usage_days WHERE day < ? OR day > ?").run(cutoff, latestUsageDay(now, "")).changes;
+    db.prepare("DELETE FROM extra_time WHERE extra_time.family_id = @family AND day < ?").run(cutoff);
+    return db.prepare("DELETE FROM usage_days WHERE usage_days.family_id = @family AND (day < ? OR day > ?)").run(cutoff, latestUsageDay(now, "")).changes;
   }).immediate();
 }
 

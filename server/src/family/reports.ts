@@ -24,10 +24,10 @@ const phoneWords = (text: string | null | undefined): string | null => (text ? c
 export function receiveReport(ctx: PolicyContext, deviceId: string, device: Device): Changed<{ tell: Tell[]; checks: string[] }> {
   const { db, now } = ctx;
   return changePolicy(ctx, deviceId, { kind: "phone", deviceId }, (log) => {
-    db.prepare("UPDATE devices SET facts = ?, facts_at = ?, last_seen_at = ? WHERE id = ?").run(JSON.stringify(device), now, now, deviceId);
+    db.prepare("UPDATE devices SET facts = ?, facts_at = ?, last_seen_at = ? WHERE devices.family_id = @family AND id = ?").run(JSON.stringify(device), now, now, deviceId);
     // The first signing certificate the server hears is pinned; a different one later shows as a problem.
     if (device.agent_signing_sha256) {
-      db.prepare("UPDATE devices SET agent_signing_sha256 = ?, agent_signing_at = ? WHERE id = ? AND agent_signing_sha256 IS NULL").run(device.agent_signing_sha256, now, deviceId);
+      db.prepare("UPDATE devices SET agent_signing_sha256 = ?, agent_signing_at = ? WHERE devices.family_id = @family AND id = ? AND agent_signing_sha256 IS NULL").run(device.agent_signing_sha256, now, deviceId);
     }
     const tell: Tell[] = [];
     noteUpdate(ctx, deviceId, device, log, tell);
@@ -46,8 +46,8 @@ export function receiveReport(ctx: PolicyContext, deviceId: string, device: Devi
  */
 function noteCommands(ctx: PolicyContext, deviceId: string, device: Device, log: Log): string[] {
   const { db, now } = ctx;
-  const record = db.prepare("UPDATE commands SET result = ?, result_at = ?, problem = ?, reported_at = ? WHERE device_id = ? AND id = ? AND result IS NULL");
-  const kindOf = db.prepare<[string, string], { kind: string }>("SELECT kind FROM commands WHERE device_id = ? AND id = ?");
+  const record = db.prepare("UPDATE commands SET result = ?, result_at = ?, problem = ?, reported_at = ? WHERE commands.family_id = @family AND device_id = ? AND id = ? AND result IS NULL");
+  const kindOf = db.prepare<[string, string], { kind: string }>("SELECT kind FROM commands WHERE commands.family_id = @family AND device_id = ? AND id = ?");
   const checks: string[] = [];
   for (const r of device.enforcement?.commands ?? []) {
     if (record.run(r.result, r.at, phoneWords(r.problem), now, deviceId, r.id).changes === 1) {
@@ -72,11 +72,11 @@ function noteRecovery(ctx: PolicyContext, deviceId: string, device: Device, log:
   const { db, now } = ctx;
   const key = db
     .prepare<[string, number, string], { used_at: number | null }>(
-      "SELECT used_at FROM recovery_keys WHERE device_id = ? AND version = ? AND version = (SELECT MAX(version) FROM recovery_keys WHERE device_id = ?)",
+      "SELECT used_at FROM recovery_keys WHERE recovery_keys.family_id = @family AND device_id = ? AND version = ? AND version = (SELECT MAX(version) FROM recovery_keys WHERE device_id = ?)",
     )
     .get(deviceId, use.version, deviceId);
   if (!key || key.used_at !== null) return;
-  db.prepare("UPDATE recovery_keys SET used_at = ?, open_until = ?, use_reported_at = ? WHERE device_id = ? AND version = ?").run(use.used_at, use.until, now, deviceId, use.version);
+  db.prepare("UPDATE recovery_keys SET used_at = ?, open_until = ?, use_reported_at = ? WHERE recovery_keys.family_id = @family AND device_id = ? AND version = ?").run(use.used_at, use.until, now, deviceId, use.version);
   log("recovery.used", { key_version: use.version, used_at: use.used_at, until: use.until });
   tell.push({ kind: "recovery_used" });
 }
@@ -95,7 +95,7 @@ function noteUpdate(ctx: PolicyContext, deviceId: string, device: Device, log: L
   const offer = db
     .prepare<[string], OfferRow>(
       `SELECT f.version_code, f.version_name, o.installing_at, o.done_at, o.failure_told_at
-       FROM agent_offers o JOIN agent_files f ON f.sha256 = o.sha256 WHERE o.device_id = ?`,
+       FROM agent_offers o JOIN agent_files f ON f.family_id = o.family_id AND f.sha256 = o.sha256 WHERE o.family_id = @family AND o.device_id = ?`,
     )
     .get(deviceId);
   if (!offer) return;
@@ -106,16 +106,16 @@ function noteUpdate(ctx: PolicyContext, deviceId: string, device: Device, log: L
     const problem = phoneWords(report.problem);
     db.prepare(
       `UPDATE agent_offers SET state = ?, problem = ?, state_at = ?, reported_at = ?,
-         installing_at = COALESCE(installing_at, CASE WHEN ? = 'installing' THEN ? END) WHERE device_id = ?`,
+         installing_at = COALESCE(installing_at, CASE WHEN ? = 'installing' THEN ? END) WHERE agent_offers.family_id = @family AND device_id = ?`,
     ).run(report.state, problem, report.at, now, report.state, now, deviceId);
     if (report.state === "failed" && offer.failure_told_at === null && offer.done_at === null) {
-      db.prepare("UPDATE agent_offers SET failure_told_at = ? WHERE device_id = ?").run(now, deviceId);
+      db.prepare("UPDATE agent_offers SET failure_told_at = ? WHERE agent_offers.family_id = @family AND device_id = ?").run(now, deviceId);
       log("agent.update_failed", { version_code: offer.version_code, version_name: offer.version_name ?? undefined });
       tell.push({ kind: "update_failed", version });
     }
   }
   if (device.agent_version_code >= offer.version_code && offer.done_at === null) {
-    db.prepare("UPDATE agent_offers SET done_at = ? WHERE device_id = ?").run(now, deviceId);
+    db.prepare("UPDATE agent_offers SET done_at = ? WHERE agent_offers.family_id = @family AND device_id = ?").run(now, deviceId);
     log("agent.updated", { version_code: offer.version_code, version_name: offer.version_name ?? undefined, running: device.agent_version_code });
   }
 }

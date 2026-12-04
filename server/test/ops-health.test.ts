@@ -166,7 +166,7 @@ describe("the server's health, from the server itself", () => {
 
   it("a restore drill is due every 3 months", () => {
     const t = opsServer();
-    recordCheck(t.deps.db, { kind: "drill", at: T0, file: null, ok: true, detail: null, parentId: null });
+    recordCheck(t.deps.server, { kind: "drill", at: T0, file: null, ok: true, detail: null, parentId: null });
     expect(serverHealth(t.deps).drillDue).toBe(false);
     t.advance(LIMITS.drillEveryMs + HOUR);
     expect(serverHealth(t.deps).drillDue).toBe(true);
@@ -174,14 +174,14 @@ describe("the server's health, from the server itself", () => {
 
   it("samples the database's size once an hour, for 8 days", () => {
     const t = testServer();
-    const count = () => t.deps.db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM db_sizes").get()?.n;
-    sampleDatabaseSize(t.deps.db, t.now());
+    const count = () => t.deps.server.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM db_sizes").get()?.n;
+    sampleDatabaseSize(t.deps.server, t.now());
     t.advance(5 * MIN);
-    sampleDatabaseSize(t.deps.db, t.now());
+    sampleDatabaseSize(t.deps.server, t.now());
     expect(count()).toBe(1);
     for (let i = 0; i < 9 * 24; i++) {
       t.advance(HOUR);
-      sampleDatabaseSize(t.deps.db, t.now());
+      sampleDatabaseSize(t.deps.server, t.now());
     }
     expect(count()).toBe(8 * 24 + 1);
   });
@@ -221,7 +221,7 @@ describe("/healthz", () => {
     }
     expect((await get(t, "/healthz?strict=0")).status).toBe(200);
     const { id: _id, ...worked } = backup({ startedAt: t.now(), finishedAt: t.now() });
-    recordBackup(t.deps.db, worked);
+    recordBackup(t.deps.server, worked);
     expect(await (await get(t, "/healthz?strict=1")).json()).toEqual({ ok: true });
   });
 });

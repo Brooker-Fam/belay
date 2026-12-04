@@ -24,7 +24,7 @@ async function family(opts: { fetch?: typeof fetch } = {}) {
   const t = testServer(opts);
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "CI phone");
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   const send = (path: string, fields: Record<string, string> = {}) => postForm(t, `/devices/${phone.deviceId}${path}`, { _csrf: sam.csrf, ...fields }, { cookie: sam.cookie });
   const page = async () => (await get(t, `/devices/${phone.deviceId}`, sam.cookie)).text();
   const shownKey = (html: string) => /<pre id="secret" class="code">([^<]+)<\/pre>/.exec(html)?.[1] ?? "";
@@ -35,7 +35,7 @@ async function cli(t: TestServer, ...argv: string[]) {
   const out: string[] = [];
   const err: string[] = [];
   const code = await runCommand(argv, {
-    db: t.deps.db,
+    server: t.deps.server,
     config: t.deps.config,
     now: t.now(),
     out: (line) => out.push(line),
@@ -60,10 +60,10 @@ describe("the recovery key", () => {
     expect(check?.hash).toBe(recoveryHash(check?.salt ?? "", normalizeRecoveryKey(key) ?? ""));
     expect(policy().restrictions.factory_reset).toBe(true);
     // Only its check is kept.
-    const stored = JSON.stringify(t.deps.db.prepare("SELECT * FROM recovery_keys").all());
+    const stored = JSON.stringify(t.deps.server.prepare("SELECT * FROM recovery_keys").all());
     expect(stored).not.toContain(key);
     expect(stored).not.toContain(normalizeRecoveryKey(key));
-    expect(listAudit(t.deps.db, { limit: 5, includeReads: false }).map((e) => e.action)).toContain("recovery.made");
+    expect(listAudit(t.db, { limit: 5, includeReads: false }).map((e) => e.action)).toContain("recovery.made");
     // Turning on the other lock while the phone has a key makes no new one.
     const again = await send("/hardening", { factory_reset: "1", debugging: "1", frp_accounts: "", confirm: "CI phone" });
     expect(again.status).toBe(302);
@@ -95,8 +95,8 @@ describe("the recovery key", () => {
     const browser = createECDH("prime256v1");
     browser.generateKeys();
     const auth = randomBytes(16);
-    saveSubscription(t.deps.db, t.now(), sam.parent.id, { endpoint: "https://fcm.googleapis.com/fcm/send/made-up", p256dh: browser.getPublicKey().toString("base64url"), auth: auth.toString("base64url") }, "Chrome");
-    makePhoneRecoveryKey({ db: t.deps.db, now: t.now() }, phone.deviceId, { kind: "parent", parentId: sam.parent.id });
+    saveSubscription(t.db, t.now(), sam.parent.id, { endpoint: "https://fcm.googleapis.com/fcm/send/made-up", p256dh: browser.getPublicKey().toString("base64url"), auth: auth.toString("base64url") }, "Chrome");
+    makePhoneRecoveryKey({ db: t.db, now: t.now() }, phone.deviceId, { kind: "parent", parentId: sam.parent.id });
     const version = policy().version;
     const use = { version: 1, used_at: t.now() - 60_000, until: t.now() + 86_400_000 };
     const report = (recovery: typeof use) => deviceCall(t, phone.token, "checkin", { status: device({ device_time: t.now(), enforcement: { policy_version: version, applied_at: t.now(), recovery } }) });
@@ -113,21 +113,21 @@ describe("the recovery key", () => {
       body: "CI phone reports the recovery key was used on it. Make a new one on the phone's page.",
       url: `/devices/${phone.deviceId}`,
     });
-    expect(listAudit(t.deps.db, { limit: 10, includeReads: false }).filter((e) => e.action === "recovery.used")).toEqual([
+    expect(listAudit(t.db, { limit: 10, includeReads: false }).filter((e) => e.action === "recovery.used")).toEqual([
       expect.objectContaining({ actor: "phone", detail: expect.objectContaining({ key_version: 1 }) as unknown }),
     ]);
-    const view = getDevice(t.deps.db, phone.deviceId, getSettings(t.deps.db), t.now());
+    const view = getDevice(t.db, phone.deviceId, getSettings(t.db), t.now());
     expect(view?.problems.map((p) => p.code)).toEqual(["recovery_used"]);
     expect(view?.problems[0]?.text).toBe("The phone reports the recovery key was used on it 1 minute ago, so it won't work again: make a new one on the phone's page");
     expect(await page()).toContain("The phone reports the recovery key was used on it");
     expect(await page()).toContain("It won&#39;t work again: make a new one.");
     // A version the server never made is ignored.
     await report({ ...use, version: 99 });
-    expect(t.deps.db.prepare("SELECT COUNT(*) AS n FROM recovery_keys").get()).toEqual({ n: 1 });
+    expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM recovery_keys").get()).toEqual({ n: 1 });
     // A new key: the problem goes, and the policy carries its check.
-    makePhoneRecoveryKey({ db: t.deps.db, now: t.now() }, phone.deviceId, { kind: "parent", parentId: sam.parent.id });
+    makePhoneRecoveryKey({ db: t.db, now: t.now() }, phone.deviceId, { kind: "parent", parentId: sam.parent.id });
     expect(policy().recovery?.version).toBe(2);
-    expect(getDevice(t.deps.db, phone.deviceId, getSettings(t.deps.db), t.now())?.problems).toEqual([]);
+    expect(getDevice(t.db, phone.deviceId, getSettings(t.db), t.now())?.problems).toEqual([]);
   });
 
   it("is taken as used only for the key the policy carries now, once: a report about an earlier key changes nothing", async () => {
@@ -135,23 +135,23 @@ describe("the recovery key", () => {
     const { t, sam, phone, policy } = await family({ fetch: pushService as unknown as typeof fetch });
     const browser = createECDH("prime256v1");
     browser.generateKeys();
-    saveSubscription(t.deps.db, t.now(), sam.parent.id, { endpoint: "https://fcm.googleapis.com/fcm/send/made-up", p256dh: browser.getPublicKey().toString("base64url"), auth: randomBytes(16).toString("base64url") }, "Chrome");
+    saveSubscription(t.db, t.now(), sam.parent.id, { endpoint: "https://fcm.googleapis.com/fcm/send/made-up", p256dh: browser.getPublicKey().toString("base64url"), auth: randomBytes(16).toString("base64url") }, "Chrome");
     const who = { kind: "parent", parentId: sam.parent.id } as const;
-    makePhoneRecoveryKey({ db: t.deps.db, now: t.now() }, phone.deviceId, who);
-    makePhoneRecoveryKey({ db: t.deps.db, now: t.now() }, phone.deviceId, who);
+    makePhoneRecoveryKey({ db: t.db, now: t.now() }, phone.deviceId, who);
+    makePhoneRecoveryKey({ db: t.db, now: t.now() }, phone.deviceId, who);
     const report = (version: number) =>
       deviceCall(t, phone.token, "checkin", {
         status: device({ device_time: t.now(), enforcement: { policy_version: policy().version, applied_at: t.now(), recovery: { version, used_at: t.now(), until: t.now() + 86_400_000 } } }),
       });
     // Version 1 isn't the key the phone has now: nothing is recorded, nobody is told, the check stays.
     await report(1);
-    const usedAt = () => t.deps.db.prepare<[string], { version: number; used_at: number | null }>("SELECT version, used_at FROM recovery_keys WHERE device_id = ? ORDER BY version").all(phone.deviceId);
+    const usedAt = () => t.deps.server.prepare<[string], { version: number; used_at: number | null }>("SELECT version, used_at FROM recovery_keys WHERE device_id = ? ORDER BY version").all(phone.deviceId);
     expect(usedAt()).toEqual([
       { version: 1, used_at: null },
       { version: 2, used_at: null },
     ]);
     expect(policy().recovery?.version).toBe(2);
-    expect(getDevice(t.deps.db, phone.deviceId, getSettings(t.deps.db), t.now())?.problems).toEqual([]);
+    expect(getDevice(t.db, phone.deviceId, getSettings(t.db), t.now())?.problems).toEqual([]);
     // Version 2, the current one: once, however often it's reported.
     await report(2);
     t.advance(60_000);
@@ -163,7 +163,7 @@ describe("the recovery key", () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(pushService).toHaveBeenCalledTimes(1);
-    expect(listAudit(t.deps.db, { limit: 20, includeReads: false }).filter((e) => e.action === "recovery.used")).toHaveLength(1);
+    expect(listAudit(t.db, { limit: 20, includeReads: false }).filter((e) => e.action === "recovery.used")).toHaveLength(1);
   });
 
   it("from the CLI: prints only the grouped key, with or without the locks, and the phone gets its check", async () => {
@@ -178,15 +178,15 @@ describe("the recovery key", () => {
     const again = await cli(t, "recovery-key", "CI phone");
     expect(again.err[0]).toContain("The earlier key stops working once the phone has this one.");
     expect(policy().recovery?.version).toBe(2);
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "server", action: "recovery.made", detail: { key_version: 2 } });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "server", action: "recovery.made", detail: { key_version: 2 } });
     const status = JSON.parse((await cli(t, "status", "--json")).out.join("\n")) as { phones: { recovery: unknown }[] };
     expect(status.phones[0]?.recovery).toEqual({ version: 2, last_used: null });
   });
 
   it("is something AI clients only know exists, and when it was last used", async () => {
     const { t, sam, phone } = await family();
-    makePhoneRecoveryKey({ db: t.deps.db, now: t.now() }, phone.deviceId, { kind: "parent", parentId: sam.parent.id });
-    const { token } = createPersonalToken(t.deps.db, t.now(), sam.parent.id, "Claude", "https://belay.example.org/mcp");
+    makePhoneRecoveryKey({ db: t.db, now: t.now() }, phone.deviceId, { kind: "parent", parentId: sam.parent.id });
+    const { token } = createPersonalToken(t.db, t.now(), sam.parent.id, "Claude", "https://belay.example.org/mcp");
     const client = new Client({ name: "belay-test", version: "1.0.0" });
     await client.connect(
       new StreamableHTTPClientTransport(new URL("https://belay.example.org/mcp"), {
@@ -199,11 +199,11 @@ describe("the recovery key", () => {
     expect((JSON.parse(text) as { only_a_parent_on_the_parent_page_changes: unknown }).only_a_parent_on_the_parent_page_changes).toMatchObject({
       recovery_key: { exists: true, last_used: null },
     });
-    const { salt, hash } = t.deps.db.prepare("SELECT salt, hash FROM recovery_keys").get() as { salt: string; hash: string };
+    const { salt, hash } = t.deps.server.prepare("SELECT salt, hash FROM recovery_keys").get() as { salt: string; hash: string };
     expect(text).not.toContain(salt);
     expect(text).not.toContain(hash);
     const ai = { kind: "ai", parentId: sam.parent.id, clientName: "Claude" } as unknown as { kind: "server" };
-    expect(() => makePhoneRecoveryKey({ db: t.deps.db, now: t.now() }, phone.deviceId, ai)).toThrow(/Only a person/);
+    expect(() => makePhoneRecoveryKey({ db: t.db, now: t.now() }, phone.deviceId, ai)).toThrow(/Only a person/);
   });
 });
 

@@ -18,18 +18,18 @@ import { browserFor, device, deviceCall, enrollPhone, fix, north, signIn, SPOT, 
 async function family() {
   const fetch = vi.fn((_url: string | URL | Request, _init?: RequestInit) => Promise.resolve(new Response(null, { status: 201 })));
   const t = testServer({ fetch: fetch as unknown as typeof globalThis.fetch });
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Alex's phone");
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
   const parent = { kind: "parent", parentId: sam.parent.id } as const;
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   const browser = browserFor(t, sam.parent.id, () => fetch.mock.calls);
   const locations = (body: unknown, token = phone.token) => deviceCall(t, token, "locations", body);
   return { t, sam, phone, ctx, parent, policy, fetch, browser, locations };
 }
 
-const kept = (t: TestServer, deviceId: string) => listFixes(t.deps.db, deviceId, { limit: 500 }).map((f) => f.id);
+const kept = (t: TestServer, deviceId: string) => listFixes(t.db, deviceId, { limit: 500 }).map((f) => f.id);
 
 describe("POST /api/v1/locations", () => {
   it("needs the phone's token and checks the body: strict fields, at most 200 of each, 64 KB", async () => {
@@ -69,13 +69,13 @@ describe("POST /api/v1/locations", () => {
     res = await locations({ fixes: [early, inside], place_events: [] });
     expect(await res.json()).toMatchObject({ accepted: 2 });
     expect(kept(t, phone.deviceId)).toEqual([inside.id]);
-    expect(listFixes(t.deps.db, phone.deviceId)[0]).toMatchObject({ lat: 40.12346, lng: -72.98765, reason: "periodic", mock: false, receivedAt: t.now() });
+    expect(listFixes(t.db, phone.deviceId)[0]).toMatchObject({ lat: 40.12346, lng: -72.98765, reason: "periodic", mock: false, receivedAt: t.now() });
     // Again: nothing new.
     res = await locations({ fixes: [inside], place_events: [] });
     expect(await res.json()).toMatchObject({ accepted: 1 });
-    expect(t.deps.db.prepare("SELECT COUNT(*) AS n FROM fixes").get()).toEqual({ n: 1 });
+    expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM fixes").get()).toEqual({ n: 1 });
     // The dropped ones are counted, for the parent page.
-    expect(locationSettings(t.deps.db, phone.deviceId)).toMatchObject({ dropped: 1, droppedAt: t.now() });
+    expect(locationSettings(t.db, phone.deviceId)).toMatchObject({ dropped: 1, droppedAt: t.now() });
     expect(t.logs).toContain("A phone sent 1 location item its rules didn't ask for: not kept.");
   });
 
@@ -89,11 +89,11 @@ describe("POST /api/v1/locations", () => {
     const theirs = locateNow(ctx(), other.deviceId, parent).result.command;
     await locations({ fixes: [fix({ reason: "periodic" }), fix({ reason: "on_demand" }), fix({ reason: "on_demand", command_id: theirs })], place_events: [] });
     expect(kept(t, phone.deviceId)).toEqual([]);
-    const waiting = t.deps.fixWaiters.wait(phone.deviceId, () => checkAnswer(t.deps.db, phone.deviceId, check) !== null, 5_000);
+    const waiting = t.deps.fixWaiters.wait(phone.deviceId, () => checkAnswer(t.db, phone.deviceId, check) !== null, 5_000);
     const answer = fix({ reason: "on_demand", command_id: check });
     await locations({ fixes: [answer], place_events: [] });
     expect(await waiting).toBe(true);
-    expect(checkAnswer(t.deps.db, phone.deviceId, check)).toMatchObject({ id: answer.id, commandId: check, reason: "on_demand" });
+    expect(checkAnswer(t.db, phone.deviceId, check)).toMatchObject({ id: answer.id, commandId: check, reason: "on_demand" });
   });
 
   it("a check the phone couldn't do, or got too late, is answered by its check-in, which wakes whoever waits; a newer check's answer counts, a fix first", async () => {
@@ -104,13 +104,13 @@ describe("POST /api/v1/locations", () => {
     // Waiting with a poll of an hour: only the check-in's wake can end this wait in time.
     t.deps.fixWaiters = createFixWaiters({ pollMs: 3_600_000 });
     const first = locateNow(ctx(), phone.deviceId, parent).result.command;
-    expect(checkOutcome(t.deps.db, phone.deviceId, first)).toBeNull();
-    const waiting = t.deps.fixWaiters.wait(phone.deviceId, () => checkOutcome(t.deps.db, phone.deviceId, first) !== null, 60_000);
+    expect(checkOutcome(t.db, phone.deviceId, first)).toBeNull();
+    const waiting = t.deps.fixWaiters.wait(phone.deviceId, () => checkOutcome(t.db, phone.deviceId, first) !== null, 60_000);
     // A second parent checks too: theirs takes the first one's place, and the phone runs only that one.
     const second = locateNow(ctx(), phone.deviceId, parent).result.command;
     // "Done" with no fix yet isn't an answer: the fix is on its way.
     expect((await checkin([{ id: second, result: "done" }])).status).toBe(200);
-    expect(checkOutcome(t.deps.db, phone.deviceId, second)).toBeNull();
+    expect(checkOutcome(t.db, phone.deviceId, second)).toBeNull();
     expect(t.deps.fixWaiters.size).toBe(1);
     t.advance(1000);
     const third = locateNow(ctx(), phone.deviceId, parent).result.command;
@@ -119,22 +119,22 @@ describe("POST /api/v1/locations", () => {
     // The newest word about where the phone is now answers the earlier checks too; the phone's words, less what reorders text.
     expect(await waiting).toBe(true);
     expect(Date.now() - started).toBeLessThan(1000);
-    for (const check of [first, second, third]) expect(checkOutcome(t.deps.db, phone.deviceId, check), check).toEqual({ kind: "failed", problem: "No GPS fix in 60 seconds." });
+    for (const check of [first, second, third]) expect(checkOutcome(t.db, phone.deviceId, check), check).toEqual({ kind: "failed", problem: "No GPS fix in 60 seconds." });
     // Got too late, by the phone's clock.
     t.advance(1000);
     const fourth = locateNow(ctx(), phone.deviceId, parent).result.command;
     await checkin([{ id: fourth, result: "expired" }]);
-    expect(checkOutcome(t.deps.db, phone.deviceId, fourth)).toEqual({ kind: "expired" });
-    expect(checkOutcome(t.deps.db, phone.deviceId, third)).toEqual({ kind: "expired" });
+    expect(checkOutcome(t.db, phone.deviceId, fourth)).toEqual({ kind: "expired" });
+    expect(checkOutcome(t.db, phone.deviceId, third)).toEqual({ kind: "expired" });
     // Within a window (a caregiver's check), a check issued later than that never answers it.
-    expect(checkOutcome(t.deps.db, phone.deviceId, first, { withinMs: 500 })).toBeNull();
+    expect(checkOutcome(t.db, phone.deviceId, first, { withinMs: 500 })).toBeNull();
     // A fix comes first: a later check's fix answers the earlier ones, failed or not.
     t.advance(1000);
     const fifth = locateNow(ctx(), phone.deviceId, parent).result.command;
     await locations({ fixes: [fix({ reason: "on_demand", command_id: fifth })], place_events: [] });
-    expect(checkOutcome(t.deps.db, phone.deviceId, third)).toMatchObject({ kind: "fix", fix: { commandId: fifth } });
+    expect(checkOutcome(t.db, phone.deviceId, third)).toMatchObject({ kind: "fix", fix: { commandId: fifth } });
     // An id that's no check of this phone's has no answer.
-    expect(checkOutcome(t.deps.db, phone.deviceId, "no-such-check")).toBeNull();
+    expect(checkOutcome(t.db, phone.deviceId, "no-such-check")).toBeNull();
     t.deps.fixWaiters.close();
   });
 
@@ -147,14 +147,14 @@ describe("POST /api/v1/locations", () => {
       status: device({ enforcement: { policy_version: 1, commands: [{ id: test, result: "done", at: t.now() }], location: { permission: true, location_on: true, last_fix_at: t.now() } } }),
     });
     expect(checkin.status).toBe(200);
-    expect(t.deps.db.prepare("SELECT id, result FROM commands").all()).toEqual([{ id: real, result: null }]);
+    expect(t.deps.server.prepare("SELECT id, result FROM commands").all()).toEqual([{ id: real, result: null }]);
     const res = await locations({ fixes: [fix({ reason: "on_demand", command_id: test })], place_events: [] });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ server_time: t.now(), accepted: 1 });
     expect(kept(t, phone.deviceId)).toEqual([]);
-    expect(locationSettings(t.deps.db, phone.deviceId)?.dropped).toBe(1);
+    expect(locationSettings(t.db, phone.deviceId)?.dropped).toBe(1);
     // The real check is still waiting for its own fix.
-    expect(checkAnswer(t.deps.db, phone.deviceId, real)).toBeNull();
+    expect(checkAnswer(t.db, phone.deviceId, real)).toBeNull();
   });
 
   it("a lost-mode fix and one the kid shared with help are always kept; a lost fix after lost mode ends is kept like its others", async () => {
@@ -172,7 +172,7 @@ describe("POST /api/v1/locations", () => {
     t.advance(60_000);
     const late = fix({ reason: "lost" });
     await locations({ fixes: [late], place_events: [] });
-    const endedAt = (id: string) => t.deps.db.prepare<[string], { lost_ended_at: number | null }>("SELECT lost_ended_at FROM fixes WHERE id = ?").get(id)?.lost_ended_at;
+    const endedAt = (id: string) => t.deps.server.prepare<[string], { lost_ended_at: number | null }>("SELECT lost_ended_at FROM fixes WHERE id = ?").get(id)?.lost_ended_at;
     expect(endedAt(during.id)).toBe(ended);
     expect(endedAt(late.id)).toBe(ended);
   });
@@ -189,13 +189,13 @@ describe("POST /api/v1/locations", () => {
         { id: "event-0002", place_id: "p-nowhere", kind: "left", at: T0, fix_id: mock.id },
       ],
     });
-    expect(listPlaceEvents(t.deps.db, phone.deviceId)).toEqual([
+    expect(listPlaceEvents(t.db, phone.deviceId)).toEqual([
       { id: "event-0001", placeId: school.id, placeName: "School", kind: "arrived", at: T0, fixId: mock.id, receivedAt: t.now(), notifiedAt: null },
     ]);
-    expect(listFixes(t.deps.db, phone.deviceId)[0]?.mock).toBe(true);
+    expect(listFixes(t.db, phone.deviceId)[0]?.mock).toBe(true);
     setLocation(ctx(), phone.deviceId, { mode: "on_demand" }, parent);
     await locations({ fixes: [], place_events: [{ id: "event-0003", place_id: school.id, kind: "left", at: T0, fix_id: mock.id }] });
-    expect(listPlaceEvents(t.deps.db, phone.deviceId)).toHaveLength(1);
+    expect(listPlaceEvents(t.db, phone.deviceId)).toHaveLength(1);
   });
 
   it("pushes arrivals and departures a parent asked about, at most one per place and direction each 10 minutes, with the time when it's late", async () => {
@@ -224,7 +224,7 @@ describe("POST /api/v1/locations", () => {
     });
     expect(browser.notices()[2]?.body).toMatch(/^Alex's phone left School at \d{1,2}:\d{2}\s[AP]M$/);
     // Newest first; Home tells no one.
-    expect(listPlaceEvents(t.deps.db, phone.deviceId).map((e) => [e.id, e.notifiedAt !== null])).toEqual([
+    expect(listPlaceEvents(t.db, phone.deviceId).map((e) => [e.id, e.notifiedAt !== null])).toEqual([
       ["event-0005", true],
       ["event-0004", false],
       ["event-0003", true],

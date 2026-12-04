@@ -13,7 +13,7 @@ const HOUR = 3_600_000;
 
 async function family() {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Alex's phone");
   await deviceCall(t, phone.token, "inventory", snapshot([pkg("com.example.blocks", { label: "Block <b>Party</b>" }), pkg("com.example.chat", { label: "Chatter" })], T0));
@@ -23,7 +23,7 @@ async function family() {
     const res = await get(t, path, sam.cookie);
     return { status: res.status, html: await res.text() };
   };
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   return { t, sam, phone, base, form, page, policy };
 }
 
@@ -201,7 +201,7 @@ describe("stages", () => {
     // A stage from the phone's rules now, and another after it.
     expect((await form("/stages", { name: "Starter", from: `phone:${phone.deviceId}` })).status).toBe(302);
     await form("/stages", { name: "Explorer", how: "A month of kept limits", from: "" });
-    const [starter, explorer] = listStages(t.deps.db);
+    const [starter, explorer] = listStages(t.db);
     expect([starter?.name, explorer?.name]).toEqual(["Starter", "Explorer"]);
     expect(starter?.rules.limits).toMatchObject([{ name: "Games", minutes: 45 }]);
     // Explorer gets Games at 90 minutes.
@@ -220,7 +220,7 @@ describe("stages", () => {
     expect((await page("/stages")).html).toContain("On it: Alex&#39;s phone");
     await form(`/stages/${starter?.id ?? ""}`, { name: "Starter", number: "2", how: "" });
     // Every family's list ends with Off belay (Phase 11).
-    expect(listStages(t.deps.db).map((s) => s.name)).toEqual(["Explorer", "Starter", "Off belay"]);
+    expect(listStages(t.db).map((s) => s.name)).toEqual(["Explorer", "Starter", "Off belay"]);
   });
 });
 
@@ -232,7 +232,7 @@ describe("an AI app's screen-time proposal on the Proposals page", () => {
     if (!current) throw new Error("no limit");
     const { createProposal } = await import("../src/family/proposals.js");
     const made = createProposal(
-      t.deps.db,
+      t.db,
       t.now(),
       phone.deviceId,
       { kind: "screen_time", patch: { limits: [{ id: current.id, before: current, after: { ...current, minutes: 90 } }], schedules: [], exempt: { before: [], after: ["com.example.chat"] } } },

@@ -11,7 +11,7 @@ import type { CheckOutcome } from "../family/location/fixes.js";
 import type { HelpView } from "../family/requests.js";
 import { formatAgo, formatDateTime, offsetLabel } from "../time.js";
 import { FixLine, type Where } from "../web/pages/help.js";
-import { Csrf, DemoBanner, Notice, Time, type View, pageTitle } from "../web/ui.js";
+import { Csrf, DemoBanner, LegalLinks, Notice, Time, type View, pageTitle } from "../web/ui.js";
 
 /** What every caregiver page knows: a View (the parent pages' components take it), and who's signed in. */
 export interface CareView extends View {
@@ -62,6 +62,7 @@ export const CareLayout: FC<PropsWithChildren<{ view: CareView; title: string }>
       <footer>
         {view.endsAt !== null && <>Your access ends {formatDateTime(view.endsAt, view.tz)}. </>}
         Times are in {view.tz} ({offsetLabel(view.now, view.tz)}). A parent chose what you can see and do here.
+        <LegalLinks view={view} />
       </footer>
     </body>
   </html>

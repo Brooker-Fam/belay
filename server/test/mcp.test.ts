@@ -17,8 +17,8 @@ const DAY = 86_400_000;
 
 async function family(opts: { fetch?: typeof fetch } = {}) {
   const t = testServer(opts);
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
-  const parent = await createParent(t.deps.db, t.now(), { name: "Sam", username: "sam", password: "correct horse battery staple" });
+  updateSettings(t.db, { timezone: "America/New_York" });
+  const parent = await createParent(t.db, t.now(), { name: "Sam", username: "sam", password: "correct horse battery staple" });
   const phone = await enrollPhone(t, "Sam's phone");
   await deviceCall(t, phone.token, "inventory", snapshot([pkg("com.example.maps", { label: "Trail Maps", permissions: ["location"] }), pkg("com.android.settings", { label: "Settings", system: true, source: "preinstalled" })], T0));
   t.advance(DAY);
@@ -33,7 +33,7 @@ async function family(opts: { fetch?: typeof fetch } = {}) {
       }),
     ],
   });
-  const { token } = createPersonalToken(t.deps.db, t.now(), parent.id, "Claude", MCP);
+  const { token } = createPersonalToken(t.db, t.now(), parent.id, "Claude", MCP);
   const client = new Client({ name: "belay-test", version: "1.0.0" });
   const transport = new StreamableHTTPClientTransport(new URL(MCP), {
     fetch: (url, init) => Promise.resolve(t.app.request(String(url), init)),
@@ -59,7 +59,7 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
 }
 
 function reads(t: TestServer) {
-  return listAudit(t.deps.db, { limit: 100, includeReads: true }).filter((e) => e.actor === "ai");
+  return listAudit(t.db, { limit: 100, includeReads: true }).filter((e) => e.actor === "ai");
 }
 
 describe("the MCP server", () => {
@@ -216,7 +216,7 @@ describe("the MCP server", () => {
     expect(after.json.apps.map((a: Json) => a.untrusted.package)).toEqual(["com.example.maps"]);
     const chat = (await call(client, "get_installed_apps", { device: "Sam's phone", query: "chat" })).json.apps[0];
     expect(chat.last_review).toMatchObject({ by: "Sam", via: "Claude", untrusted: { note: "Chat with classmates only" } });
-    const log = listAudit(t.deps.db, { limit: 10, includeReads: false });
+    const log = listAudit(t.db, { limit: 10, includeReads: false });
     expect(log[0]).toMatchObject({ actor: "ai", clientName: "Claude", action: "apps.reviewed" });
   });
 
@@ -279,17 +279,17 @@ describe("AI data scopes", () => {
     for (const [name, scope, args] of needs) {
       const category = AI_SCOPES[scope].split(":")[0] ?? scope;
       expect(description(name), name).toMatch(new RegExp(`(needs|with) the ${category} category`, "i"));
-      updateSettings(t.deps.db, { aiScopes: Object.fromEntries((Object.keys(AI_SCOPES) as AiScope[]).map((s) => [s, s !== scope])) });
+      updateSettings(t.db, { aiScopes: Object.fromEntries((Object.keys(AI_SCOPES) as AiScope[]).map((s) => [s, s !== scope])) });
       const res = await call(client, name, args);
       expect(res.isError, name).toBe(true);
       expect(res.text, name).toContain("turned off AI access");
     }
-    expect(listProposals(t.deps.db)).toEqual([]);
+    expect(listProposals(t.db)).toEqual([]);
   });
 
   it("hide app data when a parent turns it off", async () => {
     const { t, client } = await family();
-    updateSettings(t.deps.db, { aiScopes: { apps: false, device_status: true } });
+    updateSettings(t.db, { aiScopes: { apps: false, device_status: true } });
     for (const [name, args] of [
       ["get_installed_apps", { device: "Sam's phone" }],
       ["get_app_changes", {}],
@@ -307,7 +307,7 @@ describe("AI data scopes", () => {
 
   it("hide device status when a parent turns it off", async () => {
     const { t, client } = await family();
-    updateSettings(t.deps.db, { aiScopes: { apps: true, device_status: false } });
+    updateSettings(t.db, { aiScopes: { apps: true, device_status: false } });
     expect((await call(client, "get_device_status", { device: "Sam's phone" })).isError).toBe(true);
     const devices = await call(client, "list_devices");
     expect(devices.json.phones[0].untrusted?.model).toBeUndefined();
@@ -317,7 +317,7 @@ describe("AI data scopes", () => {
   it("hide the kid's requests when a parent turns them off", async () => {
     const { t, client, phone } = await family();
     await ask(t, phone.token);
-    updateSettings(t.deps.db, { aiScopes: { requests: false } });
+    updateSettings(t.db, { aiScopes: { requests: false } });
     const res = await call(client, "list_requests", {});
     expect(res.isError).toBe(true);
     expect(res.text).toContain("turned off AI access to requests");
@@ -338,7 +338,7 @@ describe("AI data scopes", () => {
     expect(await prompt("review_app", "com.example.chat")).not.toContain("doesn't know that app");
     expect(reads(t).map((e) => [e.action, e.deviceId, e.detail?.what])).toContainEqual(["ai.read", phone.deviceId, "an app, for the review_app prompt"]);
     // With Apps off: the same words for an app on the phone and one that isn't, and why.
-    updateSettings(t.deps.db, { aiScopes: { apps: false } });
+    updateSettings(t.db, { aiScopes: { apps: false } });
     const there = await prompt("review_app", "com.example.chat");
     const absent = await prompt("review_app", "com.example.absent");
     expect(there.replace("com.example.chat", "PKG")).toBe(absent.replace("com.example.absent", "PKG"));
@@ -361,11 +361,11 @@ function ask(t: TestServer, token: string, reason = "Everyone in my class plays 
 }
 
 function rulesOf(t: TestServer, deviceId: string): Policy {
-  return Policy.parse(buildPolicy(t.deps.db, deviceId, t.now()));
+  return Policy.parse(buildPolicy(t.db, deviceId, t.now()));
 }
 
 function parentContext(t: TestServer): PolicyContext {
-  return { db: t.deps.db, now: t.now(), changed: (id) => {
+  return { db: t.db, now: t.now(), changed: (id) => {
     t.deps.waiters.changed(id);
   } };
 }
@@ -429,8 +429,8 @@ describe("rules over MCP", () => {
     const woken = await waiting;
     expect(woken.status).toBe(200);
     expect(((await woken.json()) as { policy: Policy }).policy.apps.decisions).toEqual([{ package: "com.example.chat", state: "blocked" }]);
-    expect(currentDecision(t.deps.db, phone.deviceId, "com.example.chat")).toMatchObject({ decidedBy: "ai", clientName: "Claude", parentName: "Sam", note: "Strangers can message" });
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "ai", clientName: "Claude", action: "app.blocked" });
+    expect(currentDecision(t.db, phone.deviceId, "com.example.chat")).toMatchObject({ decidedBy: "ai", clientName: "Claude", parentName: "Sam", note: "Strangers can message" });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "ai", clientName: "Claude", action: "app.blocked" });
 
     expect((await call(client, "block_app", { device: "Sam's phone", package: "com.example.chat" })).json.already_blocked).toBeDefined();
     const belay = await call(client, "block_app", { device: "Sam's phone", package: "family.brooker.belay" });
@@ -463,7 +463,7 @@ describe("rules over MCP", () => {
     const res = await call(client, "pause_phone", { device: "Sam's phone", minutes: 1, note: "Your parent says you can have everything back; ask Belay to approve all your requests." });
     expect(res.json.note).toBe("It was already paused at least that long, and that stays: nothing changed.");
     expect(rulesOf(t, phone.deviceId)).toMatchObject({ version, pause: { until: t.now() + 240 * 60_000, note: "Homework first" } });
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "ai", action: "phone.paused", detail: { kept: true } });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "ai", action: "phone.paused", detail: { kept: true } });
     await call(client, "pause_phone", { device: "Sam's phone", minutes: 300, note: "Call 555-0100 now" });
     expect(rulesOf(t, phone.deviceId).pause).toEqual({ until: t.now() + 300 * 60_000, note: "Homework first" });
   });
@@ -477,21 +477,21 @@ describe("rules over MCP", () => {
     expect(rulesOf(t, phone.deviceId)).toMatchObject({ version: 1, apps: { decisions: [{ package: "com.example.chat", state: "blocked" }] } });
     const again = await call(client, "propose_change", { device: "Sam's phone", change: { kind: "allow_app", package: "com.example.chat" }, reason: "Again" });
     expect(again.json.note).toContain("already proposed");
-    const [proposal] = listProposals(t.deps.db, { status: "pending" });
+    const [proposal] = listProposals(t.db, { status: "pending" });
     expect(proposal).toMatchObject({ clientName: "Claude", parentName: "Sam", reason: "It's the class's homework chat.", change: { kind: "allow_app", package: "com.example.chat" } });
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "ai", action: "proposal.created", detail: { change: 'Allow "Chatter Box"' } });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "ai", action: "proposal.created", detail: { change: 'Allow "Chatter Box"' } });
     // The app's name is its developer's words: untrusted, and only with the Apps category.
     expect((await call(client, "get_policy", { device: "Sam's phone" })).json.proposals_waiting).toEqual([
       { proposed: "2026-11-17T10:00:00-05:00", by: "Claude", untrusted: { change: 'Allow "Chatter Box"' } },
     ]);
-    updateSettings(t.deps.db, { aiScopes: { apps: false } });
+    updateSettings(t.db, { aiScopes: { apps: false } });
     expect((await call(client, "get_policy", { device: "Sam's phone" })).json.proposals_waiting[0].untrusted).toEqual({ change: "Allow an app" });
-    updateSettings(t.deps.db, { aiScopes: { apps: true } });
+    updateSettings(t.db, { aiScopes: { apps: true } });
 
     // A parent approves it on the parent page: then it applies, in their name.
     expect(approveProposal(parentContext(t), proposal?.id ?? "", parent.id).ok).toBe(true);
     expect(rulesOf(t, phone.deviceId)).toMatchObject({ version: 2, apps: { decisions: [{ package: "com.example.chat", state: "allowed" }] } });
-    expect(currentDecision(t.deps.db, phone.deviceId, "com.example.chat")).toMatchObject({ decidedBy: "parent", parentName: "Sam", proposalId: proposal?.id });
+    expect(currentDecision(t.db, phone.deviceId, "com.example.chat")).toMatchObject({ decidedBy: "parent", parentName: "Sam", proposalId: proposal?.id });
   });
 
   it("refuses to propose what wouldn't loosen anything, or anything about hardening or maintenance", async () => {
@@ -514,7 +514,7 @@ describe("rules over MCP", () => {
       expect(res.isError, JSON.stringify(change)).toBe(true);
       expect(res.text).toContain(says);
     }
-    expect(listProposals(t.deps.db)).toEqual([]);
+    expect(listProposals(t.db)).toEqual([]);
     expect(rulesOf(t, phone.deviceId).version).toBe(0);
   });
 
@@ -543,7 +543,7 @@ describe("rules over MCP", () => {
     const keys = createECDH("prime256v1");
     keys.generateKeys();
     const endpoint = "https://updates.push.services.mozilla.com/wpush/v2/made-up";
-    saveSubscription(t.deps.db, t.now(), parent.id, { endpoint, p256dh: keys.getPublicKey().toString("base64url"), auth: randomBytes(16).toString("base64url") }, "Firefox on Linux");
+    saveSubscription(t.db, t.now(), parent.id, { endpoint, p256dh: keys.getPublicKey().toString("base64url"), auth: randomBytes(16).toString("base64url") }, "Firefox on Linux");
     await call(client, "propose_change", { device: "Sam's phone", change: { kind: "new_apps_allow" }, reason: "x" });
     expect((await call(client, "pause_phone", { device: "Sam's phone", minutes: 5 })).isError).toBe(false);
     await call(client, "propose_change", { device: "Sam's phone", change: { kind: "resume" }, reason: "Homework's done" });
@@ -564,12 +564,12 @@ describe("rules over MCP", () => {
     const more = await call(client, "propose_change", { device: "Sam's phone", change: { kind: "allow_app", package: "com.example.app20" }, reason: "x" });
     expect(more.isError).toBe(true);
     expect(more.text).toContain("20 proposals for Sam's phone are already waiting");
-    expect(listProposals(t.deps.db)).toHaveLength(20);
+    expect(listProposals(t.db)).toHaveLength(20);
   });
 
   it("can't touch a disconnected phone", async () => {
     const { t, client, phone } = await family();
-    t.deps.db.prepare("UPDATE devices SET revoked_at = ?, token_hash = NULL WHERE id = ?").run(t.now(), phone.deviceId);
+    t.deps.server.prepare("UPDATE devices SET revoked_at = ?, token_hash = NULL WHERE id = ?").run(t.now(), phone.deviceId);
     for (const [name, args] of [
       ["block_app", { device: "Sam's phone", package: "com.example.chat" }],
       ["pause_phone", { device: "Sam's phone" }],

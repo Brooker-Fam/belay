@@ -117,12 +117,12 @@ interface Row {
 
 const SELECT = `SELECT c.id, c.name, c.username, c.password_hash, c.can_status, c.can_pause, c.can_help, c.can_locate, c.access_from, c.ends_at,
     c.ended_at, e.name AS ended_by_name, p.name AS created_by_name, c.created_at, c.updated_at, c.joined_at, c.last_signed_in_at
-  FROM caregivers c LEFT JOIN parents p ON p.id = c.created_by LEFT JOIN parents e ON e.id = c.ended_by`;
+  FROM caregivers c LEFT JOIN parents p ON p.family_id = c.family_id AND p.id = c.created_by LEFT JOIN parents e ON e.family_id = c.family_id AND e.id = c.ended_by`;
 
 function phonesOf(db: DB, caregiverId: string): { device_id: string; help_from: number | null }[] {
   return db
     .prepare<[string], { device_id: string; help_from: number | null }>(
-      "SELECT cp.device_id, cp.help_from FROM caregiver_phones cp JOIN devices d ON d.id = cp.device_id WHERE cp.caregiver_id = ? ORDER BY d.name COLLATE NOCASE, d.id",
+      "SELECT cp.device_id, cp.help_from FROM caregiver_phones cp JOIN devices d ON d.family_id = cp.family_id AND d.id = cp.device_id WHERE cp.family_id = @family AND cp.caregiver_id = ? ORDER BY d.name COLLATE NOCASE, d.id",
     )
     .all(caregiverId);
 }
@@ -157,23 +157,23 @@ export function accessCurrent(c: Pick<Caregiver, "endedAt" | "endsAt">, now: num
 /** Every caregiver: those whose access lasts first (the soonest end first), then ended ones (the latest first). */
 export function listCaregivers(db: DB): Caregiver[] {
   return db
-    .prepare<[], Row>(`${SELECT} ORDER BY c.ended_at IS NOT NULL, CASE WHEN c.ended_at IS NULL THEN c.ends_at ELSE -c.ended_at END, c.name COLLATE NOCASE`)
+    .prepare<[], Row>(`${SELECT} WHERE c.family_id = @family ORDER BY c.ended_at IS NOT NULL, CASE WHEN c.ended_at IS NULL THEN c.ends_at ELSE -c.ended_at END, c.name COLLATE NOCASE`)
     .all()
     .map((r) => toCaregiver(db, r));
 }
 
 export function getCaregiver(db: DB, id: string): Caregiver | null {
-  const row = db.prepare<[string], Row>(`${SELECT} WHERE c.id = ?`).get(id);
+  const row = db.prepare<[string], Row>(`${SELECT} WHERE c.family_id = @family AND c.id = ?`).get(id);
   return row ? toCaregiver(db, row) : null;
 }
 
 export function caregiverCount(db: DB): number {
-  return db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM caregivers").get()?.n ?? 0;
+  return db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM caregivers WHERE caregivers.family_id = @family").get()?.n ?? 0;
 }
 
 /** Whether another caregiver has this name already (names are told apart without case). */
 export function caregiverNameTaken(db: DB, name: string, exceptId?: string): boolean {
-  return !!db.prepare<[string, string], { id: string }>("SELECT id FROM caregivers WHERE name = ? COLLATE NOCASE AND id != ?").get(name, exceptId ?? "");
+  return !!db.prepare<[string, string], { id: string }>("SELECT id FROM caregivers WHERE caregivers.family_id = @family AND name = ? COLLATE NOCASE AND id != ?").get(name, exceptId ?? "");
 }
 
 /**
@@ -187,8 +187,8 @@ export function caregiverNameTaken(db: DB, name: string, exceptId?: string): boo
 export function caregiversFor(db: DB, deviceId: string): Policy["caregivers"] {
   const rows = db
     .prepare<[string, number], { name: string; ends_at: number; can_status: number; can_pause: number; can_help: number; can_locate: number }>(
-      `SELECT c.name, c.ends_at, c.can_status, c.can_pause, c.can_help, c.can_locate FROM caregivers c JOIN caregiver_phones cp ON cp.caregiver_id = c.id
-       WHERE cp.device_id = ? AND c.ended_at IS NULL ORDER BY c.ends_at, c.name COLLATE NOCASE, c.id LIMIT ?`,
+      `SELECT c.name, c.ends_at, c.can_status, c.can_pause, c.can_help, c.can_locate FROM caregivers c JOIN caregiver_phones cp ON cp.family_id = c.family_id AND cp.caregiver_id = c.id
+       WHERE c.family_id = @family AND cp.device_id = ? AND c.ended_at IS NULL ORDER BY c.ends_at, c.name COLLATE NOCASE, c.id LIMIT ?`,
     )
     .all(deviceId, MAX_CAREGIVERS);
   if (!rows.length) return [];
@@ -237,8 +237,8 @@ export function getsHelpAsked(c: Caregiver, deviceId: string, askedAt: number, n
 export function helpCaregivers(db: DB, deviceId: string, now: number, askedAt: number): Caregiver[] {
   return db
     .prepare<[string, number, number], { id: string }>(
-      `SELECT c.id FROM caregivers c JOIN caregiver_phones cp ON cp.caregiver_id = c.id
-       WHERE cp.device_id = ? AND c.can_help = 1 AND c.ended_at IS NULL AND c.ends_at > ? AND cp.help_from <= ?`,
+      `SELECT c.id FROM caregivers c JOIN caregiver_phones cp ON cp.family_id = c.family_id AND cp.caregiver_id = c.id
+       WHERE c.family_id = @family AND cp.device_id = ? AND c.can_help = 1 AND c.ended_at IS NULL AND c.ends_at > ? AND cp.help_from <= ?`,
     )
     .all(deviceId, now, askedAt)
     .flatMap((r) => {

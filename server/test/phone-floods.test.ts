@@ -26,11 +26,11 @@ async function family() {
   const t = testServer();
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Alex's phone");
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
   const parent = { kind: "parent", parentId: sam.parent.id } as const;
   const requests = (list: Record<string, unknown>[]) => deviceCall(t, phone.token, "requests", { requests: list });
   const count = (where = "1") =>
-    t.deps.db.prepare<[string], { n: number }>(`SELECT COUNT(*) AS n FROM requests WHERE device_id = ? AND ${where}`).get(phone.deviceId)?.n ?? 0;
+    t.deps.server.prepare<[string], { n: number }>(`SELECT COUNT(*) AS n FROM requests WHERE device_id = ? AND ${where}`).get(phone.deviceId)?.n ?? 0;
   return { t, phone, ctx, parent, requests, count };
 }
 
@@ -61,7 +61,7 @@ describe("requests a phone sends", () => {
 
   it(`keep at most ${MAX_SETTLED_REQUESTS} that wait for no one: the phone's own go first, a parent's answers stay`, async () => {
     const { t, phone, ctx, parent, requests, count } = await family();
-    const before = databaseBytes(t.deps.db);
+    const before = databaseBytes(t.deps.server);
     // One a parent answers, before the flood.
     expect((await requests([{ id: "answered-000001", kind: "app", package: "com.example.trail", label: "Trail Maps", asked_at: t.now() }])).status).toBe(200);
     answerRequest(ctx(), phone.deviceId, "answered-000001", "declined", parent, "Not this week");
@@ -77,11 +77,11 @@ describe("requests a phone sends", () => {
     // 5 hours of 300: 1 waiting (the newest "asked again"), the rest settled, and only the newest settled are kept.
     expect(count("status = 'pending'")).toBe(1);
     expect(count(`status != 'pending'`)).toBe(MAX_SETTLED_REQUESTS);
-    expect(getRequest(t.deps.db, phone.deviceId, "answered-000001")).toMatchObject({ status: "declined", note: "Not this week" });
-    expect(getRequest(t.deps.db, phone.deviceId, "withdrawn-000001")).toBeNull();
-    expect(getRequest(t.deps.db, phone.deviceId, `withdrawn-${String(made).padStart(6, "0")}`)?.status).toBe("withdrawn");
+    expect(getRequest(t.db, phone.deviceId, "answered-000001")).toMatchObject({ status: "declined", note: "Not this week" });
+    expect(getRequest(t.db, phone.deviceId, "withdrawn-000001")).toBeNull();
+    expect(getRequest(t.db, phone.deviceId, `withdrawn-${String(made).padStart(6, "0")}`)?.status).toBe("withdrawn");
     // What the flood could add to the database is bounded: about a megabyte, not a megabyte a minute.
-    expect(databaseBytes(t.deps.db) - before).toBeLessThan(3_000_000);
+    expect(databaseBytes(t.deps.server) - before).toBeLessThan(3_000_000);
   });
 
   it("that arrive withdrawn count toward the help no parent has seen, and a help request is never held back by the hour's limit", async () => {
@@ -97,7 +97,7 @@ describe("requests a phone sends", () => {
     const flood = await requests(withdrawnHelp(50));
     expect(flood.status).toBe(429);
     expect(Number(flood.headers.get("retry-after"))).toBe(3600);
-    expect(unseenHelp(t.deps.db, phone.deviceId)).toHaveLength(MAX_UNSEEN_HELP);
+    expect(unseenHelp(t.db, phone.deviceId)).toHaveLength(MAX_UNSEEN_HELP);
     // A parent seeing them makes room again.
     markHelpSeen(ctx(), phone.deviceId, "help-000000", parent);
     expect((await requests([{ id: "help-real-0002", kind: "help", asked_at: t.now() }])).status).toBe(200);
@@ -115,15 +115,15 @@ describe("requests a phone sends", () => {
     t.advance(30 * DAY);
     answerRequest(ctx(), phone.deviceId, "request-0001", "approved", parent, null);
     t.advance(336 * DAY);
-    cleanUp(t.deps.db, t.now());
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0003")).toBeNull();
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")?.status).toBe("approved");
+    cleanUp(t.deps.server, t.now());
+    expect(getRequest(t.db, phone.deviceId, "request-0003")).toBeNull();
+    expect(getRequest(t.db, phone.deviceId, "request-0001")?.status).toBe("approved");
     // Still waiting: kept, however old.
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0002")?.status).toBe("pending");
+    expect(getRequest(t.db, phone.deviceId, "request-0002")?.status).toBe("pending");
     t.advance(30 * DAY);
-    cleanUp(t.deps.db, t.now());
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")).toBeNull();
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0004")?.kind).toBe("help");
+    cleanUp(t.deps.server, t.now());
+    expect(getRequest(t.db, phone.deviceId, "request-0001")).toBeNull();
+    expect(getRequest(t.db, phone.deviceId, "request-0004")?.kind).toBe("help");
     expect(count()).toBe(2);
   });
 });
@@ -137,7 +137,7 @@ describe("fixes a phone sends", () => {
     expect(limited.status).toBe(429);
     expect(await limited.json()).toMatchObject({ error: "rate_limited" });
     expect(Number(limited.headers.get("retry-after"))).toBe(3600);
-    const kept = () => t.deps.db.prepare<[string], { n: number }>("SELECT COUNT(*) AS n FROM fixes WHERE device_id = ?").get(phone.deviceId)?.n;
+    const kept = () => t.deps.server.prepare<[string], { n: number }>("SELECT COUNT(*) AS n FROM fixes WHERE device_id = ?").get(phone.deviceId)?.n;
     expect(kept()).toBe(600);
     // The same fixes sent again an hour on: kept then (the call answered 429 kept none of its new ones).
     t.advance(HOUR);
@@ -150,17 +150,17 @@ describe("fixes a phone sends", () => {
     const shared = fix({ reason: "help" });
     await requests([{ id: "help-0001", kind: "help", asked_at: t.now(), location: shared }]);
     const first = fix({ reason: "lost" });
-    saveLocations(t.deps.db, phone.deviceId, { fixes: [first], place_events: [] }, t.now());
+    saveLocations(t.db, phone.deviceId, { fixes: [first], place_events: [] }, t.now());
     for (let call = 0; call < MAX_KEPT_FIXES / 200 + 1; call++) {
       t.advance(1000);
-      saveLocations(t.deps.db, phone.deviceId, { fixes: Array.from({ length: 200 }, () => fix({ reason: "lost" })), place_events: [] }, t.now());
+      saveLocations(t.db, phone.deviceId, { fixes: Array.from({ length: 200 }, () => fix({ reason: "lost" })), place_events: [] }, t.now());
     }
-    const rows = t.deps.db.prepare<[string], { alone: number; withRequest: number }>(
+    const rows = t.deps.server.prepare<[string], { alone: number; withRequest: number }>(
       "SELECT SUM(request_id IS NULL) AS alone, SUM(request_id IS NOT NULL) AS withRequest FROM fixes WHERE device_id = ?",
     ).get(phone.deviceId);
     expect(rows).toEqual({ alone: MAX_KEPT_FIXES, withRequest: 1 });
-    expect(t.deps.db.prepare("SELECT 1 FROM fixes WHERE device_id = ? AND id = ?").get(phone.deviceId, first.id)).toBeUndefined();
-    expect(getRequest(t.deps.db, phone.deviceId, "help-0001")).toMatchObject({ fix: { id: shared.id } });
+    expect(t.deps.server.prepare("SELECT 1 FROM fixes WHERE device_id = ? AND id = ?").get(phone.deviceId, first.id)).toBeUndefined();
+    expect(getRequest(t.db, phone.deviceId, "help-0001")).toMatchObject({ fix: { id: shared.id } });
   });
 
   it(`arrivals and departures: at most ${MAX_KEPT_PLACE_EVENTS} kept, the oldest going first`, async () => {
@@ -171,9 +171,9 @@ describe("fixes a phone sends", () => {
     for (let call = 0; call < MAX_KEPT_PLACE_EVENTS / 200 + 1; call++) {
       t.advance(1000);
       const events = Array.from({ length: 200 }, () => ({ id: `event-${String(n++).padStart(6, "0")}`, place_id: place.id, kind: "arrived" as const, at: t.now(), fix_id: "fix-00001" }));
-      saveLocations(t.deps.db, phone.deviceId, { fixes: [], place_events: events }, t.now());
+      saveLocations(t.db, phone.deviceId, { fixes: [], place_events: events }, t.now());
     }
-    const ids = t.deps.db.prepare<[string], { id: string }>("SELECT id FROM place_events WHERE device_id = ? ORDER BY id").all(phone.deviceId).map((r) => r.id);
+    const ids = t.deps.server.prepare<[string], { id: string }>("SELECT id FROM place_events WHERE device_id = ? ORDER BY id").all(phone.deviceId).map((r) => r.id);
     expect(ids).toHaveLength(MAX_KEPT_PLACE_EVENTS);
     expect(ids[0]).toBe("event-000200");
   });
@@ -184,7 +184,7 @@ describe("usage days a phone sends", () => {
     const f = await family();
     setPhoneSettings(f.ctx(), f.phone.deviceId, { measure: true }, f.parent);
     const send = (days: unknown[]) => deviceCall(f.t, f.phone.token, "usage", { days });
-    const stored = () => usageDays(f.t.deps.db, f.phone.deviceId).map((d) => [d.day, d.zone]);
+    const stored = () => usageDays(f.t.db, f.phone.deviceId).map((d) => [d.day, d.zone]);
     return { ...f, send, stored };
   }
   const day = (date: string, zone = "America/New_York") => ({ day: date, zone, as_of: T0, complete: false, screen_minutes: 5, unlocks: 1, by_hour: Array(24).fill(0), apps: [], gaps: [] });
@@ -211,15 +211,15 @@ describe("usage days a phone sends", () => {
     expect(stored().map(([, z]) => z).sort()).toEqual(["zone-1", "zone-2", "zone-3"]);
     // One of the three sent again still replaces what's kept.
     expect((await send([{ ...day("2026-11-16", "zone-2"), as_of: T0 + HOUR, screen_minutes: 9 }])).status).toBe(200);
-    expect(usageDays(t.deps.db, phone.deviceId).find((d) => d.zone === "zone-2")?.screenMinutes).toBe(9);
+    expect(usageDays(t.db, phone.deviceId).find((d) => d.zone === "zone-2")?.screenMinutes).toBe(9);
   });
 
   it("the hourly clean-up deletes a day dated in the future that was kept before", async () => {
     const { t, phone, stored } = await measuring();
-    t.deps.db
-      .prepare("INSERT INTO usage_days (device_id, day, zone, as_of, complete, screen_minutes, unlocks, by_hour, gaps, received_at) VALUES (?, '2999-12-31', 'UTC', 0, 1, 10, 1, '[]', '[]', 0)")
+    t.db
+      .prepare("INSERT INTO usage_days (family_id, device_id, day, zone, as_of, complete, screen_minutes, unlocks, by_hour, gaps, received_at) VALUES (@family, ?, '2999-12-31', 'UTC', 0, 1, 10, 1, '[]', '[]', 0)")
       .run(phone.deviceId);
-    cleanUp(t.deps.db, t.now());
+    cleanUp(t.deps.server, t.now());
     expect(stored()).toEqual([]);
   });
 });
@@ -230,12 +230,12 @@ describe("app changes and app lists a phone sends", () => {
     const { t, phone } = f;
     const events = (list: unknown[]) => deviceCall(t, phone.token, "events", { events: list });
     const inventory = (body: unknown) => deviceCall(t, phone.token, "inventory", body);
-    const rows = (table: string, where = "1") => t.deps.db.prepare<[string], { n: number }>(`SELECT COUNT(*) AS n FROM ${table} WHERE device_id = ? AND ${where}`).get(phone.deviceId)?.n ?? 0;
+    const rows = (table: string, where = "1") => t.deps.server.prepare<[string], { n: number }>(`SELECT COUNT(*) AS n FROM ${table} WHERE device_id = ? AND ${where}`).get(phone.deviceId)?.n ?? 0;
     // The phone's first app list: the baseline, which records no changes.
     expect((await inventory(snapshot(["com.example.chess", "com.example.maps", ...more].map((name) => pkg(name)), t.now()))).status).toBe(200);
     /** The apps as the server has them now, as the phone would list them. */
     const asKept = () =>
-      t.deps.db
+      t.deps.server
         .prepare<[string], { package: string; version_code: number; first_install_time: number; last_update_time: number }>(
           "SELECT package, version_code, first_install_time, last_update_time FROM apps WHERE device_id = ? AND present = 1 ORDER BY package",
         )
@@ -288,26 +288,26 @@ describe("app changes and app lists a phone sends", () => {
   it(`keep at most ${APP_LIMITS.changes} app changes in all: the ones that arrived first go`, async () => {
     const { t, phone, events, rows } = await apps();
     // A year of changes already kept, made up straight in the database.
-    const insert = t.deps.db.prepare(
-      "INSERT INTO app_events (device_id, id, kind, package, label, detected_at, detection, backfilled, received_at, at) VALUES (?, ?, 'updated', 'com.example.chess', 'Chess', ?, 'broadcast', 0, ?, ?)",
+    const insert = t.db.prepare(
+      "INSERT INTO app_events (family_id, device_id, id, kind, package, label, detected_at, detection, backfilled, received_at, at) VALUES (@family, ?, ?, 'updated', 'com.example.chess', 'Chess', ?, 'broadcast', 0, ?, ?)",
     );
-    t.deps.db.transaction(() => {
+    t.deps.server.transaction(() => {
       for (let i = 0; i < APP_LIMITS.changes; i++) insert.run(phone.deviceId, `old-${String(i).padStart(6, "0")}`, T0 - DAY + i, T0 - DAY + i, T0 - DAY + i);
     })();
     const fresh = updates(10, ["com.example.chess", "com.example.maps"]);
     expect((await events(fresh)).status).toBe(200);
     expect(rows("app_events")).toBe(APP_LIMITS.changes);
-    const kept = t.deps.db.prepare<[string], { id: string }>("SELECT id FROM app_events WHERE device_id = ? ORDER BY received_at, rowid LIMIT 1").get(phone.deviceId);
+    const kept = t.deps.server.prepare<[string], { id: string }>("SELECT id FROM app_events WHERE device_id = ? ORDER BY received_at, rowid LIMIT 1").get(phone.deviceId);
     expect(kept?.id).toBe("old-000010");
     expect(rows("app_events", `id IN (${fresh.map((e) => `'${e.id}'`).join(", ")})`)).toBe(10);
   });
 
   it(`at most ${APP_LIMITS.present} apps on the phone: a change that would add one more isn't kept`, async () => {
     const { t, phone, events, rows } = await apps();
-    const insert = t.deps.db.prepare(
-      "INSERT INTO apps (device_id, package, label, version_code, present, first_seen_at, install_seen_at) VALUES (?, ?, 'Made up', 1, 1, ?, ?)",
+    const insert = t.db.prepare(
+      "INSERT INTO apps (family_id, device_id, package, label, version_code, present, first_seen_at, install_seen_at) VALUES (@family, ?, ?, 'Made up', 1, 1, ?, ?)",
     );
-    t.deps.db.transaction(() => {
+    t.deps.server.transaction(() => {
       for (let i = rows("apps", "present = 1"); i < APP_LIMITS.present; i++) insert.run(phone.deviceId, `com.example.many${i}`, T0, T0);
     })();
     const install = event("installed", "com.example.onemore");
@@ -323,17 +323,17 @@ describe("app changes and app lists a phone sends", () => {
   it(`keep at most ${APP_LIMITS.removed} apps that aren't on the phone any more, besides every one a parent decided on or reviewed`, async () => {
     const { t, phone, ctx, parent, inventory, rows } = await apps();
     // Two removed long ago that a parent blocked and reviewed, then a flood of made-up removed apps.
-    const insert = t.deps.db.prepare(
-      "INSERT INTO apps (device_id, package, label, version_code, present, first_seen_at, install_seen_at, removed_at) VALUES (?, ?, 'Made up', 1, 0, ?, ?, ?)",
+    const insert = t.db.prepare(
+      "INSERT INTO apps (family_id, device_id, package, label, version_code, present, first_seen_at, install_seen_at, removed_at) VALUES (@family, ?, ?, 'Made up', 1, 0, ?, ?, ?)",
     );
-    t.deps.db.transaction(() => {
+    t.deps.server.transaction(() => {
       insert.run(phone.deviceId, "com.example.blocked", T0 - 2 * DAY, T0 - 2 * DAY, T0 - 2 * DAY);
       insert.run(phone.deviceId, "com.example.reviewed", T0 - 2 * DAY, T0 - 2 * DAY, T0 - 2 * DAY);
       for (let i = 0; i < APP_LIMITS.removed; i++) insert.run(phone.deviceId, `com.example.gone${String(i).padStart(4, "0")}`, T0 - DAY, T0 - DAY, T0 - DAY + i);
     })();
     decideApp(ctx(), phone.deviceId, "com.example.blocked", "blocked", parent);
-    t.deps.db
-      .prepare("INSERT INTO reviews (device_id, package, reviewed_at, parent_id, via, note, version_code, permissions) VALUES (?, 'com.example.reviewed', ?, ?, 'web', 'Fine for now', 1, '[]')")
+    t.db
+      .prepare("INSERT INTO reviews (family_id, device_id, package, reviewed_at, parent_id, via, note, version_code, permissions) VALUES (@family, ?, 'com.example.reviewed', ?, ?, 'web', 'Fine for now', 1, '[]')")
       .run(phone.deviceId, T0 - 2 * DAY, parent.parentId);
     // The phone's next list: maps removed, one more that isn't on the phone any more.
     expect((await inventory(snapshot([pkg("com.example.chess")], t.now()))).status).toBe(200);
@@ -347,8 +347,8 @@ describe("app changes and app lists a phone sends", () => {
 
   it(`keep the record of the newest ${APP_LIMITS.lists} app lists`, async () => {
     const { t, phone, inventory, rows } = await apps();
-    const insert = t.deps.db.prepare("INSERT INTO snapshots (device_id, snapshot_id, taken_at, package_count, received_at, backfilled) VALUES (?, ?, ?, 2, ?, 0)");
-    t.deps.db.transaction(() => {
+    const insert = t.db.prepare("INSERT INTO snapshots (family_id, device_id, snapshot_id, taken_at, package_count, received_at, backfilled) VALUES (@family, ?, ?, ?, 2, ?, 0)");
+    t.deps.server.transaction(() => {
       // With the baseline, as many as are kept.
       for (let i = 0; i < APP_LIMITS.lists - 1; i++) insert.run(phone.deviceId, `old-list-${String(i).padStart(5, "0")}`, T0 - DAY + i, T0 - DAY + i);
     })();

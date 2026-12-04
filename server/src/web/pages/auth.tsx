@@ -1,7 +1,9 @@
 import type { FC } from "hono/jsx";
 import { PASSWORD_MIN } from "../../auth/parents.js";
+import type { SignupState } from "../../auth/signup.js";
 import { timeZones } from "../../time.js";
 import { Csrf, Layout, Notice, type View } from "../ui.js";
+import { DOCS } from "./add.js";
 
 const PasswordFields: FC<{ label?: string }> = ({ label = "Password" }) => (
   <>
@@ -130,7 +132,15 @@ export const SetupPage: FC<{ view: View; token: string; error?: string; values?:
   );
 };
 
-export const LoginPage: FC<{ view: View; error?: string; username?: string; next?: string; google?: boolean }> = ({ view, error, username, next, google = false }) => (
+/** `signup`: the server hosts families (BELAY_SIGNUP open or invite), so its landing page has sign-up. */
+export const LoginPage: FC<{ view: View; error?: string; username?: string; next?: string; google?: boolean; signup?: boolean }> = ({
+  view,
+  error,
+  username,
+  next,
+  google = false,
+  signup = false,
+}) => (
   <Layout view={view} title="Sign in" narrow>
     <h1>Sign in to Belay</h1>
     {error && <Notice kind="error">{error}</Notice>}
@@ -151,12 +161,121 @@ export const LoginPage: FC<{ view: View; error?: string; username?: string; next
       <input id="password" type="password" name="password" autocomplete="current-password" required />
       <button type="submit">Sign in</button>
     </form>
+    {signup && (
+      <p class="small">
+        New here? <a href="/">Start your family's Belay</a>.
+      </p>
+    )}
     <p class="muted small">Forgot your password? Whoever runs the server can reset it (see docs/server.md).</p>
     <p class="muted small">
       Looking after a phone for a while, as a caregiver? <a href="/care/login">Sign in here</a>.
     </p>
   </Layout>
 );
+
+/** What the landing page offers (auth/signup.ts), from the server's settings (config.ts's hosting). */
+export interface SignUpOffer {
+  state: SignupState;
+  /** BELAY_OPERATOR: who runs the server. */
+  operator: string;
+  privacy: string | null;
+  terms: string | null;
+  /** An operator's one-time sign-up link this visitor opened, where sign-up is by invitation. */
+  link: string | null;
+  /** Sign up with Google's form: only where sign-up is open, on a server with a Google client. */
+  google: boolean;
+}
+
+/** Why a visitor can't sign up now, by the landing page's state. */
+const NO_SIGNUP: Record<Exclude<SignupState, "open" | "closed">, (operator: string) => string> = {
+  invite: (operator) => `Sign-up on this server is by invitation: ask ${operator} for a sign-up link.`,
+  full: (operator) => `This server has as many families as ${operator} can take right now, so sign-up is closed. Try again later, or run a server of your own.`,
+  not_set_up: (operator) => `Sign-up opens once ${operator} has set this server up. Try again later.`,
+};
+
+/**
+ * The landing page, for a visitor on a server that hosts families (docs/design/hosted-belay.md,
+ * "Sign-up"): what Belay is, who runs this server and that they hold every family's data, their
+ * privacy policy and terms, then the two ways to start a family, side by side: a username and
+ * password (Belay works fully without Google), and Google, where sign-up is open.
+ */
+export const SignUpPage: FC<{ view: View; offer: SignUpOffer; error?: string; values?: Record<string, string> }> = ({ view, offer, error, values = {} }) => {
+  const { operator, privacy, terms, link, state } = offer;
+  const canSignUp = state === "open" || (state === "invite" && link !== null);
+  return (
+    <Layout view={view} title="Sign up">
+      <h1>Belay</h1>
+      <p>
+        Parental controls for a kid's first Android phone. New apps can wait for a parent's OK, websites can be filtered, and the settings that would
+        undo Belay are locked. You manage it on these pages, or by asking your own AI app, like Claude. The phone always tells your kid that it's
+        managed, and exactly what you can see.
+      </p>
+
+      <h2>Who runs this server</h2>
+      <div class="card">
+        <p>
+          <strong>{operator}</strong> runs this server, and holds every family's data on it: your kid's phone and its apps, what your kid asks you
+          for, and, if you turn them on, where the phone is, its calls, its screen time and the websites its apps look up. {operator} can read it
+          all, as whoever runs a server can.
+        </p>
+        <p>
+          Belay keeps each family's data apart from every other family's, and the server sends it to no one else in a form they can read: notices
+          to your browser are end-to-end encrypted, and an AI app you connect reads only what you allow it to.
+        </p>
+        <p>
+          Would you rather no one else held your family's data? Belay is free and open source: you can <a href={`${DOCS}/server.md`}>run a server of
+          your own</a>.
+        </p>
+        {(privacy || terms) && (
+          <p>
+            Read {operator}'s {privacy && <a href={privacy}>privacy policy</a>}
+            {privacy && terms && " and "}
+            {terms && <a href={terms}>terms</a>} first: signing up means you agree to {privacy && terms ? "them" : "it"}.
+          </p>
+        )}
+      </div>
+
+      <h2>Start your family's Belay</h2>
+      {error && <Notice kind="error">{error}</Notice>}
+      {!canSignUp && state !== "closed" && <Notice kind="warn">{NO_SIGNUP[state](operator)}</Notice>}
+      {canSignUp && (
+        <>
+          <p>You'll be the family's first parent. Add a second parent later, in Settings. Then Getting started walks you through adding your kid's phone.</p>
+          <div class="cards">
+            <form class="stack card" method="post" action={link ? `/signup/${link}` : "/signup"}>
+              <h3>With a username and password</h3>
+              <NameField id="name" value={values.name} placeholder="Sam" />
+              <UsernameField value={values.username} />
+              <PasswordFields />
+              <TimeZoneField id="timezone" value={values.timezone} />
+              <button type="submit">Sign up</button>
+            </form>
+            {offer.google && state === "open" && (
+              <form class="stack card" method="post" action="/signup/google">
+                <h3>With Google</h3>
+                <NameField id="g-name" value={values.name} placeholder="Sam" />
+                <TimeZoneField id="g-timezone" value={values.timezone} />
+                <GoogleButton label="Sign up with Google" />
+                <p class="muted small">
+                  Google asks which of your accounts to use: your own, never one that's on your kid's phone. From then on you sign in with it, with no
+                  password to remember. Belay keeps that account's email address and Google's id for it, nothing else from Google. A Google account
+                  that's a parent's here already signs that parent in instead.
+                </p>
+              </form>
+            )}
+          </div>
+          <TimeZoneList />
+        </>
+      )}
+      <p class="small">
+        Signed up already? <a href="/login">Sign in</a>.
+      </p>
+      <p class="muted small">
+        Looking after a phone for a while, as a caregiver? <a href="/care/login">Sign in here</a>.
+      </p>
+    </Layout>
+  );
+};
 
 /** A second parent's invite. With Sign in with Google (`google`), as the setup page: their name goes with them to Google. */
 export const InvitePage: FC<{ view: View; token: string; error?: string; values?: Record<string, string>; google?: boolean; passwordForm?: boolean }> = ({

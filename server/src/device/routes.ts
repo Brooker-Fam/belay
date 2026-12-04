@@ -1,10 +1,11 @@
 /** The device API: what the agent on the phone calls (docs/protocol.md). No CORS, no cookies. */
 import { createReadStream } from "node:fs";
 import { Readable } from "node:stream";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { audit } from "../audit.js";
 import { normalizeCode, sha256 } from "../crypto.js";
+import { type DB, familyDb } from "../db.js";
 import type { Deps } from "../deps.js";
 import { offeredFile } from "../family/agent.js";
 import { saveCallRecords, withoutAlwaysAllowed } from "../family/calls/records.js";
@@ -22,6 +23,7 @@ import { notifyCaregivers } from "../family/caregivers/push.js";
 import { helpNotice, notifyParents, placeNotice, recoveryUsedNotice, requestsNotice, updateFailedNotice } from "../push.js";
 import type { Verdict } from "../ratelimit.js";
 import { getSettings } from "../settings.js";
+import { familyOf } from "../tenancy.js";
 import { formatDateTime, formatTime } from "../time.js";
 import { applyEvents, applyInventory } from "./apps.js";
 import { enroll } from "./enroll.js";
@@ -46,11 +48,31 @@ interface PhoneRow {
   name: string;
 }
 
-type DeviceEnv = { Bindings: Bindings; Variables: { phone: PhoneRow } };
+/** `db`: the phone's family's handle, set with `phone` by the token check (phoneFam, below). */
+type DeviceEnv = { Bindings: Bindings; Variables: { phone: PhoneRow; db: DB } };
 
-type ErrorCode = "invalid_request" | "invalid_code" | "invalid_token" | "not_found" | "too_large" | "rate_limited";
+/**
+ * The phone's family's handle (tenancy.ts): a phone reads and changes only its own family, and
+ * nothing of another family is reachable from it.
+ */
+function phoneFam(c: Context<DeviceEnv>): DB {
+  const db = c.get("db") as DB | undefined;
+  if (!db) throw new Error("A phone's call needs its family");
+  return db;
+}
 
-function fail(status: 400 | 401 | 404 | 413 | 429, error: ErrorCode, description: string, retryAfter?: number): Response {
+type ErrorCode = "invalid_request" | "invalid_code" | "invalid_token" | "not_found" | "too_large" | "rate_limited" | "unavailable";
+
+/**
+ * How long a phone whose family the operator turned off waits before trying again (503, docs/
+ * protocol.md). Not 401: that would disconnect the phone for good, and turning a family off is
+ * meant to be undone.
+ */
+const FAMILY_OFF_RETRY_SECONDS = 3600;
+const FAMILY_OFF_WORDS = "This family's Belay is turned off by the server's operator. The phone keeps its rules and tries again later.";
+const NOT_CONNECTED = "This phone isn't connected to Belay. A parent can reconnect it from the parent page.";
+
+function fail(status: 400 | 401 | 404 | 413 | 429 | 503, error: ErrorCode, description: string, retryAfter?: number): Response {
   const headers = new Headers({ "content-type": "application/json", "cache-control": "no-store" });
   if (retryAfter !== undefined) headers.set("retry-after", String(retryAfter));
   if (status === 401) headers.set("www-authenticate", 'Bearer error="invalid_token"');
@@ -75,10 +97,10 @@ const isCalls = (method: string, path: string) => method === "POST" && path.ends
 const isNetwork = (method: string, path: string) => method === "POST" && path.endsWith("/network");
 
 export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
-  const { db, limits } = deps;
+  const { limits } = deps;
   const app = new Hono<DeviceEnv>();
 
-  const saveFacts = (phone: PhoneRow, device: Device, now: number) => {
+  const saveFacts = (db: DB, phone: PhoneRow, device: Device, now: number) => {
     const done = receiveReport(
       {
         db,
@@ -91,7 +113,7 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
       device,
     );
     // Once per update offered: the report's news, in the server's words.
-    for (const tell of done.result.tell) notifyParents(deps, tell.kind === "update_failed" ? updateFailedNotice(phone, tell.version) : recoveryUsedNotice(phone));
+    for (const tell of done.result.tell) notifyParents(deps, db, tell.kind === "update_failed" ? updateFailedNotice(phone, tell.version) : recoveryUsedNotice(phone));
     // A check the phone couldn't do (or got too late) is answered too: whoever waits on it stops now.
     if (done.result.checks.length > 0) deps.fixWaiters.arrived(phone.id);
   };
@@ -105,8 +127,12 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
     if (!body.ok) return fail(400, "invalid_request", body.description);
     const now = deps.now();
     const code = normalizeCode(body.value.code);
-    const enrolled = code ? enroll(db, code, body.value.device, now) : null;
-    if (!enrolled) {
+    // The code's family (tenancy.ts): the phone joins that family, and only it.
+    const family = code ? familyOf.enrollmentCode(deps.server, code) : null;
+    if (family?.disabled) return fail(400, "invalid_code", "This family's Belay is turned off by the server's operator, so no phone can join it now.");
+    const db = family ? familyDb(deps.server, family.id) : null;
+    const enrolled = code && db ? enroll(db, code, body.value.device, now) : null;
+    if (!enrolled || !db) {
       limits.enrollPerClient.hit(client);
       limits.enrollGlobal.hit("all");
       return fail(400, "invalid_code", "That code is wrong, already used, or expired. Make a new one on the Add a phone page.");
@@ -122,10 +148,15 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
   // Everything else needs the device token.
   app.use("*", async (c, next) => {
     const token = bearerToken(c.req.header("authorization"));
-    const phone = token
-      ? db.prepare<[string], PhoneRow>("SELECT id, name FROM devices WHERE token_hash = ? AND revoked_at IS NULL").get(sha256(token))
-      : undefined;
-    if (!phone) return fail(401, "invalid_token", "This phone isn't connected to Belay. A parent can reconnect it from the parent page.");
+    // The token's family (tenancy.ts), then the phone within that family only.
+    const family = familyOf.phone(deps.server, token);
+    if (family?.disabled) return fail(503, "unavailable", FAMILY_OFF_WORDS, FAMILY_OFF_RETRY_SECONDS);
+    const db = family ? familyDb(deps.server, family.id) : null;
+    const phone =
+      token && db
+        ? db.prepare<[string], PhoneRow>("SELECT id, name FROM devices WHERE devices.family_id = @family AND token_hash = ? AND revoked_at IS NULL").get(sha256(token))
+        : undefined;
+    if (!phone || !db) return fail(401, "invalid_token", NOT_CONNECTED);
     const limiter = isPolicyPoll(c.req.method, c.req.path)
       ? limits.policyPerPhone
       : isDownload(c.req.path)
@@ -138,24 +169,27 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
     const verdict = limiter.hit(phone.id);
     if (!verdict.ok) return fail(429, "rate_limited", "Too many requests", verdict.retryAfterSeconds);
     c.set("phone", phone);
+    c.set("db", db);
     return next();
   });
 
   app.post("/checkin", limit(LIMITS.checkinBytes), async (c) => {
+    const db = phoneFam(c);
     const body = await readJson(c, CheckinRequest);
     if (!body.ok) return fail(400, "invalid_request", body.description);
     const now = deps.now();
-    saveFacts(c.var.phone, body.value.status, now);
-    db.prepare("UPDATE devices SET last_checkin_at = ? WHERE id = ?").run(now, c.var.phone.id);
+    saveFacts(db, c.var.phone, body.value.status, now);
+    db.prepare("UPDATE devices SET last_checkin_at = ? WHERE devices.family_id = @family AND id = ?").run(now, c.var.phone.id);
     return c.json({ server_time: now, policy: buildPolicy(db, c.var.phone.id, now) });
   });
 
   app.post("/inventory", limit(LIMITS.inventoryBytes), async (c) => {
+    const db = phoneFam(c);
     const body = await readJson(c, InventoryRequest);
     if (!body.ok) return fail(400, "invalid_request", body.description);
     const now = deps.now();
     const phone = c.var.phone;
-    saveFacts(phone, body.value.device, now);
+    saveFacts(db, phone, body.value.device, now);
     // App changes kept this hour, the phone's own and found in its lists: past that, a list still updates the apps.
     const result = applyInventory(db, phone.id, body.value, now, { budget: limits.appChangesPerPhone.remaining(phone.id) });
     if (result.backfilled) limits.appChangesPerPhone.hit(phone.id, result.backfilled);
@@ -169,11 +203,12 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
    * requests behind it: its next app list records what it changed, as found by snapshot.
    */
   app.post("/events", limit(LIMITS.eventsBytes), async (c) => {
+    const db = phoneFam(c);
     const body = await readJson(c, EventsRequest);
     if (!body.ok) return fail(400, "invalid_request", body.description);
     const now = deps.now();
     const phone = c.var.phone;
-    db.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?").run(now, phone.id);
+    db.prepare("UPDATE devices SET last_seen_at = ? WHERE devices.family_id = @family AND id = ?").run(now, phone.id);
     const result = applyEvents(db, phone.id, body.value.events, now, { budget: limits.appChangesPerPhone.remaining(phone.id) });
     if (result.kept) limits.appChangesPerPhone.hit(phone.id, result.kept);
     const notKept = result.accepted - result.kept;
@@ -186,6 +221,7 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
    * the request up to `wait` seconds for a change, then answers 204.
    */
   app.get("/policy", async (c) => {
+    const db = phoneFam(c);
     const query = PolicyQuery.safeParse(c.req.query());
     if (!query.success) {
       const issue = query.error.issues[0];
@@ -196,23 +232,34 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
     const wait = query.data.wait ?? 0;
     const phone = c.var.phone;
     const now = deps.now();
-    db.prepare("UPDATE devices SET last_seen_at = ?, policy_have = ?, policy_asked_at = ? WHERE id = ?").run(now, have >= 0 ? have : null, now, phone.id);
+    db.prepare("UPDATE devices SET last_seen_at = ?, policy_have = ?, policy_asked_at = ? WHERE devices.family_id = @family AND id = ?").run(now, have >= 0 ? have : null, now, phone.id);
     c.header("Cache-Control", "no-store");
     const answer = () => {
       const at = deps.now();
       return c.json({ server_time: at, policy: buildPolicy(db, phone.id, at) });
     };
     if (policyVersion(db, phone.id) !== have) return answer();
-    if (wait > 0 && (await deps.waiters.wait(phone.id, have, wait * 1000, c.req.raw.signal))) return answer();
+    if (wait > 0 && (await deps.waiters.wait(phone.id, have, wait * 1000, c.req.raw.signal))) {
+      // The phone as its token finds it now: one disconnected, or whose family was deleted or turned
+      // off, while it waited is answered as its next request would be. Never with a policy built
+      // from nothing, which would lift its rules (a phone takes any other version).
+      const still = familyOf.phone(deps.server, bearerToken(c.req.header("authorization")));
+      if (still?.disabled) return fail(503, "unavailable", FAMILY_OFF_WORDS, FAMILY_OFF_RETRY_SECONDS);
+      if (!still || !db.prepare("SELECT 1 FROM devices WHERE devices.family_id = @family AND id = ? AND revoked_at IS NULL").get(phone.id)) {
+        return fail(401, "invalid_token", NOT_CONNECTED);
+      }
+      return answer();
+    }
     return c.body(null, 204);
   });
 
   app.post("/requests", limit(LIMITS.requestsBytes), async (c) => {
+    const db = phoneFam(c);
     const body = await readJson(c, RequestsRequest);
     if (!body.ok) return fail(400, "invalid_request", body.description);
     const now = deps.now();
     const phone = c.var.phone;
-    db.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?").run(now, phone.id);
+    db.prepare("UPDATE devices SET last_seen_at = ? WHERE devices.family_id = @family AND id = ?").run(now, phone.id);
     const ctx = {
       db,
       now,
@@ -259,8 +306,8 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
     // "I need help" is urgent: each one, at once, to every parent, apart from the other notices' limit, and
     // (Phase 12) to each caregiver who gets this phone's help requests now, if their help began by when the kid asked.
     const tell = (notice: ReturnType<typeof helpNotice>, askedAt: number) => {
-      notifyParents(deps, notice);
-      notifyCaregivers(deps, phone.id, notice, askedAt);
+      notifyParents(deps, db, notice);
+      notifyCaregivers(deps, db, phone.id, notice, askedAt);
     };
     for (const h of saved.created.filter((r) => r.kind === "help")) {
       if (limits.helpNoticesPerPhone.hit(phone.id).ok) tell(helpNotice(phone.name, { reason: h.reason, shared: h.shared === true, withdrawn: h.withdrawn === true }), h.askedAt);
@@ -271,7 +318,7 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
     // A few notices an hour per phone at most: a burst of requests still shows on the parent page.
     // Asking again for what's already waiting isn't news, and nor is one withdrawn before it arrived.
     const fresh = saved.created.flatMap((r) => (r.kind !== "help" && !r.again && !r.withdrawn ? [{ ...r, kind: r.kind }] : []));
-    if (fresh.length && limits.noticesPerPhone.hit(phone.id).ok) notifyParents(deps, requestsNotice(phone.name, fresh, (id) => limitNames.get(id) ?? null));
+    if (fresh.length && limits.noticesPerPhone.hit(phone.id).ok) notifyParents(deps, db, requestsNotice(phone.name, fresh, (id) => limitNames.get(id) ?? null));
     if (saved.refused) return fail(429, "rate_limited", "Too many requests are waiting for a parent already", 3600);
     if (saved.limited) {
       const wait = limits.requestsPerPhone.check(phone.id);
@@ -287,11 +334,12 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
    * At most 600 new ones kept an hour per phone: past that, 429, and the phone sends them again.
    */
   app.post("/locations", limit(LIMITS.locationsBytes), async (c) => {
+    const db = phoneFam(c);
     const body = await readJson(c, LocationsRequest);
     if (!body.ok) return fail(400, "invalid_request", body.description);
     const now = deps.now();
     const phone = c.var.phone;
-    db.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?").run(now, phone.id);
+    db.prepare("UPDATE devices SET last_seen_at = ? WHERE devices.family_id = @family AND id = ?").run(now, phone.id);
     // New fixes and arrivals this hour: what's past the limit waits for the phone to send it again.
     const saved = saveLocations(db, phone.id, body.value, now, { budget: limits.locationsPerPhone.remaining(phone.id) });
     if (saved.stored) limits.locationsPerPhone.hit(phone.id, saved.stored);
@@ -303,7 +351,7 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
       if (!e.notify || !limits.placeNotices.hit(`${phone.id} ${e.placeId} ${e.kind}`).ok) continue;
       markNotified(db, phone.id, e.id, now);
       const late = now - e.at > 10 * 60_000 ? (now - e.at > 12 * 3_600_000 ? formatDateTime(e.at, tz) : formatTime(e.at, tz)) : null;
-      notifyParents(deps, placeNotice(phone, e.placeName, e.kind, late));
+      notifyParents(deps, db, placeNotice(phone, e.placeName, e.kind, late));
     }
     if (saved.limited) {
       const wait = limits.locationsPerPhone.check(phone.id);
@@ -320,6 +368,7 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
    * only that it happened, never the number or the phone.
    */
   app.post("/calls", limit(LIMITS.callsBytes), async (c) => {
+    const db = phoneFam(c);
     const raw = await readJsonBody(c);
     if (!raw.ok) return fail(400, "invalid_request", raw.description);
     const { body, neverKept: taken } = withoutAlwaysAllowed(raw.value);
@@ -328,7 +377,7 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
     const empty = Array.isArray((body as { calls?: unknown }).calls) && (body as { calls: unknown[] }).calls.length === 0;
     const checked = empty && taken > 0 ? null : checkJson(CallsRequest, body);
     if (checked && !checked.ok) return fail(400, "invalid_request", checked.description);
-    db.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?").run(now, phone.id);
+    db.prepare("UPDATE devices SET last_seen_at = ? WHERE devices.family_id = @family AND id = ?").run(now, phone.id);
     const saved = checked ? saveCallRecords(db, phone.id, checked.value.calls, now) : { accepted: 0, stored: 0, dropped: 0, neverKept: 0 };
     const neverKept = taken + saved.neverKept;
     if (neverKept > 0) {
@@ -349,6 +398,7 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
    * sends them, and the log's time would say when). Rate limited per phone apart from its other calls.
    */
   app.post("/network", limit(LIMITS.networkBytes), async (c) => {
+    const db = phoneFam(c);
     const raw = await readJsonBody(c);
     if (!raw.ok) return fail(400, "invalid_request", raw.description);
     const phone = c.var.phone;
@@ -356,7 +406,7 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
     const checked = checkJson(NetworkRequest, body);
     if (!checked.ok) return fail(400, "invalid_request", checked.description);
     const now = deps.now();
-    db.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?").run(now, phone.id);
+    db.prepare("UPDATE devices SET last_seen_at = ? WHERE devices.family_id = @family AND id = ?").run(now, phone.id);
     const never = neverBlockedOn(db, phone.id);
     const saved = saveNetworkDays(db, phone.id, checked.value.days, now, {
       keep: (pkg) => never(pkg) === null,
@@ -375,11 +425,12 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
    * with Android's own.
    */
   app.post("/mobile-data", limit(LIMITS.mobileDataBytes), async (c) => {
+    const db = phoneFam(c);
     const body = await readJson(c, MobileDataRequest);
     if (!body.ok) return fail(400, "invalid_request", body.description);
     const now = deps.now();
     const phone = c.var.phone;
-    db.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?").run(now, phone.id);
+    db.prepare("UPDATE devices SET last_seen_at = ? WHERE devices.family_id = @family AND id = ?").run(now, phone.id);
     const never = neverBlockedOn(db, phone.id);
     const saved = saveMobileDataDays(db, phone.id, body.value.days, now, {
       never: (pkg) => never(pkg) !== null,
@@ -396,11 +447,12 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
    * can't have been counted yet, one older than the family keeps, or a date in a fourth zone.
    */
   app.post("/usage", limit(LIMITS.usageBytes), async (c) => {
+    const db = phoneFam(c);
     const body = await readJson(c, UsageRequest);
     if (!body.ok) return fail(400, "invalid_request", body.description);
     const now = deps.now();
     const phone = c.var.phone;
-    db.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?").run(now, phone.id);
+    db.prepare("UPDATE devices SET last_seen_at = ? WHERE devices.family_id = @family AND id = ?").run(now, phone.id);
     const never = neverBlockedOn(db, phone.id);
     const saved = saveUsage(db, phone.id, body.value.days, now, {
       measure: phoneRow(db, phone.id).settings.measure,
@@ -416,12 +468,13 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
    * the server has: only the one the policy offers this phone now.
    */
   app.get("/agent/:file", async (c) => {
+    const db = phoneFam(c);
     const sha256 = /^([0-9a-f]{64})\.apk$/.exec(c.req.param("file"))?.[1];
     const phone = c.var.phone;
     const now = deps.now();
     const file = sha256 ? await offeredFile(db, deps.config.agentsDir, phone.id, sha256) : null;
     if (!sha256 || !file) return fail(404, "not_found", "That isn't the version of Belay offered to this phone");
-    db.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?").run(now, phone.id);
+    db.prepare("UPDATE devices SET last_seen_at = ? WHERE devices.family_id = @family AND id = ?").run(now, phone.id);
     const etag = `"${sha256}"`;
     const headers = new Headers({
       "content-type": "application/vnd.android.package-archive",

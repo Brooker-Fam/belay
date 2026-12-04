@@ -1,8 +1,9 @@
 # Running the Belay server
 
 The server keeps the family's data, talks to the phones, serves the parent pages and the
-MCP interface. One server is for one family. It's a single Docker image with a SQLite
-database in `/data`.
+MCP interface. One server is for one family, unless whoever runs it turns on
+[hosting families](#hosting-families), each walled off from the others. It's a single Docker
+image with a SQLite database in `/data`.
 
 Setting Belay up for the first time? [guide.md](guide.md) is the whole path for a parent, from
 a used Pixel 8 to the first day and the years after, and links back here for the details. Just
@@ -212,6 +213,11 @@ HTTPS ends at Fly's proxy, so Fly can see the traffic as well as the disk.
 | `BELAY_GOOGLE_CLIENT_ID` | none | With `BELAY_GOOGLE_CLIENT_SECRET`, turns on [Sign in with Google](#sign-in-with-google) for parents: the client ID of the family's own Google OAuth client, like `1234567890-abc123.apps.googleusercontent.com`. Without both, nothing changes. |
 | `BELAY_GOOGLE_CLIENT_SECRET` | none | That client's secret. Prefer the `_FILE` form. With only one of the two, or one that can't be used, Sign in with Google stays off and the server's log says why when it starts; everything else works as before. |
 | `BELAY_GOOGLE_CLIENT_SECRET_FILE` | none | A file that holds the client secret instead, like a Docker secret (`/run/secrets/belay_google`); a final new line is ignored. Set one of the two, not both. |
+| `BELAY_SIGNUP` | `closed` | [Hosting families](#hosting-families): `closed` (or unset) is a server for one family, with no sign-up; `invite` lets a new family sign up only with a link from `signup-link`; `open` lets anyone sign up. `invite` and `open` need the next three set too. Anything set wrong keeps sign-up closed, and the log says why when the server starts. |
+| `BELAY_OPERATOR` | none | Who runs the server, as families read it before they sign up, like `the Brooker family`: one line, at most 80 characters. |
+| `BELAY_PRIVACY_URL` | none | Your privacy policy, an `https` address. When it's set, every page's footer links it. |
+| `BELAY_TERMS_URL` | none | Your terms, an `https` address, linked like the privacy policy. |
+| `BELAY_MAX_FAMILIES` | no limit | The most families the server takes, your own counted, like `5`: then sign-up says the server is full. |
 | `BELAY_DEMO_BANNER` | off | Only `npm run demo` sets it ([demo.md](demo.md)): `1` puts "Demo: a made-up family. Nothing here is real." on every page, and only on a database the demo made (its own mark in the settings), so set on a real family's server by mistake it shows nothing. It changes nothing else. |
 
 The family's timezone, the silent threshold, what AI apps may read, how long screen time,
@@ -326,6 +332,108 @@ sign in with it. Whoever runs the server can give any parent a password with
 `reset-password <username>` ([Admin commands](#admin-commands)); each parent's username is
 listed in Settings (one made with Google comes from their Google address, like `sam.parent`).
 
+## Hosting families
+
+A server can host more than one family: yours, and families who sign up on it. Each is walled
+off from the others: its parents, caregivers, AI apps and phones reach its own data only, and
+the tests try every page, form, MCP tool and phone call with another family's ids. It's off
+unless you turn it on: with `BELAY_SIGNUP` unset, the server is for one family, as everywhere
+else on this page. The design, and why, is [design/hosted-belay.md](design/hosted-belay.md).
+
+**What you take on.** You hold every family's data, on your machine and in your backups: their
+kids' phones, apps, requests, where the phones were, calls, network activity. You can read all
+of it, as whoever runs a server can. Belay gives you no page that shows a family's data and no
+AI connection to one, and the commands that change a family's Belay go in its activity log, as
+the server's; but `status --family <id>` reads a family's without a line there, as anything you
+do on the machine can. Families read who you are, and your privacy policy and terms, before they
+sign up. In the US, COPPA very likely applies to a server that keeps data from other families'
+kids' phones: before sign-up opens to strangers, have a lawyer look at what it asks of you (the
+design lists it, under "The law"). Belay has no consent step of its own, and doesn't check that
+whoever signs up is a parent.
+
+### Turning it on
+
+1. **Set up your own family first,** with the setup link, as on any server. Sign-up waits for
+   it: your family is the one that sees "This server" on its Phones page (backups, disk,
+   health) and gets the server's urgent notices. Families who sign up never do.
+2. **Say who you are:** `BELAY_OPERATOR`, `BELAY_PRIVACY_URL` and `BELAY_TERMS_URL`
+   ([Settings](#settings)). The privacy policy should say what the server keeps
+   ([privacy.md](privacy.md)), for how long (each family's Settings, and the backups' 14 days),
+   and who else sees any of it: your host, Google for parents who sign in with it, the push
+   services of the parents' browsers, and each parent's own AI app.
+3. **Choose how families join,** with `BELAY_SIGNUP`: `invite` (only families you send a link
+   to) until you're ready, then `open` if you like; and `BELAY_MAX_FAMILIES`
+   ([below](#on-flyios-free-plan)).
+4. **Restart.** The log says "This server hosts families: sign-up is by invitation (the
+   signup-link command), at most 5 families; 1 now." Anything set wrong keeps sign-up closed,
+   and the log says why; the server keeps running for the families it has.
+
+### Signing up
+
+For anyone not signed in, the server's address is the sign-up page: who runs the server, that
+they hold every family's data on it and can read it, links to the privacy policy and terms
+("signing up means you agree to them"), then the form: a name, a username, a password of 15
+characters or more, and the family's timezone. Where sign-up is open and
+[Sign in with Google](#sign-in-with-google) is set up, **Sign up with Google** is beside it. By
+invitation, the page says to ask you for a link, and `signup-link` makes one:
+
+```bash
+docker compose exec belay node dist/cli.js signup-link    # a link that starts one family, once, for 7 days
+```
+
+A new family's parent lands on their Phones page, with Getting started, and goes on as any
+family does ([guide.md](guide.md#on-a-server-someone-else-runs)): a second parent joins with an
+invite, and the phones, caregivers and AI apps are the family's own. Usernames are the whole
+server's. Every page's footer links your privacy policy and terms.
+
+**Limits:** 3 sign-ups an hour from one address, and 20 an hour on the whole server; "that
+username is taken" counts as a wrong sign-in from the address; a Google account starts one
+family (once linked, it signs in). At `BELAY_MAX_FAMILIES` the sign-up page says the server is
+full, and the log says so once a day. The log says when a family signs up or deletes its
+Belay, and how many there are now: never which, or who.
+
+### Your commands
+
+```bash
+docker compose exec belay node dist/cli.js families                 # each family's id, when and how it began, and counts (--json for scripts)
+docker compose exec belay node dist/cli.js disable-family <id>      # no one in it can sign in; its phones wait, keeping their rules
+docker compose exec belay node dist/cli.js enable-family <id>
+docker compose exec -it belay node dist/cli.js delete-family <id>   # asks for the id again; --yes where there's no terminal
+```
+
+`families` shows, for each, whether it's yours or turned off, and how many parents, connected
+phones, caregivers, AI connections and rows in the database it has: never a name, a username, a
+phone's name or anything a family wrote. Turning a family off or on goes in its activity log, as
+the server's. While it's off, its phones are told to try again in an hour, and keep their rules.
+Deleting a family deletes it and everything it owns at once, as a parent's **Delete our
+family's Belay** in Settings does: its phones' tokens stop working, and each phone keeps the last
+rules it got until it's reset, so a parent should hand the phones over first. The daily backups
+keep the family until they age out, 14 days later.
+
+On a server with more than one family, the [admin commands](#admin-commands) that act for a
+family take `--family <id>`, like `status --family <id>`. `setup-link` is your own family's
+only, and `reset-password <username>` finds the family from the username.
+
+### On Fly.io's free plan
+
+[Option 4](#option-4-flyio-deployed-from-github-free)'s Machine has 512 MB of memory, its
+volume 1 GB, and the $5 covers about 58 GB of data transfer a month.
+
+- **Memory** isn't the limit: the server uses about 125 MB, and under 200 MB while it checks
+  passwords (at most 4 at once, each needing 19 MiB for a moment).
+- **The disk** is. The volume holds the database, its 14 daily backups (each one the whole
+  database, every family's), room for the next while it's made, and each family's versions of
+  Belay (a family keeps the 10 it added last, up to 100 MB each). So the database has to stay
+  under about 50 MB, less if families keep many versions. A family with one phone adds very
+  roughly 10 MB a year (mostly screen time and the activity log, kept 13 months and 400 days by
+  default; network activity, if a parent turns it on, a few MB more). So `BELAY_MAX_FAMILIES=5`
+  should last about a year, and 10 about half that. Your Phones page warns when the disk is
+  filling ([Health monitoring](#health-monitoring)), `families` says which family has the most
+  rows. The volume can grow, at $0.15 a GB a month, but the workflow's "Staying free" check
+  expects 1 GB, so it would need changing too.
+- **Data transfer** isn't a limit either: each phone asks for new rules about once a minute, a
+  few tens of MB a month, plus each update it downloads.
+
 ## Notifications
 
 Off until a parent turns them on. Without them, a request from the kid shows on the parent
@@ -410,7 +518,9 @@ logged without the browser's address.
 
 ## Admin commands
 
-Run them where the server runs:
+Run them where the server runs. On a server that [hosts families](#hosting-families), the ones
+that act for a family take `--family <id>`, and that section has the commands for the families
+themselves.
 
 ```bash
 docker compose exec belay node dist/cli.js setup-link             # a new one-time setup link (before the first parent exists)
@@ -1265,7 +1375,10 @@ without the number, the phone or the time of the call, since the phone shouldn't
 likewise, days of network activity sent while network logging was off (how many), and network
 activity naming 988's websites (only that it happened), and days of mobile data use sent while
 measuring was off (how many); whether Sign in with Google is on (with the redirect URI it
-needs) or why it's off, and each sign-in with Google it refused, with the reason in a few words.
+needs) or why it's off, and each sign-in with Google it refused, with the reason in a few words;
+on a server that [hosts families](#hosting-families), how sign-up is set (or why it's closed),
+that a family signed up or deleted its Belay and how many families there are now (never which,
+or who), and, once a day at most, that sign-up is full.
 Never tokens, codes, passwords, passphrases, Google's client secret, a Google account's address
 or id, browsers' push addresses, app names, domains, phone numbers or request bodies. The activity log
 on the parent page is where parents see who did what, for as long as the family keeps it (400

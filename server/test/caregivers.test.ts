@@ -26,13 +26,13 @@ const THURSDAY_6PM_MS = Date.UTC(2026, 10, 19, 23, 0, 0);
 async function family() {
   const fetch = vi.fn((_url: string | URL | Request, _init?: RequestInit) => Promise.resolve(new Response(null, { status: 201 })));
   const t = testServer({ fetch: fetch as unknown as typeof globalThis.fetch });
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Alex's phone");
   const other = await enrollPhone(t, "Jamie's phone");
   const form = (path: string, fields: Record<string, string | string[]> = {}) => postForm(t, path, { _csrf: sam.csrf, ...fields }, { cookie: sam.cookie });
-  const policy = (id = phone.deviceId) => Policy.parse(buildPolicy(t.deps.db, id, t.now()));
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
+  const policy = (id = phone.deviceId) => Policy.parse(buildPolicy(t.db, id, t.now()));
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
   const parent = { kind: "parent", parentId: sam.parent.id } as const;
   return { t, fetch, sam, phone, other, form, policy, ctx, parent };
 }
@@ -45,7 +45,7 @@ async function add(f: Family, fields: Record<string, string | string[]> = {}) {
   expect(res.status, html).toBe(200);
   const token = /\/care\/join\/([A-Za-z0-9_-]{43})/.exec(html)?.[1] ?? "";
   expect(token).not.toBe("");
-  const id = listCaregivers(f.t.deps.db).find((c) => c.name === (typeof fields.name === "string" ? fields.name : "Grandma"))?.id ?? "";
+  const id = listCaregivers(f.t.db).find((c) => c.name === (typeof fields.name === "string" ? fields.name : "Grandma"))?.id ?? "";
   return { token, id, html };
 }
 
@@ -81,9 +81,9 @@ describe("adding a caregiver", () => {
     expect(f.policy().version).toBeGreaterThan(before);
     // Only the phones it covers.
     expect(f.policy(f.other.deviceId).caregivers).toEqual([]);
-    const entry = listAudit(f.t.deps.db, { limit: 1, includeReads: false })[0];
+    const entry = listAudit(f.t.db, { limit: 1, includeReads: false })[0];
     expect(entry).toMatchObject({ actor: "parent", action: "caregiver.added", detail: { caregiver: "Grandma", phones: ["Alex's phone"], can: ["status", "pause", "help"], until: THURSDAY_6PM_MS } });
-    expect(getCaregiver(f.t.deps.db, id)).toMatchObject({ joined: false, accessFrom: T0, endsAt: THURSDAY_6PM_MS, endedAt: null });
+    expect(getCaregiver(f.t.db, id)).toMatchObject({ joined: false, accessFrom: T0, endsAt: THURSDAY_6PM_MS, endedAt: null });
     // The Caregivers page lists them; the menu has it.
     const page = await (await get(f.t, "/caregivers", f.sam.cookie)).text();
     expect(page).toContain("Grandma");
@@ -109,7 +109,7 @@ describe("adding a caregiver", () => {
       expect(res.status, JSON.stringify(fields)).toBe(400);
       expect(await res.text(), JSON.stringify(fields)).toContain(words);
     }
-    expect(listCaregivers(f.t.deps.db).map((c) => c.name)).toEqual(["Grandma"]);
+    expect(listCaregivers(f.t.db).map((c) => c.name)).toEqual(["Grandma"]);
     // Exactly 30 days is fine.
     expect((await f.form("/caregivers", { name: "Coach Lee", phone: [f.phone.deviceId], can: ["status"], until: "2026-12-16T10:00" })).status).toBe(200);
   });
@@ -126,7 +126,7 @@ describe("adding a caregiver", () => {
     expect((await postForm(f.t, "/caregivers", fields)).status).toBe(401);
     expect((await postForm(f.t, "/caregivers", fields, { cookie: f.sam.cookie })).status).toBe(403);
     expect((await postForm(f.t, "/caregivers", { _csrf: f.sam.csrf, ...fields }, { cookie: f.sam.cookie, origin: "https://elsewhere.example" })).status).toBe(403);
-    expect(listCaregivers(f.t.deps.db)).toEqual([]);
+    expect(listCaregivers(f.t.db)).toEqual([]);
   });
 });
 
@@ -149,8 +149,8 @@ describe("joining and signing in", () => {
     // A short password, or two that differ, isn't taken.
     expect((await postForm(f.t, `/care/join/${token}`, { username: "grandma", password: "short", repeat: "short" })).status).toBe(400);
     const care = await join(f, token);
-    expect(getCaregiver(f.t.deps.db, id)).toMatchObject({ joined: true, username: "grandma", joinedAt: T0 });
-    expect(listAudit(f.t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "caregiver", caregiverName: "Grandma", action: "caregiver.joined" });
+    expect(getCaregiver(f.t.db, id)).toMatchObject({ joined: true, username: "grandma", joinedAt: T0 });
+    expect(listAudit(f.t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "caregiver", caregiverName: "Grandma", action: "caregiver.joined" });
     // The link works once.
     expect((await get(f.t, `/care/join/${token}`)).status).toBe(400);
     expect((await postForm(f.t, `/care/join/${token}`, { username: "someone", password: PASSWORD, repeat: PASSWORD })).status).toBe(400);
@@ -163,7 +163,7 @@ describe("joining and signing in", () => {
     expect(ok.status).toBe(302);
     // Never a parent page afterwards.
     expect(ok.headers.get("location")).toBe("/care");
-    expect(listAudit(f.t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "caregiver", action: "caregiver.signed_in" });
+    expect(listAudit(f.t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "caregiver", action: "caregiver.signed_in" });
   });
 
   it("limits sign-in tries per address and username, as a parent's", async () => {
@@ -188,7 +188,7 @@ describe("joining and signing in", () => {
     expect(page).toContain("Set my new password");
     await join(f, newest);
     expect((await care.page()).location).toMatch(/^\/care\/login/);
-    expect(listAudit(f.t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ action: "caregiver.joined", detail: { again: true } });
+    expect(listAudit(f.t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ action: "caregiver.joined", detail: { again: true } });
   });
 
   it("another caregiver's username isn't taken; a parent's sign-in page doesn't take a caregiver's", async () => {
@@ -238,7 +238,7 @@ describe("what a caregiver sees", () => {
     expect(home.html).not.toContain("Pause and lock the screen now");
     const res = await care.form(`/care/phones/${f.phone.deviceId}/pause`, { minutes: "30", lock: "0" });
     expect(res.status).toBe(403);
-    expect(getRules(f.t.deps.db, f.phone.deviceId).pause).toBeNull();
+    expect(getRules(f.t.db, f.phone.deviceId).pause).toBeNull();
   });
 
   it("another family phone is no such phone, for every action", async () => {
@@ -248,7 +248,7 @@ describe("what a caregiver sees", () => {
     expect((await care.form(`/care/phones/${f.other.deviceId}/pause`, { minutes: "30", lock: "1" })).status).toBe(404);
     expect((await care.form(`/care/phones/${f.other.deviceId}/locate`)).status).toBe(404);
     expect((await care.page(`/care/phones/${f.other.deviceId}/checks/anything`)).status).toBe(404);
-    expect(getRules(f.t.deps.db, f.other.deviceId).pause).toBeNull();
+    expect(getRules(f.t.db, f.other.deviceId).pause).toBeNull();
   });
 
   it("refuses their forms without their CSRF token, or from another site", async () => {
@@ -258,7 +258,7 @@ describe("what a caregiver sees", () => {
     const path = `/care/phones/${f.phone.deviceId}/pause`;
     expect((await postForm(f.t, path, { minutes: "30" }, { cookie: care.cookie })).status).toBe(403);
     expect((await postForm(f.t, path, { _csrf: care.csrf, minutes: "30" }, { cookie: care.cookie, origin: "https://elsewhere.example" })).status).toBe(403);
-    expect(getRules(f.t.deps.db, f.phone.deviceId).pause).toBeNull();
+    expect(getRules(f.t.db, f.phone.deviceId).pause).toBeNull();
   });
 });
 
@@ -271,7 +271,7 @@ describe("pausing and locking", () => {
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe(`/care?saved=paused#phone-${f.phone.deviceId}`);
     expect(f.policy().pause).toEqual({ until: T0 + 30 * MIN, note: null, caregiver: "Grandma" });
-    const entry = listAudit(f.t.deps.db, { limit: 1, includeReads: false })[0];
+    const entry = listAudit(f.t.db, { limit: 1, includeReads: false })[0];
     expect(entry).toMatchObject({ actor: "caregiver", caregiverName: "Grandma", action: "phone.paused", deviceName: "Alex's phone" });
     // Shorter isn't a change.
     await care.form(`/care/phones/${f.phone.deviceId}/pause`, { minutes: "15", lock: "0" });
@@ -294,7 +294,7 @@ describe("pausing and locking", () => {
     expect(await (await get(f.t, `/devices/${f.phone.deviceId}`, f.sam.cookie)).text()).toContain("by Grandma (a caregiver");
     resumePhone(f.ctx(), f.phone.deviceId, f.parent);
     expect(f.policy().pause).toBeNull();
-    expect(getCaregiver(f.t.deps.db, id)?.endedAt).toBeNull();
+    expect(getCaregiver(f.t.db, id)?.endedAt).toBeNull();
   });
 
   it("locks the screen now with a lock_now naming the caregiver, and a pause", async () => {
@@ -305,7 +305,7 @@ describe("pausing and locking", () => {
     expect(res.headers.get("location")).toBe(`/care?saved=locked#phone-${f.phone.deviceId}`);
     expect(f.policy().pause).toEqual({ until: T0 + 60 * MIN, note: null, caregiver: "Grandma" });
     expect(f.policy().commands).toEqual([expect.objectContaining({ kind: "lock_now", via: null, caregiver: "Grandma", expires_at: T0 + 10 * MIN })]);
-    expect(listAudit(f.t.deps.db, { limit: 2, includeReads: false }).map((e) => [e.actor, e.action])).toEqual([
+    expect(listAudit(f.t.db, { limit: 2, includeReads: false }).map((e) => [e.actor, e.action])).toEqual([
       ["caregiver", "command.issued"],
       ["caregiver", "phone.paused"],
     ]);
@@ -324,7 +324,7 @@ describe("pausing and locking", () => {
       expect(res.status).toBe(429);
       expect(await res.text()).toContain("at most 6 times an hour");
     }
-    expect(listAudit(f.t.deps.db, { limit: 100, includeReads: false }).filter((e) => e.action === "caregiver.limited")).toHaveLength(1);
+    expect(listAudit(f.t.db, { limit: 100, includeReads: false }).filter((e) => e.action === "caregiver.limited")).toHaveLength(1);
     f.t.advance(HOUR);
     expect((await care.form(`/care/phones/${f.phone.deviceId}/pause`, { minutes: "240", lock: "1" })).status).toBe(302);
   });
@@ -356,7 +356,7 @@ describe("checking where the phone is", () => {
     // The phone answers: the fix shows, by the family's words.
     await deviceCall(f.t, f.phone.token, "locations", { fixes: [fix({ reason: "on_demand", command_id: command?.id })], place_events: [] });
     expect((await care.page(at)).html).toContain("Open in a map");
-    expect(listAudit(f.t.deps.db, { limit: 10, includeReads: false }).find((e) => e.action === "command.issued")).toMatchObject({ actor: "caregiver", caregiverName: "Grandma" });
+    expect(listAudit(f.t.db, { limit: 10, includeReads: false }).find((e) => e.action === "command.issued")).toMatchObject({ actor: "caregiver", caregiverName: "Grandma" });
     // The parents' Location page names her among the checks, never as the server's command line.
     const checks = await (await get(f.t, `/devices/${f.phone.deviceId}/location`, f.sam.cookie)).text();
     expect(checks).toContain("Grandma (a caregiver)");
@@ -459,16 +459,16 @@ describe("help requests", () => {
     expect((await care.page()).html).toContain('action="/care/push/subscribe" id="push-on"');
     expect((await care.form("/care/push/subscribe", { ...fields, endpoint: "https://elsewhere.example/push" })).status).toBe(400);
     expect((await care.form("/care/push/subscribe", fields)).headers.get("location")).toBe("/care?saved=push_on#notifications");
-    expect(f.t.deps.db.prepare("SELECT COUNT(*) AS n FROM caregiver_push").get()).toEqual({ n: 1 });
-    expect(f.t.deps.db.prepare("SELECT COUNT(*) AS n FROM push_subscriptions").get()).toEqual({ n: 0 });
-    expect(listAudit(f.t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "caregiver", caregiverName: "Grandma", action: "push.subscribed" });
+    expect(f.t.deps.server.prepare("SELECT COUNT(*) AS n FROM caregiver_push").get()).toEqual({ n: 1 });
+    expect(f.t.deps.server.prepare("SELECT COUNT(*) AS n FROM push_subscriptions").get()).toEqual({ n: 0 });
+    expect(listAudit(f.t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "caregiver", caregiverName: "Grandma", action: "push.subscribed" });
     // A test notice goes to their browser only.
     f.fetch.mockClear();
     expect((await care.form("/care/push/test")).status).toBe(200);
     expect(f.fetch.mock.calls.map(([url]) => (url instanceof Request ? url.url : url.toString()))).toEqual([fields.endpoint]);
     await care.form("/care/push/unsubscribe", { endpoint: fields.endpoint });
-    expect(f.t.deps.db.prepare("SELECT COUNT(*) AS n FROM caregiver_push").get()).toEqual({ n: 0 });
-    expect(listAudit(f.t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "caregiver", action: "push.unsubscribed" });
+    expect(f.t.deps.server.prepare("SELECT COUNT(*) AS n FROM caregiver_push").get()).toEqual({ n: 0 });
+    expect(listAudit(f.t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "caregiver", action: "push.unsubscribed" });
   });
 });
 
@@ -490,16 +490,16 @@ describe("ending access", () => {
     expect(browser.notices()).toEqual([]);
     // The phone stops listing them at their until by its own clock; the clean-up gives it a policy without them.
     expect(f.policy().caregivers).toHaveLength(1);
-    cleanUp(f.t.deps.db, f.t.now());
+    cleanUp(f.t.deps.server, f.t.now());
     expect(f.policy().caregivers).toEqual([]);
     expect(f.policy().version).toBeGreaterThan(version);
-    expect(getCaregiver(f.t.deps.db, id)).toMatchObject({ endedAt: THURSDAY_6PM_MS, endedBy: null });
-    expect(f.t.deps.db.prepare("SELECT COUNT(*) AS n FROM caregiver_push").get()).toEqual({ n: 0 });
-    expect(f.t.deps.db.prepare("SELECT COUNT(*) AS n FROM caregiver_sessions").get()).toEqual({ n: 0 });
-    expect(listAudit(f.t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "server", action: "caregiver.access_ended", detail: { caregiver: "Grandma" } });
+    expect(getCaregiver(f.t.db, id)).toMatchObject({ endedAt: THURSDAY_6PM_MS, endedBy: null });
+    expect(f.t.deps.server.prepare("SELECT COUNT(*) AS n FROM caregiver_push").get()).toEqual({ n: 0 });
+    expect(f.t.deps.server.prepare("SELECT COUNT(*) AS n FROM caregiver_sessions").get()).toEqual({ n: 0 });
+    expect(listAudit(f.t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "server", action: "caregiver.access_ended", detail: { caregiver: "Grandma" } });
     // Running it again does nothing more.
     const after = f.policy().version;
-    cleanUp(f.t.deps.db, f.t.now());
+    cleanUp(f.t.deps.server, f.t.now());
     expect(f.policy().version).toBe(after);
   });
 
@@ -513,8 +513,8 @@ describe("ending access", () => {
     expect(res.headers.get("location")).toBe(`/caregivers/${id}?saved=ended`);
     expect((await care.page()).location).toMatch(/^\/care\/login/);
     expect(f.policy().caregivers).toEqual([]);
-    expect(f.t.deps.db.prepare("SELECT COUNT(*) AS n FROM caregiver_push").get()).toEqual({ n: 0 });
-    expect(listAudit(f.t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", action: "caregiver.ended" });
+    expect(f.t.deps.server.prepare("SELECT COUNT(*) AS n FROM caregiver_push").get()).toEqual({ n: 0 });
+    expect(listAudit(f.t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", action: "caregiver.ended" });
     // A pause they set stays, for its time: it only tightened. A parent can resume it.
     expect(f.policy().pause).toEqual({ until: T0 + 60 * MIN, note: null, caregiver: "Grandma" });
     // A new link isn't made for an ended one.
@@ -533,7 +533,7 @@ describe("ending access", () => {
     await deviceCall(f.t, f.phone.token, "requests", { requests: [help("request-0004", f.t.now(), { reason: "While no one else had access" })] });
     f.t.advance(MIN);
     expect((await f.form(`/caregivers/${id}/remove`)).status).toBe(302);
-    expect(getCaregiver(f.t.deps.db, id)).toBeNull();
+    expect(getCaregiver(f.t.db, id)).toBeNull();
     // Removing a current one is refused.
     const lee = await add(f, { name: "Coach Lee" });
     expect((await f.form(`/caregivers/${lee.id}/remove`)).status).toBe(400);
@@ -551,7 +551,7 @@ describe("ending access", () => {
     f.t.advance(MIN);
     const res = await f.form(`/caregivers/${id}/renew`, { until: THURSDAY_6PM });
     expect(res.headers.get("location")).toBe(`/caregivers/${id}?saved=again`);
-    expect(getCaregiver(f.t.deps.db, id)).toMatchObject({ endedAt: null, accessFrom: T0 + MIN });
+    expect(getCaregiver(f.t.db, id)).toMatchObject({ endedAt: null, accessFrom: T0 + MIN });
     expect(f.policy().caregivers).toHaveLength(1);
     // The old link went when access ended; a new one works.
     expect((await get(f.t, `/care/join/${token}`)).status).toBe(400);
@@ -603,6 +603,6 @@ describe("the policy's caregivers", () => {
     const { id } = await add(f, { phone: [f.phone.deviceId, f.other.deviceId] });
     await f.form(`/devices/${f.other.deviceId}/disconnect`);
     await f.form(`/devices/${f.other.deviceId}/delete`);
-    expect(getCaregiver(f.t.deps.db, id)?.phones).toEqual([f.phone.deviceId]);
+    expect(getCaregiver(f.t.db, id)?.phones).toEqual([f.phone.deviceId]);
   });
 });

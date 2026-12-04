@@ -30,7 +30,7 @@ const TITLE = "Belay: a new sign-in";
 async function family() {
   const fetch = vi.fn((_url: string | URL | Request, _init?: RequestInit) => Promise.resolve(new Response(null, { status: 201 })));
   const t = testServer({ fetch: fetch as unknown as typeof globalThis.fetch });
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   const sam = await signIn(t, "sam", "Sam");
   const alex = await signIn(t, "alex", "Alex");
   const samBrowser = browserFor(t, sam.parent.id, () => fetch.mock.calls);
@@ -39,12 +39,12 @@ async function family() {
 }
 
 const from = (userAgent: string) => ({ headers: { "user-agent": userAgent, "x-forwarded-for": ADDRESS } });
-const newest = (t: TestServer) => listAudit(t.deps.db, { limit: 1, includeReads: false })[0];
-const newestSession = (t: TestServer, parentId: string) => listSessions(t.deps.db, parentId, t.now())[0];
+const newest = (t: TestServer) => listAudit(t.db, { limit: 1, includeReads: false })[0];
+const newestSession = (t: TestServer, parentId: string) => listSessions(t.db, parentId, t.now())[0];
 
 /** Nothing the server keeps or pushes about a sign-in has the client's address. */
 function noAddress(t: TestServer, pushed: unknown) {
-  const kept = JSON.stringify([t.deps.db.prepare("SELECT * FROM audit_log").all(), t.deps.db.prepare("SELECT * FROM sessions").all(), t.deps.db.prepare("SELECT * FROM caregiver_sessions").all()]);
+  const kept = JSON.stringify([t.deps.server.prepare("SELECT * FROM audit_log").all(), t.deps.server.prepare("SELECT * FROM sessions").all(), t.deps.server.prepare("SELECT * FROM caregiver_sessions").all()]);
   expect(kept).not.toContain("203.0.113");
   expect(JSON.stringify(pushed)).not.toContain("203.0.113");
 }
@@ -159,7 +159,7 @@ describe("a parent's sign-in, by any path, reaches every parent at once (B1)", (
   it("the first-run setup link: the activity log has the browser (no parent had a browser to tell yet)", async () => {
     const fetch = vi.fn(() => Promise.resolve(new Response(null, { status: 201 })));
     const t = testServer({ fetch: fetch as unknown as typeof globalThis.fetch });
-    const token = newSetupToken(t.deps.db, t.now());
+    const token = newSetupToken(t.deps.server, t.now());
     const fields = { token, name: "Sam", username: "sam", password: PASSWORD, repeat: PASSWORD, timezone: "America/New_York" };
     expect((await postForm(t, "/setup", fields, from(CHROME_MAC))).status).toBe(302);
     expect(newest(t)).toMatchObject({ action: "parent.setup", detail: { browser: "Chrome on a Mac" } });
@@ -168,7 +168,7 @@ describe("a parent's sign-in, by any path, reaches every parent at once (B1)", (
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(fetch).not.toHaveBeenCalled();
     noAddress(t, []);
-    const cookie = `__Host-belay=${createSession(t.deps.db, t.now(), parentId).cookie}`;
+    const cookie = `__Host-belay=${createSession(t.db, t.now(), parentId).cookie}`;
     expect(await (await get(t, "/activity", cookie)).text()).toContain("set up Belay, signed in on Chrome on a Mac");
   });
 
@@ -199,7 +199,7 @@ describe("a parent's sign-in, by any path, reaches every parent at once (B1)", (
 
   it("a restore drill's copy sends nothing, but keeps the line", async () => {
     const { t, fetch } = await family();
-    t.deps.db.prepare("INSERT INTO settings (key, value) VALUES (?, ?)").run(DRILL_KEY, JSON.stringify({ at: t.now(), from: "belay-2026-11-16.db.enc" }));
+    t.deps.server.prepare("INSERT INTO settings (key, value) VALUES (?, ?)").run(DRILL_KEY, JSON.stringify({ at: t.now(), from: "belay-2026-11-16.db.enc" }));
     expect((await postForm(t, "/login", { username: "sam", password: PASSWORD }, from(CHROME_MAC))).status).toBe(302);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(fetch).not.toHaveBeenCalled();
@@ -208,7 +208,7 @@ describe("a parent's sign-in, by any path, reaches every parent at once (B1)", (
 
   it("entries from before keep their words", async () => {
     const { t, sam } = await family();
-    t.deps.db.prepare("INSERT INTO audit_log (at, actor, parent_id, action) VALUES (?, 'parent', ?, 'parent.signed_in')").run(t.now(), sam.parent.id);
+    t.db.prepare("INSERT INTO audit_log (family_id, at, actor, parent_id, action) VALUES (@family, ?, 'parent', ?, 'parent.signed_in')").run(t.now(), sam.parent.id);
     const html = await (await get(t, "/activity", sam.cookie)).text();
     expect(html).toMatch(/<strong>Sam on the web<\/strong> signed in<\/div>/);
   });
@@ -218,10 +218,10 @@ describe("a caregiver's sign-in reaches every parent too (B1)", () => {
   async function withCaregiver() {
     const f = await family();
     await enrollPhone(f.t, "Jamie's phone");
-    const phoneId = f.t.deps.db.prepare<[], { id: string }>("SELECT id FROM devices").get()?.id ?? "";
+    const phoneId = f.t.deps.server.prepare<[], { id: string }>("SELECT id FROM devices").get()?.id ?? "";
     const res = await postForm(f.t, "/caregivers", { _csrf: f.sam.csrf, name: "Grandma", phone: [phoneId], can: ["status", "pause", "help"], until: "2026-11-19T18:00" }, { cookie: f.sam.cookie });
     const token = /\/care\/join\/([A-Za-z0-9_-]{43})/.exec(await res.text())?.[1] ?? "";
-    const caregiver = listCaregivers(f.t.deps.db).find((c) => c.name === "Grandma");
+    const caregiver = listCaregivers(f.t.db).find((c) => c.name === "Grandma");
     // Her own browser, for help requests: never told of sign-ins.
     const hers = browserFor(f.t, caregiver?.id ?? "", () => f.fetch.mock.calls, "caregiver");
     return { ...f, token, caregiverId: caregiver?.id ?? "", hers };
@@ -327,7 +327,7 @@ describe("Settings → Your account: where you're signed in (B1)", () => {
     expect(newest(t)).toMatchObject({ actor: "parent", parentId: sam.parent.id, action: "parent.signed_out_browser", detail: { browser: "Chrome on Android" } });
     expect(await (await get(t, "/activity", sam.cookie)).text()).toContain("signed out one of their browsers: Chrome on Android");
     // Signing out this browser by its own row signs you out here.
-    const me = listSessions(t.deps.db, sam.parent.id, t.now()).find((s) => s.browser === null);
+    const me = listSessions(t.db, sam.parent.id, t.now()).find((s) => s.browser === null);
     const self = await postForm(t, `/settings/browsers/${me?.id}/sign-out`, { _csrf: sam.csrf }, { cookie: sam.cookie });
     expect(self.headers.get("location")).toBe("/login");
     expect((await get(t, "/settings", sam.cookie)).status).toBe(302);

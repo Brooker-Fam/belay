@@ -10,6 +10,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { audit } from "../audit.js";
+import type { DB } from "../db.js";
 import type { Deps } from "../deps.js";
 import { type Device, PermissionCategory, packageName } from "../device/schemas.js";
 import { pendingCodes } from "../device/enroll.js";
@@ -97,6 +98,10 @@ export interface Caller {
   parentId: string;
   parentName: string;
   clientName: string;
+  /** The family the connection is in (its token's: tenancy.ts), and its handle: every tool reads and changes only it. */
+  db: DB;
+  /** Whether the family is the server's operator's own, which sees the server's health (hosted-belay.md). */
+  operatorFamily: boolean;
 }
 
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
@@ -184,7 +189,7 @@ const deviceParam = z.string().min(1).max(100).describe("The phone's name, as li
 export { MAX_PENDING_PROPOSALS };
 
 export function buildMcpServer(deps: Deps, caller: Caller): McpServer {
-  const { db } = deps;
+  const { db } = caller;
   const server = new McpServer({ name: "belay", title: "Belay", version: SERVER_VERSION }, { instructions: INSTRUCTIONS });
   const ai: Changer = { kind: "ai", parentId: caller.parentId, clientName: caller.clientName };
   const policyContext = (): PolicyContext => ({
@@ -1006,7 +1011,7 @@ export function buildMcpServer(deps: Deps, caller: Caller): McpServer {
       }
       const made = createProposal(db, now, row.id, proposed, reason, { parentId: caller.parentId, clientName: caller.clientName });
       const words = changeWords(proposed, made.proposal.label);
-      if (!made.duplicate && deps.limits.noticesPerPhone.hit(row.id).ok) notifyParents(deps, proposalNotice(row.name, caller.clientName, words.gerund));
+      if (!made.duplicate && deps.limits.noticesPerPhone.hit(row.id).ok) notifyParents(deps, db, proposalNotice(row.name, caller.clientName, words.gerund));
       return result({
         phone: row.name,
         proposed: words.title,
@@ -1018,7 +1023,8 @@ export function buildMcpServer(deps: Deps, caller: Caller): McpServer {
     },
   );
 
-  registerOpsTools(server, deps, caller);
+  // The server's health is its operator's business: only their own family's AI apps see the tool.
+  if (caller.operatorFamily) registerOpsTools(server, deps, caller);
   registerScreenTimeTools(server, deps, caller);
   registerLocationTools(server, deps, caller);
   registerCallsTools(server, deps, caller);

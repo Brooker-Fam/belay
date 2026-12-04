@@ -13,10 +13,12 @@ import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import Database from "better-sqlite3";
 import { audit } from "../audit.js";
-import { type DB, loadMigrations, migrate, openDatabase } from "../db.js";
+import { type ServerDb, loadMigrations, migrate, openDatabase } from "../db.js";
 import { appCounts } from "../family/apps.js";
 import { listDevices } from "../family/devices.js";
 import { getSettings } from "../settings.js";
+import { eachFamily, serverTimezone } from "../tenancy.js";
+import { listParents } from "../auth/parents.js";
 import { oneLine } from "../text.js";
 import { BackupCryptoError, decryptFile, fileKind } from "./crypt.js";
 
@@ -54,7 +56,7 @@ function message(error: unknown): string {
   return oneLine(error instanceof Error ? error.message : String(error), 300);
 }
 
-function newestAt(db: DB): number | null {
+function newestAt(db: ServerDb): number | null {
   const row = db
     .prepare<[], { at: number | null }>(
       `SELECT MAX(at) AS at FROM (
@@ -110,7 +112,7 @@ async function check(file: string, work: string, opts: CheckOptions): Promise<Ve
     return fail(`Couldn't copy it into a temporary folder to check it: ${message(error)}`);
   }
 
-  let db: DB | null = null;
+  let db: ServerDb | null = null;
   try {
     db = new Database(copy, { readonly: true, fileMustExist: true });
     const found = (db.pragma("integrity_check(20)") as { integrity_check: string }[]).map((r) => r.integrity_check);
@@ -134,17 +136,17 @@ async function check(file: string, work: string, opts: CheckOptions): Promise<Ve
       report.schema.upgraded = true;
     }
 
-    // Read with the server's own code, as the parent page would.
-    const settings = getSettings(db);
-    const phones = listDevices(db, settings, opts.now);
-    const parents = db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM parents").get()?.n ?? 0;
+    // Read with the server's own code, as each family's parent page would, every family together.
+    const families = eachFamily(db);
+    const phones = families.flatMap((f) => listDevices(f.db, getSettings(f.db), opts.now).map((p) => ({ p, db: f.db })));
+    const parents = families.reduce((n, f) => n + listParents(f.db).length, 0);
     report.counts = {
       phones: phones.length,
-      disconnected: phones.filter((p) => p.revokedAt !== null).length,
-      apps: phones.reduce((n, p) => n + appCounts(db as DB, p.id).userApps, 0),
+      disconnected: phones.filter(({ p }) => p.revokedAt !== null).length,
+      apps: phones.reduce((n, { p, db: family }) => n + appCounts(family, p.id).userApps, 0),
       parents,
     };
-    report.timezone = settings.timezone;
+    report.timezone = serverTimezone(db);
     report.newestAt = newestAt(db);
     report.ok = true;
     return report;
@@ -195,7 +197,7 @@ export interface RestoreOptions extends CheckOptions {
 export const DRILL_KEY = "drill_copy";
 
 /** A scratch copy made for a restore drill, and when: it sends no notifications. */
-export function drillCopy(db: DB): { at: number; from: string | null } | null {
+export function drillCopy(db: ServerDb): { at: number; from: string | null } | null {
   const row = db.prepare<[string], { value: string }>("SELECT value FROM settings WHERE key = ?").get(DRILL_KEY);
   if (!row) return null;
   try {
@@ -242,7 +244,10 @@ export async function restoreBackup(input: string | NodeJS.ReadableStream, dataD
           JSON.stringify({ at: opts.now, from: opts.name }),
         );
       }
-      audit(db, opts.now, { kind: "server" }, "backup.restored", { detail: { ...(opts.name ? { file: opts.name } : {}), drill: opts.drill } });
+      // Every family's data went back to that day: each family's activity log says so.
+      for (const family of eachFamily(db)) {
+        audit(family.db, opts.now, { kind: "server" }, "backup.restored", { detail: { ...(opts.name ? { file: opts.name } : {}), drill: opts.drill } });
+      }
     } finally {
       db.close();
     }
