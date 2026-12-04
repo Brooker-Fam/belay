@@ -339,6 +339,13 @@ blockquote.ai { border-left-color: var(--warn); background: var(--tint-ai); }
 .ask-head > div > .pkg { display: block; }
 .ask-head p { margin: 2px 0 0; }
 .ask-head > .chip { flex: none; margin: 8px 0 0; }
+/* On a phone a head's chip (a proposal in the chat) goes under its words, which keep the width:
+   the icon, the gap and the words fill the line, so the chip starts the next, under the words. */
+@media (max-width: 37.49em) {
+  .ask-head { flex-wrap: wrap; row-gap: 6px; }
+  .ask-head > div { flex-basis: calc(100% - 52px); }
+  .ask-head > .chip { margin: 0 0 0 52px; }
+}
 .answers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .answers > :first-child:nth-last-child(odd) { grid-column: 1 / -1; }
 /* More time: the minutes, each a tile with its number large. */
@@ -570,8 +577,13 @@ a.card.add-tile:hover { border-color: var(--accent); background: var(--accent-so
 /* Belay's chat (web/pages/chat.tsx). The parent's words on the right, Belay's on the left, each
    keeping its line breaks; a card that goes with an answer as wide as the column. The composer stays
    in view at the bottom, and above a phone's keyboard: chat.js sets --keyboard from the visual viewport. */
-.chat-actions { margin-bottom: 12px; }
-.chat-actions > a { display: inline-flex; align-items: center; min-height: var(--tap); }
+/* Above the conversation: a new one, and deleting them all in quiet words out of the way (app.js
+   asks first); earlier ones fold away underneath. */
+.chat-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 16px; }
+.chat-actions > .button { padding: 8px 18px 8px 14px; }
+.chat-actions > .button .icon { width: 20px; height: 20px; }
+.chat-actions > form.inline { margin-left: auto; }
+.chat-actions button.link { color: var(--muted); font-size: 0.875rem; font-weight: 500; }
 .chat-earlier { flex-basis: 100%; }
 .chat-earlier ul { list-style: none; padding: 0; margin: 0 0 8px; }
 .chat-earlier li { padding: 2px 0; border-bottom: 1px solid var(--line); }
@@ -579,9 +591,12 @@ a.card.add-tile:hover { border-color: var(--accent); background: var(--accent-so
 .chat-earlier time { color: var(--muted); font-size: 0.85rem; }
 .chat-consent h2 { margin-top: 4px; }
 .chat-consent ul { padding-left: 20px; }
-.chat-empty { margin: 8px 0 16px; }
+/* A new conversation: a few questions to start from, in the parent's words. */
+ul.suggestions { list-style: none; padding: 0; margin: 4px 0 0; color: var(--muted); }
+ul.suggestions li { margin: 4px 0; }
 ol.chat-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
-.msg { display: grid; gap: 6px; justify-items: start; min-width: 0; }
+/* One column as wide as the conversation, never wider: a card's buttons wrap inside it. */
+.msg { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; justify-items: start; min-width: 0; }
 .msg.parent { justify-items: end; }
 .msg .bubble { max-width: min(88%, 42rem); padding: 9px 13px; border-radius: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg.parent .bubble { background: var(--accent); color: var(--accent-text); border-bottom-right-radius: 4px; }
@@ -591,7 +606,11 @@ ol.chat-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px;
 .msg > .notice button { margin-top: 4px; }
 .card.chat-help { border: 2px solid var(--bad); }
 .chat-help strong { color: var(--bad); }
-.chat-help p.row { margin: 0; }
+/* Its calls side by side, as wide as each other, as many to a row as fit. */
+.chat-help p.calls { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.75rem, 1fr)); gap: 8px; max-width: 30rem; margin: 0; }
+.chat-help p.calls .button { padding-inline: 10px; }
+/* A decided proposal is its head alone. */
+.card > .ask-head:last-child { margin-bottom: 0; }
 .working { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 2px 4px; color: var(--muted); font-size: 0.9rem; }
 .working .dots { display: inline-flex; gap: 4px; }
 .working .dots i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.35; animation: chat-dot 1.2s infinite ease-in-out; }
