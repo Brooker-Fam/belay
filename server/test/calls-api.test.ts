@@ -25,14 +25,14 @@ const record = (over: Record<string, unknown> = {}) => {
 
 async function family(opts: { log?: boolean } = {}) {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Alex's phone");
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
   const parent = { kind: "parent", parentId: sam.parent.id } as const;
   if (opts.log) setCalls(ctx(), phone.deviceId, { enabled: true, mode: "contacts", log: true }, parent);
   const calls = (body: unknown, token = phone.token) => deviceCall(t, token, "calls", body);
-  const kept = () => listCallRecords(t.deps.db, phone.deviceId, { limit: 5000 }).map((r) => r.id);
+  const kept = () => listCallRecords(t.db, phone.deviceId, { limit: 5000 }).map((r) => r.id);
   return { t, phone, ctx, parent, calls, kept };
 }
 
@@ -76,7 +76,7 @@ describe("POST /api/v1/calls", () => {
     res = await calls({ calls: [record()] });
     expect(await res.json()).toMatchObject({ accepted: 1 });
     expect(kept()).toEqual([]);
-    expect(callSettings(t.deps.db, phone.deviceId)).toMatchObject({ dropped: 1, droppedAt: t.now() });
+    expect(callSettings(t.db, phone.deviceId)).toMatchObject({ dropped: 1, droppedAt: t.now() });
     expect(t.logs).toContain("A phone sent 1 call record its rules didn't ask for: not kept.");
     setCalls(ctx(), phone.deviceId, { log: true }, parent);
     res = await calls({ calls: [first] });
@@ -94,13 +94,13 @@ describe("POST /api/v1/calls", () => {
     const fromMom = record({ contact_id: mom.id, number: MOM, outcome: "answered", reason: null, duration_s: 125 });
     expect(await (await calls({ calls: [fromMom, fromMom] })).json()).toMatchObject({ accepted: 2 });
     expect(await (await calls({ calls: [fromMom] })).json()).toMatchObject({ accepted: 1 });
-    expect(listCallRecords(t.deps.db, phone.deviceId)).toEqual([
+    expect(listCallRecords(t.db, phone.deviceId)).toEqual([
       { id: fromMom.id, at: T0, direction: "in", contactId: mom.id, contactName: "Mom", number: null, durationS: 125, outcome: "answered", reason: null, receivedAt: t.now() },
     ]);
     // Withheld: no number, no contact.
     const withheld = record({ number: null, reason: "withheld" });
     await calls({ calls: [withheld] });
-    expect(listCallRecords(t.deps.db, phone.deviceId)[0]).toMatchObject({ id: withheld.id, contactId: null, number: null, reason: "withheld" });
+    expect(listCallRecords(t.db, phone.deviceId)[0]).toMatchObject({ id: withheld.id, contactId: null, number: null, reason: "withheld" });
   });
 
   it("never keeps a record of an emergency number, 988 or a private number, and says so in its log without the number", async () => {
@@ -127,7 +127,7 @@ describe("POST /api/v1/calls", () => {
     // Only that it happened: never a number (988 is named as a kind of number, not as the one called), nor the phone.
     for (const n of ["911", "+1 988", '"988"', "8002738255", "5555550177", "call-", "Alex"]) expect(t.logs.join("\n"), n).not.toContain(n);
     // Nothing a parent sees counts them: a count would say the kid called 988.
-    expect(callSettings(t.deps.db, phone.deviceId)?.dropped).toBe(0);
+    expect(callSettings(t.db, phone.deviceId)?.dropped).toBe(0);
     // A call made of nothing else is answered too.
     expect(await (await calls({ calls: [record({ number: "112" })] })).json()).toEqual({ server_time: t.now(), accepted: 1 });
   });
@@ -150,7 +150,7 @@ describe("POST /api/v1/calls", () => {
     t.advance(61_000);
     expect(await (await calls({ calls: [record()] })).json()).toMatchObject({ accepted: 1 });
     expect(kept()).toHaveLength(MAX_RECORDS_PER_DAY);
-    expect(callSettings(t.deps.db, phone.deviceId)?.dropped).toBe(1);
+    expect(callSettings(t.db, phone.deviceId)?.dropped).toBe(1);
     t.advance(86_400_000);
     await calls({ calls: [record()] });
     expect(kept()).toHaveLength(MAX_RECORDS_PER_DAY + 1);
@@ -163,13 +163,13 @@ describe("POST /api/v1/calls", () => {
     const ahead = record({ at: T0 + 400 * DAY });
     const recent = record();
     await calls({ calls: [old, ahead, recent] });
-    cleanUp(t.deps.db, t.now());
+    cleanUp(t.deps.server, t.now());
     expect(kept().sort()).toEqual([ahead.id, recent.id].sort());
-    updateSettings(t.deps.db, { callDays: 7 });
+    updateSettings(t.db, { callDays: 7 });
     t.advance(8 * DAY);
-    cleanUp(t.deps.db, t.now());
+    cleanUp(t.deps.server, t.now());
     expect(kept()).toEqual([]);
-    expect(() => updateSettings(t.deps.db, { callDays: 0 })).toThrow();
-    expect(() => updateSettings(t.deps.db, { callDays: 366 })).toThrow();
+    expect(() => updateSettings(t.db, { callDays: 0 })).toThrow();
+    expect(() => updateSettings(t.db, { callDays: 366 })).toThrow();
   });
 });

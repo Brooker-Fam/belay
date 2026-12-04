@@ -26,7 +26,7 @@ import { setPhoneRules } from "../src/family/screentime/changes.js";
 import { NO_RULES } from "../src/family/screentime/rules.js";
 import { createPersonalToken } from "../src/oauth/store.js";
 import { AI_SCOPES, type AiScope, updateSettings } from "../src/settings.js";
-import { device, deviceCall, enrollPhone, pkg, signIn, snapshot, testServer, T0 } from "./helpers.js";
+import { device, deviceCall, enrollPhone, onlyFamilyDb, pkg, signIn, snapshot, testServer, T0 } from "./helpers.js";
 
 const MCP = "https://belay.example.org/mcp";
 const MIN = 60_000;
@@ -40,10 +40,10 @@ const RESTART_NOTE =
 /** One parent, one phone, and an AI app on a personal access token with every category off. */
 async function family() {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York", aiScopes: NO_SCOPES });
+  updateSettings(t.db, { timezone: "America/New_York", aiScopes: NO_SCOPES });
   const session = await signIn(t);
   const phone = await enrollPhone(t, "Alex's phone");
-  const { token } = createPersonalToken(t.deps.db, t.now(), session.parent.id, "Claude", MCP);
+  const { token } = createPersonalToken(t.db, t.now(), session.parent.id, "Claude", MCP);
   const client = new Client({ name: "belay-test", version: "1.0.0" });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(MCP), {
@@ -62,7 +62,7 @@ async function family() {
     }
     return { json, text, isError: res.isError === true };
   };
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   /** A check-in with these lock_now results (an older phone's fields too) and the phone's own calls report. */
   const checkin = (commands: unknown[], calls?: unknown) => {
     const base = device({ enforcement: { policy_version: policy().version, applied_at: t.now(), commands: [] } });
@@ -226,11 +226,11 @@ describe("G4: what an AI app reads with every category off is what the kid's pho
     // An app on the phone, and one the kid installed and removed since (the phone reported it once).
     await deviceCall(t, phone.token, "inventory", snapshot([pkg("com.example.video", { label: "Video Tube" }), pkg("com.example.diary", { label: "Secret Diary" })], T0));
     await deviceCall(t, phone.token, "inventory", snapshot([pkg("com.example.video", { label: "Video Tube" })], T0 + MIN));
-    const parentId = (t.deps.db.prepare("SELECT id FROM parents").get() as { id: string }).id;
-    setCalls({ db: t.deps.db, now: t.now() }, phone.deviceId, { enabled: true }, { kind: "parent", parentId });
+    const parentId = (t.deps.server.prepare("SELECT id FROM parents").get() as { id: string }).id;
+    setCalls({ db: t.db, now: t.now() }, phone.deviceId, { enabled: true }, { kind: "parent", parentId });
     // A parent's limit on an app, with a name of their own: an AI app with Apps off sees it as "Homework" on 1 app.
     const homework = { id: "l-homework", name: "Homework", packages: ["com.example.video"], minutes: 60, by_day: null };
-    setPhoneRules({ db: t.deps.db, now: t.now() }, phone.deviceId, { ...NO_RULES, limits: [homework] }, { kind: "parent", parentId });
+    setPhoneRules({ db: t.db, now: t.now() }, phone.deviceId, { ...NO_RULES, limits: [homework] }, { kind: "parent", parentId });
     const writes = (await client.listTools()).tools.filter((tool) => tool.annotations?.readOnlyHint !== true).map((tool) => tool.name);
     expect([...new Set(WRITE_CALLS.map((w) => w.tool))].sort()).toEqual(writes.sort());
     for (const w of WRITE_CALLS) {
@@ -255,8 +255,8 @@ describe("G4: what an AI app reads with every category off is what the kid's pho
   it("every key of every tool that answers with every category off is one of those items", async () => {
     const { t, phone, client, call, policy, checkin } = await family();
     // Calls on, a lock now the phone had, and the restart note among its problems (the review's probe).
-    const parentId = (t.deps.db.prepare("SELECT id FROM parents").get() as { id: string }).id;
-    setCalls({ db: t.deps.db, now: t.now() }, phone.deviceId, { enabled: true }, { kind: "parent", parentId });
+    const parentId = (t.deps.server.prepare("SELECT id FROM parents").get() as { id: string }).id;
+    setCalls({ db: t.db, now: t.now() }, phone.deviceId, { enabled: true }, { kind: "parent", parentId });
     await call("lock_phone", { device: "Alex's phone", minutes: 5 });
     const id = policy().commands[0]?.id ?? "";
     expect((await checkin([{ id, result: "done", at: t.now() }], { dialer: true, problem: RESTART_NOTE })).status).toBe(200);
@@ -321,7 +321,7 @@ describe("INFO, documented: what migration 013 left", () => {
       JSON.stringify({ kind: "lock_now", command: "c-1", waited_for_call: true, version: 3 }),
     );
     migrate(db);
-    const entry = listAudit(db, { limit: 10, includeReads: false }).find((e) => e.action === "command.expired");
+    const entry = listAudit(onlyFamilyDb(db), { limit: 10, includeReads: false }).find((e) => e.action === "command.expired");
     expect(entry?.detail).toMatchObject({ waited_for_call: true });
   });
 

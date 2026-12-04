@@ -13,13 +13,13 @@ const DAY = 86_400_000;
 
 /** What an older server stored when a parent saved the Settings page. */
 const stored = (t: TestServer, scopes: Record<string, boolean>) =>
-  t.deps.db.prepare("INSERT INTO settings (key, value) VALUES ('ai_scopes', ?)").run(JSON.stringify(scopes));
+  t.db.prepare("INSERT INTO family_settings (family_id, key, value) VALUES (@family, 'ai_scopes', ?)").run(JSON.stringify(scopes));
 
 describe("AI scopes after an upgrade", () => {
   it("a family that turned every earlier one off gets the new one off too", () => {
     const t = testServer();
     stored(t, { apps: false, device_status: false });
-    expect(getSettings(t.deps.db)).toMatchObject({
+    expect(getSettings(t.db)).toMatchObject({
       aiScopes: { apps: false, device_status: false, requests: false, screen_time: false, agreement: false },
       newAiScopes: ["requests", "screen_time", "agreement", "location", "calls", "network", "mobile_data"],
     });
@@ -28,13 +28,13 @@ describe("AI scopes after an upgrade", () => {
   it("so does a family that turned only one off", () => {
     const t = testServer();
     stored(t, { apps: true, device_status: false });
-    expect(getSettings(t.deps.db).aiScopes).toEqual({ apps: true, device_status: false, requests: false, screen_time: false, agreement: false, location: false, calls: false, network: false, mobile_data: false });
+    expect(getSettings(t.db).aiScopes).toEqual({ apps: true, device_status: false, requests: false, screen_time: false, agreement: false, location: false, calls: false, network: false, mobile_data: false });
   });
 
   it("a family that left them all on gets the new one on, marked new", () => {
     const t = testServer();
     stored(t, { apps: true, device_status: true });
-    expect(getSettings(t.deps.db)).toMatchObject({
+    expect(getSettings(t.db)).toMatchObject({
       aiScopes: { apps: true, device_status: true, requests: true, screen_time: true, agreement: true },
       newAiScopes: ["requests", "screen_time", "agreement", "location", "calls", "network", "mobile_data"],
     });
@@ -43,7 +43,7 @@ describe("AI scopes after an upgrade", () => {
   it("Phase 3's screen time and agreement start off for a Phase 2 family that turned requests off", () => {
     const t = testServer();
     stored(t, { apps: true, device_status: true, requests: false });
-    expect(getSettings(t.deps.db)).toMatchObject({
+    expect(getSettings(t.db)).toMatchObject({
       aiScopes: { apps: true, device_status: true, requests: false, screen_time: false, agreement: false },
       newAiScopes: ["screen_time", "agreement", "location", "calls", "network", "mobile_data"],
     });
@@ -51,61 +51,61 @@ describe("AI scopes after an upgrade", () => {
 
   it("location starts off for every family: one that left everything on, and one that never saved", async () => {
     const t = testServer();
-    expect(getSettings(t.deps.db).aiScopes.location).toBe(false);
+    expect(getSettings(t.db).aiScopes.location).toBe(false);
     stored(t, { apps: true, device_status: true, requests: true, screen_time: true, agreement: true });
-    expect(getSettings(t.deps.db)).toMatchObject({ aiScopes: { apps: true, location: false, calls: false, network: false }, newAiScopes: ["location", "calls", "network", "mobile_data"] });
+    expect(getSettings(t.db)).toMatchObject({ aiScopes: { apps: true, location: false, calls: false, network: false }, newAiScopes: ["location", "calls", "network", "mobile_data"] });
     const sam = await signIn(t);
     // Phase 13's mobile data is new too, and on (the family left everything on): the page says which is which.
     const mixed = await (await get(t, "/settings", sam.cookie)).text();
     expect(mixed).toContain("The ones ticked are on, like the others you left on: save to keep them, or untick them. The others start off: tick them to let AI apps read them.");
-    t.deps.db.prepare("DELETE FROM settings WHERE key = 'ai_scopes'").run();
+    t.db.prepare("DELETE FROM family_settings WHERE family_id = @family AND key = 'ai_scopes'").run();
     stored(t, { apps: true, device_status: true, requests: true, screen_time: true, agreement: true, mobile_data: true });
     const html = await (await get(t, "/settings", sam.cookie)).text();
     expect(html).toContain("It starts off for every family: tick it to let AI apps read it.");
     expect(html).toContain('value="location"/> Location: where the phone is');
-    expect(updateSettings(t.deps.db, { aiScopes: { location: true } }).aiScopes.location).toBe(true);
+    expect(updateSettings(t.db, { aiScopes: { location: true } }).aiScopes.location).toBe(true);
   });
 
   it("Phase 13's mobile data starts on, like screen time, unless the family turned something off", () => {
     const t = testServer();
     // Never saved: on, with nothing marked new.
-    expect(getSettings(t.deps.db)).toMatchObject({ aiScopes: { mobile_data: true, screen_time: true, network: false }, newAiScopes: [] });
+    expect(getSettings(t.db)).toMatchObject({ aiScopes: { mobile_data: true, screen_time: true, network: false }, newAiScopes: [] });
     // Saved before Phase 13 with everything on: on, marked new.
     stored(t, { apps: true, device_status: true, requests: true, screen_time: true, agreement: true });
-    expect(getSettings(t.deps.db)).toMatchObject({ aiScopes: { mobile_data: true, location: false } });
-    expect(getSettings(t.deps.db).newAiScopes).toContain("mobile_data");
+    expect(getSettings(t.db)).toMatchObject({ aiScopes: { mobile_data: true, location: false } });
+    expect(getSettings(t.db).newAiScopes).toContain("mobile_data");
     // A family that turned one off (location's own default counts too): off, marked new, until they tick it.
-    t.deps.db.prepare("DELETE FROM settings WHERE key = 'ai_scopes'").run();
+    t.db.prepare("DELETE FROM family_settings WHERE family_id = @family AND key = 'ai_scopes'").run();
     stored(t, { apps: true, device_status: true, requests: true, screen_time: true, agreement: true, location: false, calls: false, network: false });
-    expect(getSettings(t.deps.db)).toMatchObject({ aiScopes: { mobile_data: false }, newAiScopes: ["mobile_data"] });
-    expect(updateSettings(t.deps.db, { aiScopes: { mobile_data: true } })).toMatchObject({ aiScopes: { mobile_data: true }, newAiScopes: [] });
+    expect(getSettings(t.db)).toMatchObject({ aiScopes: { mobile_data: false }, newAiScopes: ["mobile_data"] });
+    expect(updateSettings(t.db, { aiScopes: { mobile_data: true } })).toMatchObject({ aiScopes: { mobile_data: true }, newAiScopes: [] });
   });
 
   it("keeps 90 days of mobile data use unless the family chooses 1 to 400", () => {
     const t = testServer();
-    expect(getSettings(t.deps.db).mobileDataDays).toBe(90);
-    expect(updateSettings(t.deps.db, { mobileDataDays: 31 }).mobileDataDays).toBe(31);
-    expect(() => updateSettings(t.deps.db, { mobileDataDays: 0 })).toThrow();
-    expect(() => updateSettings(t.deps.db, { mobileDataDays: 401 })).toThrow();
-    t.deps.db.prepare("UPDATE settings SET value = '\"lots\"' WHERE key = 'mobile_data_days'").run();
-    expect(getSettings(t.deps.db).mobileDataDays).toBe(90);
+    expect(getSettings(t.db).mobileDataDays).toBe(90);
+    expect(updateSettings(t.db, { mobileDataDays: 31 }).mobileDataDays).toBe(31);
+    expect(() => updateSettings(t.db, { mobileDataDays: 0 })).toThrow();
+    expect(() => updateSettings(t.db, { mobileDataDays: 401 })).toThrow();
+    t.db.prepare("UPDATE family_settings SET value = '\"lots\"' WHERE family_id = @family AND key = 'mobile_data_days'").run();
+    expect(getSettings(t.db).mobileDataDays).toBe(90);
   });
 
   it("a family that never saved them gets the defaults, with nothing marked new", () => {
     const t = testServer();
-    expect(getSettings(t.deps.db)).toMatchObject({ aiScopes: { apps: true, device_status: true, requests: true, screen_time: true, agreement: true }, newAiScopes: [] });
-    updateSettings(t.deps.db, { aiScopes: { requests: false } });
-    expect(getSettings(t.deps.db)).toMatchObject({ aiScopes: { apps: true, device_status: true, requests: false, screen_time: true, agreement: true }, newAiScopes: [] });
+    expect(getSettings(t.db)).toMatchObject({ aiScopes: { apps: true, device_status: true, requests: true, screen_time: true, agreement: true }, newAiScopes: [] });
+    updateSettings(t.db, { aiScopes: { requests: false } });
+    expect(getSettings(t.db)).toMatchObject({ aiScopes: { apps: true, device_status: true, requests: false, screen_time: true, agreement: true }, newAiScopes: [] });
   });
 
   it("keeps 13 months of screen time unless the family chooses 1 to 36", () => {
     const t = testServer();
-    expect(getSettings(t.deps.db).usageMonths).toBe(13);
-    expect(updateSettings(t.deps.db, { usageMonths: 6 }).usageMonths).toBe(6);
-    expect(() => updateSettings(t.deps.db, { usageMonths: 0 })).toThrow();
-    expect(() => updateSettings(t.deps.db, { usageMonths: 37 })).toThrow();
-    t.deps.db.prepare("UPDATE settings SET value = '\"lots\"' WHERE key = 'usage_months'").run();
-    expect(getSettings(t.deps.db).usageMonths).toBe(13);
+    expect(getSettings(t.db).usageMonths).toBe(13);
+    expect(updateSettings(t.db, { usageMonths: 6 }).usageMonths).toBe(6);
+    expect(() => updateSettings(t.db, { usageMonths: 0 })).toThrow();
+    expect(() => updateSettings(t.db, { usageMonths: 37 })).toThrow();
+    t.db.prepare("UPDATE family_settings SET value = '\"lots\"' WHERE family_id = @family AND key = 'usage_months'").run();
+    expect(getSettings(t.db).usageMonths).toBe(13);
   });
 
   it("the Settings page marks the new one until the family saves", async () => {
@@ -117,7 +117,7 @@ describe("AI scopes after an upgrade", () => {
     expect(html).toContain('<input type="checkbox" name="ai_scope" value="requests"/> Requests: what the kid asks for, and why, in their words, including &quot;I need help&quot; and &quot;Talk to my parent&quot;<span class="chip new">new</span>');
     const res = await postForm(t, "/settings", { _csrf: sam.csrf, timezone: "UTC", silent_hours: "12", ai_scope: ["device_status", "requests"] }, { cookie: sam.cookie });
     expect(res.status).toBe(302);
-    expect(getSettings(t.deps.db)).toMatchObject({ aiScopes: { apps: false, device_status: true, requests: true }, newAiScopes: [] });
+    expect(getSettings(t.db)).toMatchObject({ aiScopes: { apps: false, device_status: true, requests: true }, newAiScopes: [] });
     html = await (await get(t, "/settings", sam.cookie)).text();
     expect(html).not.toContain('<span class="chip new">new</span>');
   });
@@ -126,27 +126,27 @@ describe("AI scopes after an upgrade", () => {
 describe("the activity log", () => {
   it(`is kept ${ACTIVITY_DAYS.default} days unless the family chooses ${ACTIVITY_DAYS.min} to ${ACTIVITY_DAYS.max}`, () => {
     const t = testServer();
-    expect(getSettings(t.deps.db).activityDays).toBe(400);
-    expect(updateSettings(t.deps.db, { activityDays: 90 }).activityDays).toBe(90);
+    expect(getSettings(t.db).activityDays).toBe(400);
+    expect(updateSettings(t.db, { activityDays: 90 }).activityDays).toBe(90);
     // Never less than a month: what a parent did can't vanish before the other parent could see it.
-    expect(() => updateSettings(t.deps.db, { activityDays: 29 })).toThrow();
-    expect(() => updateSettings(t.deps.db, { activityDays: 3651 })).toThrow();
-    expect(() => updateSettings(t.deps.db, { activityDays: 45.5 })).toThrow();
-    t.deps.db.prepare("UPDATE settings SET value = '7' WHERE key = 'activity_days'").run();
-    expect(getSettings(t.deps.db).activityDays).toBe(400);
+    expect(() => updateSettings(t.db, { activityDays: 29 })).toThrow();
+    expect(() => updateSettings(t.db, { activityDays: 3651 })).toThrow();
+    expect(() => updateSettings(t.db, { activityDays: 45.5 })).toThrow();
+    t.db.prepare("UPDATE family_settings SET value = '7' WHERE family_id = @family AND key = 'activity_days'").run();
+    expect(getSettings(t.db).activityDays).toBe(400);
   });
 
   it("the hourly clean-up deletes the entries older than the family keeps it, and keeps the rest", () => {
     const t = testServer();
     const server = { kind: "server" } as const;
-    audit(t.deps.db, t.now() - 401 * DAY, server, "backup.verified", { detail: { ok: true, file: "old" } });
-    audit(t.deps.db, t.now() - 399 * DAY, server, "backup.verified", { detail: { ok: true, file: "kept" } });
-    audit(t.deps.db, t.now() - 5 * DAY, server, "backup.verified", { detail: { ok: true, file: "recent" } });
-    const files = () => listAudit(t.deps.db, { limit: 10, includeReads: true }).map((e) => e.detail?.file);
-    cleanUp(t.deps.db, t.now());
+    audit(t.db, t.now() - 401 * DAY, server, "backup.verified", { detail: { ok: true, file: "old" } });
+    audit(t.db, t.now() - 399 * DAY, server, "backup.verified", { detail: { ok: true, file: "kept" } });
+    audit(t.db, t.now() - 5 * DAY, server, "backup.verified", { detail: { ok: true, file: "recent" } });
+    const files = () => listAudit(t.db, { limit: 10, includeReads: true }).map((e) => e.detail?.file);
+    cleanUp(t.deps.server, t.now());
     expect(files()).toEqual(["recent", "kept"]);
-    updateSettings(t.deps.db, { activityDays: 30 });
-    cleanUp(t.deps.db, t.now());
+    updateSettings(t.db, { activityDays: 30 });
+    cleanUp(t.deps.server, t.now());
     expect(files()).toEqual(["recent"]);
   });
 
@@ -158,12 +158,12 @@ describe("the activity log", () => {
     expect(html).toContain('name="activity_days" min="30" max="3650" required="" value="400"');
     const save = (days: string) => postForm(t, "/settings", { _csrf: sam.csrf, timezone: "UTC", silent_hours: "12", activity_days: days, ai_scope: ["apps"] }, { cookie: sam.cookie });
     expect((await save("731")).status).toBe(302);
-    expect(getSettings(t.deps.db).activityDays).toBe(731);
+    expect(getSettings(t.db).activityDays).toBe(731);
     const refused = await save("7");
     expect(refused.status).toBe(400);
     expect(await refused.text()).toContain("Keep the activity log 30 to 3650 days.");
-    expect(getSettings(t.deps.db).activityDays).toBe(731);
+    expect(getSettings(t.db).activityDays).toBe(731);
     // The change itself is in the log, with what it was before.
-    expect(listAudit(t.deps.db, { limit: 5, includeReads: false }).find((e) => e.action === "settings.changed")?.detail).toMatchObject({ before: { activityDays: 400 }, after: { activityDays: 731 } });
+    expect(listAudit(t.db, { limit: 5, includeReads: false }).find((e) => e.action === "settings.changed")?.detail).toMatchObject({ before: { activityDays: 400 }, after: { activityDays: 731 } });
   });
 });

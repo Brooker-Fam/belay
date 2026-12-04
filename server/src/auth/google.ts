@@ -17,7 +17,11 @@
  *   lets the server trust TLS for who sent it instead of checking its signature: no Google keys
  *   (JWKS) to fetch. Belay never reads an ID token from anywhere else.
  * - A Google account is a parent's by `sub`, Google's id for it, never by its email: an address can
- *   change, and could one day be someone else's.
+ *   change, and could one day be someone else's. One account is one parent's on the whole server:
+ *   its `sub` finds the parent's family (tenancy.ts), as a username does.
+ * - A sign-in under way (google_flows) is the server's, like a registered AI client: it's made
+ *   before anyone knows which family it's for. A linked account (google_accounts) is its parent's
+ *   family's, and goes with it.
  * - Google never makes an account by itself: only the setup link, an invite, or a signed-in
  *   parent's Connect Google links one, and only a linked one signs in. Every link and unlink is in
  *   the activity log (here, so none can be made without it); every sign-in goes through
@@ -33,10 +37,13 @@ import { z } from "zod";
 import { audit } from "../audit.js";
 import type { GoogleConfig } from "../config.js";
 import { newId, pkceChallenge, randomToken, safeEqual, sha256 } from "../crypto.js";
-import type { DB } from "../db.js";
+import { type DB, type ServerDb, familyDb } from "../db.js";
 import type { Deps } from "../deps.js";
+import { updateSettings } from "../settings.js";
+import { createFamily, familyOf, operatorFamily } from "../tenancy.js";
 import { isValidTimeZone } from "../time.js";
 import { type Parent, clearSetupToken, getParent, hasPassword, setupTokenHashValid, unusablePasswordHash, useInviteHash, usernameTaken } from "./parents.js";
+import { isFull } from "./signup.js";
 
 export const GOOGLE_AUTHORIZE = "https://accounts.google.com/o/oauth2/v2/auth";
 export const GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";
@@ -74,13 +81,15 @@ const NAME = z.string().min(1).max(60);
  * What a sign-in with Google is for, and what it carries from the page that started it to the
  * callback: the sign-in page (where to go next), the sign-in screen an AI app opens (its whole
  * request, to come back to its consent screen), the setup link and an invite (by their hashes,
- * with the name and timezone the parent typed), or Connect Google (whose account).
+ * with the name and timezone the parent typed), open sign-up (the name and timezone), or Connect
+ * Google (whose account).
  */
 const FLOW = z.discriminatedUnion("purpose", [
   z.object({ purpose: z.literal("sign_in"), next: z.string().max(2048) }),
   z.object({ purpose: z.literal("ai_app"), params: z.record(z.string().max(64), z.string().max(2000)) }),
   z.object({ purpose: z.literal("setup"), tokenHash: HASH, name: NAME, timezone: z.string().max(64).refine(isValidTimeZone) }),
   z.object({ purpose: z.literal("invite"), tokenHash: HASH, name: NAME }),
+  z.object({ purpose: z.literal("signup"), name: NAME, timezone: z.string().max(64).refine(isValidTimeZone) }),
   z.object({ purpose: z.literal("connect"), parentId: z.string().min(1).max(64) }),
 ]);
 export type FlowStart = z.infer<typeof FLOW>;
@@ -94,9 +103,9 @@ export interface Started {
 
 /**
  * Starts a sign-in with Google: keeps the state's and nonce's hashes and what it's for, and gives
- * the cookie and Google's address. Null when MAX_FLOWS are under way already.
+ * the cookie and Google's address. Null when MAX_FLOWS are under way already, on the whole server.
  */
-export function startFlow(db: DB, now: number, google: GoogleConfig, publicUrl: string, start: FlowStart): Started | null {
+export function startFlow(db: ServerDb, now: number, google: GoogleConfig, publicUrl: string, start: FlowStart): Started | null {
   const state = randomToken(32);
   const nonce = randomToken(32);
   // 32 random bytes are 43 characters of base64url: an RFC 7636 code_verifier.
@@ -141,7 +150,7 @@ export function readFlowCookie(value: string | undefined): { state: string; veri
  * The sign-in this state started, used up: a second try with the same state finds nothing. Null
  * when there's none, it's past its 10 minutes, or what it carries doesn't read back.
  */
-export function takeFlow(db: DB, now: number, state: string): { flow: FlowStart; nonceHash: string } | null {
+export function takeFlow(db: ServerDb, now: number, state: string): { flow: FlowStart; nonceHash: string } | null {
   const row = db
     .prepare<[string], { nonce_hash: string; purpose: string; parent_id: string | null; detail: string; expires_at: number }>(
       "DELETE FROM google_flows WHERE state_hash = ? RETURNING nonce_hash, purpose, parent_id, detail, expires_at",
@@ -290,13 +299,13 @@ export interface GoogleAccount {
 
 /** The Google account a parent signs in with, or null. */
 export function googleAccountOf(db: DB, parentId: string): GoogleAccount | null {
-  const row = db.prepare<[string], { email: string; linked_at: number }>("SELECT email, linked_at FROM google_accounts WHERE parent_id = ?").get(parentId);
+  const row = db.prepare<[string], { email: string; linked_at: number }>("SELECT email, linked_at FROM google_accounts WHERE family_id = @family AND parent_id = ?").get(parentId);
   return row ? { email: row.email, linkedAt: row.linked_at } : null;
 }
 
-/** The parent this Google account is linked to, by its `sub`, or null. */
+/** The parent in this family this Google account is linked to, by its `sub`, or null (familyOf.googleAccount finds the family). */
 export function parentWithGoogle(db: DB, sub: string): Parent | null {
-  const row = db.prepare<[string], { parent_id: string }>("SELECT parent_id FROM google_accounts WHERE sub = ?").get(sub);
+  const row = db.prepare<[string], { parent_id: string }>("SELECT parent_id FROM google_accounts WHERE family_id = @family AND sub = ?").get(sub);
   return row ? getParent(db, row.parent_id) : null;
 }
 
@@ -311,15 +320,16 @@ function sameAddress(email: string): string {
 const ADDRESSES = z.array(z.string());
 
 /**
- * Whether a phone's Play Store uses this Google account: one of the accounts a parent listed for
- * Play under Hardening (policy.ts's `playAccounts`). Such an account is signed in on the kid's
- * phone, where whoever holds the phone can sign in to Google with it, so it signs no one in to
- * Belay and is never connected. A parent's own account is never on the kid's phone (the guide).
+ * Whether one of this family's phones' Play Store uses this Google account: one of the accounts a
+ * parent listed for Play under Hardening (policy.ts's `playAccounts`). Such an account is signed
+ * in on the kid's phone, where whoever holds the phone can sign in to Google with it, so it signs
+ * no one in to the family's Belay and is never connected. A parent's own account is never on the
+ * kid's phone (the guide). Another family's phones are that family's to know about.
  */
 export function onAPhone(db: DB, email: string): boolean {
   const mine = sameAddress(email);
   return db
-    .prepare<[], { play_accounts: string }>("SELECT play_accounts FROM policies")
+    .prepare<[], { play_accounts: string }>("SELECT play_accounts FROM policies WHERE family_id = @family")
     .all()
     .some((row) => {
       let listed: unknown;
@@ -333,27 +343,23 @@ export function onAPhone(db: DB, email: string): boolean {
     });
 }
 
-/** How many parents can sign in only with Google: they have no password of their own. */
-export function googleOnlyParents(db: DB): number {
-  return (db.prepare("SELECT COUNT(*) AS n FROM parents p JOIN google_accounts g ON g.parent_id = p.id WHERE p.has_password = 0").get() as { n: number }).n;
-}
-
 /** Links a Google account to a parent, in the activity log as theirs. Inside the caller's transaction. */
 function link(db: DB, now: number, parentId: string, account: GoogleIdentity): void {
-  db.prepare("INSERT INTO google_accounts (parent_id, sub, email, linked_at) VALUES (?, ?, ?, ?)").run(parentId, account.sub, account.email, now);
+  db.prepare("INSERT INTO google_accounts (family_id, parent_id, sub, email, linked_at) VALUES (@family, ?, ?, ?, ?)").run(parentId, account.sub, account.email, now);
   audit(db, now, { kind: "parent", parentId }, "parent.google_linked", { detail: { email: account.email } });
 }
 
 /** After a sign-in: the account's address as Google says it now, for Settings. */
 export function noteEmail(db: DB, account: GoogleIdentity): void {
-  db.prepare("UPDATE google_accounts SET email = ? WHERE sub = ? AND email != ?").run(account.email, account.sub, account.email);
+  db.prepare("UPDATE google_accounts SET email = ? WHERE family_id = @family AND sub = ? AND email != ?").run(account.email, account.sub, account.email);
 }
 
 /**
  * A new parent's username, from their Google address: its part before the @ (without a +tag), in
- * the letters a username takes, and -2, -3… when another parent has it. "parent" when nothing's left.
+ * the letters a username takes, and -2, -3… when another parent, in any family, has it (usernames
+ * are the whole server's). "parent" when nothing's left.
  */
-export function usernameFor(db: DB, email: string): string {
+export function usernameFor(db: ServerDb, email: string): string {
   const local = (email.split("@")[0] ?? "").split("+")[0] ?? "";
   const base =
     local
@@ -364,10 +370,10 @@ export function usernameFor(db: DB, email: string): string {
   for (let n = 2; ; n++) if (!usernameTaken(db, `${base}-${n}`)) return `${base}-${n}`;
 }
 
-/** A parent made with Google: no password of their own (parents.ts's unusablePasswordHash). Inside the caller's transaction. */
-function insertGoogleParent(db: DB, now: number, name: string, account: GoogleIdentity, passwordHash: string): Parent {
-  const parent: Parent = { id: newId(), name: name.trim(), username: usernameFor(db, account.email), createdAt: now };
-  db.prepare("INSERT INTO parents (id, name, username, password_hash, has_password, created_at) VALUES (?, ?, ?, ?, 0, ?)").run(
+/** A parent made with Google, in this family: no password of their own (parents.ts's unusablePasswordHash). Inside the caller's transaction. */
+function insertGoogleParent(server: ServerDb, db: DB, now: number, name: string, account: GoogleIdentity, passwordHash: string): Parent {
+  const parent: Parent = { id: newId(), name: name.trim(), username: usernameFor(server, account.email), createdAt: now };
+  db.prepare("INSERT INTO parents (family_id, id, name, username, password_hash, has_password, created_at) VALUES (@family, ?, ?, ?, ?, 0, ?)").run(
     parent.id,
     parent.name,
     parent.username,
@@ -380,24 +386,59 @@ function insertGoogleParent(db: DB, now: number, name: string, account: GoogleId
 
 /**
  * Setup with Google: the first parent, with this Google account and no password, while the setup
- * link still works (it's used up). Null when it doesn't any more. The hash is made before the
- * transaction.
+ * link still works (it's used up), in the server's first family, its operator's (as the setup
+ * link's password form makes it, web/routes.tsx). Null when it doesn't any more. The hash is made
+ * before the transaction.
  */
-export async function setUpWithGoogle(db: DB, now: number, setup: Extract<FlowStart, { purpose: "setup" }>, account: GoogleIdentity): Promise<Parent | null> {
+export async function setUpWithGoogle(
+  server: ServerDb,
+  now: number,
+  setup: Extract<FlowStart, { purpose: "setup" }>,
+  account: GoogleIdentity,
+): Promise<{ db: DB; parent: Parent } | null> {
   const passwordHash = await unusablePasswordHash();
-  return db.transaction((): Parent | null => {
-    if (!setupTokenHashValid(db, setup.tokenHash, now)) return null;
-    const parent = insertGoogleParent(db, now, setup.name, account, passwordHash);
-    clearSetupToken(db);
-    return parent;
+  return server.transaction((): { db: DB; parent: Parent } | null => {
+    if (!setupTokenHashValid(server, setup.tokenHash, now)) return null;
+    const first = operatorFamily(server);
+    const db = first ? familyDb(server, first.id) : createFamily(server, now, "setup", { operator: true });
+    const parent = insertGoogleParent(server, db, now, setup.name, account, passwordHash);
+    clearSetupToken(server);
+    return { db, parent };
   }).immediate();
 }
 
 /**
- * Joining with Google, with an invite: a new parent with this Google account and no password. A
- * Google account that's a parent's already is refused before the invite is used, so it still works.
+ * Open sign-up with Google (auth/signup.ts): a new family, its first parent with this Google
+ * account and no password, and its timezone, in one transaction. The one place Google makes an
+ * account by itself, and only where the caller checked sign-up is open. Refused, with nothing made:
+ * the account is a parent's already, in any family (`linked`: one family per Google account), or
+ * the server is `full`. The hash is made before the transaction.
+ */
+export async function signUpWithGoogle(
+  server: ServerDb,
+  now: number,
+  signup: Extract<FlowStart, { purpose: "signup" }>,
+  account: GoogleIdentity,
+  maxFamilies: number | null,
+): Promise<{ db: DB; parent: Parent } | "linked" | "full"> {
+  const passwordHash = await unusablePasswordHash();
+  return server.transaction((): { db: DB; parent: Parent } | "linked" | "full" => {
+    if (familyOf.googleAccount(server, account.sub)) return "linked";
+    if (isFull(server, maxFamilies)) return "full";
+    const db = createFamily(server, now, "signup");
+    const parent = insertGoogleParent(server, db, now, signup.name, account, passwordHash);
+    updateSettings(db, { timezone: signup.timezone });
+    return { db, parent };
+  }).immediate();
+}
+
+/**
+ * Joining with Google, with an invite to the family `db` is: a new parent with this Google account
+ * and no password. A Google account that's a parent's already, in any family, is refused before the
+ * invite is used, so it still works.
  */
 export async function joinWithGoogle(
+  server: ServerDb,
   db: DB,
   now: number,
   invite: Extract<FlowStart, { purpose: "invite" }>,
@@ -405,20 +446,21 @@ export async function joinWithGoogle(
 ): Promise<{ ok: true; parent: Parent } | { ok: false; why: "linked" | "invite" }> {
   const passwordHash = await unusablePasswordHash();
   return db.transaction((): { ok: true; parent: Parent } | { ok: false; why: "linked" | "invite" } => {
-    if (parentWithGoogle(db, account.sub)) return { ok: false, why: "linked" };
+    if (familyOf.googleAccount(server, account.sub)) return { ok: false, why: "linked" };
     if (!useInviteHash(db, invite.tokenHash, now)) return { ok: false, why: "invite" };
-    return { ok: true, parent: insertGoogleParent(db, now, invite.name, account, passwordHash) };
+    return { ok: true, parent: insertGoogleParent(server, db, now, invite.name, account, passwordHash) };
   }).immediate();
 }
 
 /**
  * Connect Google, from a signed-in parent's Settings: "linked", or why not: the account is linked
- * to this parent already ("already") or to another ("theirs"), or this parent has one ("has_one").
+ * to this parent already ("already") or to another, in any family ("theirs"), or this parent has
+ * one ("has_one").
  */
-export function connectGoogle(db: DB, now: number, parentId: string, account: GoogleIdentity): "linked" | "already" | "theirs" | "has_one" {
+export function connectGoogle(server: ServerDb, db: DB, now: number, parentId: string, account: GoogleIdentity): "linked" | "already" | "theirs" | "has_one" {
   return db.transaction(() => {
-    const owner = parentWithGoogle(db, account.sub);
-    if (owner) return owner.id === parentId ? "already" : "theirs";
+    const family = familyOf.googleAccount(server, account.sub);
+    if (family) return family.id === db.familyId && parentWithGoogle(db, account.sub)?.id === parentId ? "already" : "theirs";
     if (googleAccountOf(db, parentId)) return "has_one";
     link(db, now, parentId, account);
     return "linked";
@@ -435,7 +477,7 @@ export function disconnectGoogle(db: DB, now: number, parentId: string): GoogleA
     const account = googleAccountOf(db, parentId);
     if (!account) return null;
     if (!hasPassword(db, parentId)) return "no_password";
-    db.prepare("DELETE FROM google_accounts WHERE parent_id = ?").run(parentId);
+    db.prepare("DELETE FROM google_accounts WHERE family_id = @family AND parent_id = ?").run(parentId);
     audit(db, now, { kind: "parent", parentId }, "parent.google_unlinked", { detail: { email: account.email } });
     return account;
   }).immediate();

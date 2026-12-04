@@ -154,7 +154,7 @@ Never diagnose, never guess at the reasons behind the kid's use, and never specu
 }
 
 export function registerPrompts(server: McpServer, deps: Deps, caller: Caller): void {
-  const { db } = deps;
+  const { db } = caller;
   const ai: Changer = { kind: "ai", parentId: caller.parentId, clientName: caller.clientName };
   const scopeOn = (scope: AiScope) => getSettings(db).aiScopes[scope];
   const logRead = (what: string, deviceId?: string) => {

@@ -47,7 +47,7 @@ interface GrantRow {
 
 const GRANT_SELECT = `SELECT g.id, g.kind, g.parent_id, p.name AS parent_name, g.client_id, g.client_name, g.client_host, g.redirect_uri,
   g.resource, g.scope, g.refresh_allowed, g.created_at, g.last_used_at
-  FROM oauth_grants g JOIN parents p ON p.id = g.parent_id`;
+  FROM oauth_grants g JOIN parents p ON p.family_id = g.family_id AND p.id = g.parent_id`;
 
 function toGrant(r: GrantRow): Grant {
   return {
@@ -68,25 +68,25 @@ function toGrant(r: GrantRow): Grant {
 }
 
 export function listGrants(db: DB): Grant[] {
-  return db.prepare<[], GrantRow>(`${GRANT_SELECT} WHERE g.revoked_at IS NULL ORDER BY g.created_at DESC`).all().map(toGrant);
+  return db.prepare<[], GrantRow>(`${GRANT_SELECT} WHERE g.family_id = @family AND g.revoked_at IS NULL ORDER BY g.created_at DESC`).all().map(toGrant);
 }
 
 export function getGrant(db: DB, id: string): Grant | null {
-  const row = db.prepare<[string], GrantRow>(`${GRANT_SELECT} WHERE g.id = ? AND g.revoked_at IS NULL`).get(id);
+  const row = db.prepare<[string], GrantRow>(`${GRANT_SELECT} WHERE g.family_id = @family AND g.id = ? AND g.revoked_at IS NULL`).get(id);
   return row ? toGrant(row) : null;
 }
 
 /** Ends a connection: every token it issued stops working at once. */
 export function revokeGrant(db: DB, id: string, now: number): boolean {
   return db.transaction(() => {
-    const changed = db.prepare("UPDATE oauth_grants SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").run(now, id).changes === 1;
-    db.prepare("DELETE FROM access_tokens WHERE grant_id = ?").run(id);
+    const changed = db.prepare("UPDATE oauth_grants SET revoked_at = ? WHERE oauth_grants.family_id = @family AND id = ? AND revoked_at IS NULL").run(now, id).changes === 1;
+    db.prepare("DELETE FROM access_tokens WHERE access_tokens.family_id = @family AND grant_id = ?").run(id);
     return changed;
   }).immediate();
 }
 
 export function revokeAllGrants(db: DB, parentId: string, now: number): number {
-  const ids = db.prepare<[string], { id: string }>("SELECT id FROM oauth_grants WHERE parent_id = ? AND revoked_at IS NULL").all(parentId);
+  const ids = db.prepare<[string], { id: string }>("SELECT id FROM oauth_grants WHERE oauth_grants.family_id = @family AND parent_id = ? AND revoked_at IS NULL").all(parentId);
   for (const { id } of ids) revokeGrant(db, id, now);
   return ids.length;
 }
@@ -94,7 +94,7 @@ export function revokeAllGrants(db: DB, parentId: string, now: number): number {
 function storeToken(db: DB, grantId: string, kind: "access" | "refresh" | "pat", now: number, ttl: number | null): string {
   const prefix = { access: "belay_at_", refresh: "belay_rt_", pat: "belay_pat_" }[kind];
   const token = prefix + randomToken(32);
-  db.prepare("INSERT INTO access_tokens (token_hash, grant_id, kind, created_at, expires_at) VALUES (?, ?, ?, ?, ?)").run(
+  db.prepare("INSERT INTO access_tokens (family_id, token_hash, grant_id, kind, created_at, expires_at) VALUES (@family, ?, ?, ?, ?, ?)").run(
     sha256(token),
     grantId,
     kind,
@@ -114,7 +114,7 @@ export interface IssuedTokens {
 
 export function issueTokens(db: DB, now: number, grant: Pick<Grant, "id" | "refreshAllowed" | "scope">): IssuedTokens {
   const ttl = grant.refreshAllowed ? ACCESS_TTL_MS : ACCESS_TTL_NO_REFRESH_MS;
-  db.prepare("DELETE FROM access_tokens WHERE grant_id = ? AND expires_at IS NOT NULL AND expires_at <= ?").run(grant.id, now);
+  db.prepare("DELETE FROM access_tokens WHERE access_tokens.family_id = @family AND grant_id = ? AND expires_at IS NOT NULL AND expires_at <= ?").run(grant.id, now);
   const tokens: IssuedTokens = { access_token: storeToken(db, grant.id, "access", now, ttl), token_type: "Bearer", expires_in: ttl / 1000, scope: grant.scope };
   if (grant.refreshAllowed) tokens.refresh_token = storeToken(db, grant.id, "refresh", now, REFRESH_TTL_MS);
   return tokens;
@@ -127,8 +127,8 @@ export function createGrant(
 ): string {
   const id = newId();
   db.prepare(
-    `INSERT INTO oauth_grants (id, kind, parent_id, client_id, client_name, client_host, redirect_uri, resource, scope, refresh_allowed, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO oauth_grants (family_id, id, kind, parent_id, client_id, client_name, client_host, redirect_uri, resource, scope, refresh_allowed, created_at)
+     VALUES (@family, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(id, input.kind, input.parentId, input.clientId, input.clientName, input.clientHost, input.redirectUri, input.resource, SCOPE, input.refreshAllowed ? 1 : 0, now);
   return id;
 }
@@ -145,15 +145,15 @@ export function createPersonalToken(db: DB, now: number, parentId: string, name:
 export function grantForAccessToken(db: DB, token: string, now: number): Grant | null {
   const row = db
     .prepare<[string, number], GrantRow>(
-      `${GRANT_SELECT} JOIN access_tokens t ON t.grant_id = g.id
-       WHERE t.token_hash = ? AND t.kind IN ('access', 'pat') AND (t.expires_at IS NULL OR t.expires_at > ?) AND g.revoked_at IS NULL`,
+      `${GRANT_SELECT} JOIN access_tokens t ON t.family_id = g.family_id AND t.grant_id = g.id
+       WHERE g.family_id = @family AND t.token_hash = ? AND t.kind IN ('access', 'pat') AND (t.expires_at IS NULL OR t.expires_at > ?) AND g.revoked_at IS NULL`,
     )
     .get(sha256(token), now);
   return row ? toGrant(row) : null;
 }
 
 export function touchGrant(db: DB, id: string, now: number): void {
-  db.prepare("UPDATE oauth_grants SET last_used_at = ? WHERE id = ?").run(now, id);
+  db.prepare("UPDATE oauth_grants SET last_used_at = ? WHERE oauth_grants.family_id = @family AND id = ?").run(now, id);
 }
 
 export type RefreshResult = { ok: true; grant: Grant; tokens: IssuedTokens } | { ok: false; reused: boolean };
@@ -166,7 +166,7 @@ export function exchangeRefreshToken(db: DB, token: string, now: number, clientI
   return db.transaction((): RefreshResult => {
     const row = db
       .prepare<[string], { grant_id: string; expires_at: number | null; used_at: number | null }>(
-        "SELECT grant_id, expires_at, used_at FROM access_tokens WHERE token_hash = ? AND kind = 'refresh'",
+        "SELECT grant_id, expires_at, used_at FROM access_tokens WHERE access_tokens.family_id = @family AND token_hash = ? AND kind = 'refresh'",
       )
       .get(sha256(token));
     if (!row) return { ok: false, reused: false };
@@ -177,7 +177,7 @@ export function exchangeRefreshToken(db: DB, token: string, now: number, clientI
     const grant = getGrant(db, row.grant_id);
     if (!grant || (row.expires_at !== null && row.expires_at <= now) || !grant.refreshAllowed) return { ok: false, reused: false };
     if (clientId !== null && clientId !== grant.clientId) return { ok: false, reused: false };
-    db.prepare("UPDATE access_tokens SET used_at = ? WHERE token_hash = ?").run(now, sha256(token));
+    db.prepare("UPDATE access_tokens SET used_at = ? WHERE access_tokens.family_id = @family AND token_hash = ?").run(now, sha256(token));
     return { ok: true, grant, tokens: issueTokens(db, now, grant) };
   }).immediate();
 }

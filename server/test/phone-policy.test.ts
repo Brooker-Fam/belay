@@ -17,11 +17,11 @@ function poll(t: TestServer, token: string, query = "", init: RequestInit = {}) 
 
 async function setup() {
   const t = testServer();
-  const parent = await createParent(t.deps.db, t.now(), { name: "Sam", username: "sam", password: "correct horse battery staple" });
+  const parent = await createParent(t.db, t.now(), { name: "Sam", username: "sam", password: "correct horse battery staple" });
   const phone = await enrollPhone(t, "Sam's phone");
   await deviceCall(t, phone.token, "inventory", snapshot([pkg("com.example.maps")], T0));
   const ctx = (): PolicyContext => ({
-    db: t.deps.db,
+    db: t.db,
     now: t.now(),
     changed: (id) => {
       t.deps.waiters.changed(id);
@@ -92,7 +92,7 @@ describe("GET /api/v1/policy", () => {
     const { t, phone } = await setup();
     t.advance(HOUR);
     await poll(t, phone.token, "?have=0");
-    const view = getDevice(t.deps.db, phone.deviceId, getSettings(t.deps.db), t.now());
+    const view = getDevice(t.db, phone.deviceId, getSettings(t.db), t.now());
     expect(view).toMatchObject({ lastSeenAt: t.now(), policyHave: 0, policyAskedAt: t.now() });
   });
 
@@ -167,9 +167,9 @@ describe("POST /api/v1/requests", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ server_time: t.now(), accepted: 1 });
     expect(await (await deviceCall(t, phone.token, "requests", { requests: [request("request-0001")] })).json()).toMatchObject({ accepted: 1 });
-    expect(listRequests(t.deps.db)).toHaveLength(1);
-    expect(listRequests(t.deps.db)[0]).toMatchObject({ deviceName: "Sam's phone", package: "com.example.chat", label: "Chatter Box", reason: null, status: "pending", receivedAt: t.now() });
-    expect(listAudit(t.deps.db, { limit: 5, includeReads: false })[0]).toMatchObject({ actor: "phone", action: "request.made", deviceName: "Sam's phone" });
+    expect(listRequests(t.db)).toHaveLength(1);
+    expect(listRequests(t.db)[0]).toMatchObject({ deviceName: "Sam's phone", package: "com.example.chat", label: "Chatter Box", reason: null, status: "pending", receivedAt: t.now() });
+    expect(listAudit(t.db, { limit: 5, includeReads: false })[0]).toMatchObject({ actor: "phone", action: "request.made", deviceName: "Sam's phone" });
   });
 
   it("updates a pending request's reason when it's sent again, but not an answered one's", async () => {
@@ -177,19 +177,19 @@ describe("POST /api/v1/requests", () => {
     await deviceCall(t, phone.token, "requests", { requests: [request("request-0001")] });
     t.advance(60_000);
     await deviceCall(t, phone.token, "requests", { requests: [request("request-0001", { reason: "My friends use it for the class project" })] });
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")).toMatchObject({ reason: "My friends use it for the class project", updatedAt: t.now() });
+    expect(getRequest(t.db, phone.deviceId, "request-0001")).toMatchObject({ reason: "My friends use it for the class project", updatedAt: t.now() });
     // A late copy without a reason keeps it.
     await deviceCall(t, phone.token, "requests", { requests: [request("request-0001")] });
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")?.reason).toBe("My friends use it for the class project");
+    expect(getRequest(t.db, phone.deviceId, "request-0001")?.reason).toBe("My friends use it for the class project");
     answerRequest(ctx(), phone.deviceId, "request-0001", "talk", sam, "Let's talk at dinner");
     await deviceCall(t, phone.token, "requests", { requests: [request("request-0001", { reason: "Please?" })] });
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")).toMatchObject({ reason: "My friends use it for the class project", status: "talk" });
+    expect(getRequest(t.db, phone.deviceId, "request-0001")).toMatchObject({ reason: "My friends use it for the class project", status: "talk" });
   });
 
   it("strips characters that hide or reorder text, keeping new lines", async () => {
     const { t, phone } = await setup();
     await deviceCall(t, phone.token, "requests", { requests: [request("request-0001", { label: "Chat‮ter", reason: "line one\nline two\u0007" })] });
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")).toMatchObject({ label: "Chatter", reason: "line one\nline two" });
+    expect(getRequest(t.db, phone.deviceId, "request-0001")).toMatchObject({ label: "Chatter", reason: "line one\nline two" });
   });
 
   it("checks sizes and fields", async () => {
@@ -205,7 +205,7 @@ describe("POST /api/v1/requests", () => {
     ]) {
       expect((await deviceCall(t, phone.token, "requests", body)).status).toBe(400);
     }
-    expect(listRequests(t.deps.db)).toEqual([]);
+    expect(listRequests(t.db)).toEqual([]);
   });
 
   it("needs the phone's token", async () => {
@@ -227,7 +227,7 @@ describe("POST /api/v1/requests", () => {
     expect((await deviceCall(t, phone.token, "requests", { requests: [request("request-0001", { package: "com.example.app1", reason: "Please" })] })).status).toBe(200);
     // So does asking again for an app that's waiting: it takes the old request's place.
     expect((await deviceCall(t, phone.token, "requests", { requests: [request("request-0201", { package: "com.example.app7" })] })).status).toBe(200);
-    expect(listRequests(t.deps.db, { limit: 1000 })).toHaveLength(200);
+    expect(listRequests(t.db, { limit: 1000 })).toHaveLength(200);
   });
 
   it("asking again for an app already waiting takes the old request's place, so one app can't use up the limit", async () => {
@@ -238,8 +238,8 @@ describe("POST /api/v1/requests", () => {
       expect(res.status).toBe(200);
       if (i % 100 === 99) t.advance(61_000);
     }
-    expect(listRequests(t.deps.db, { limit: 1000 })).toEqual([expect.objectContaining({ id: "reinstall-0249", status: "pending", reason: "For the class project" })]);
-    expect(getRequest(t.deps.db, phone.deviceId, "reinstall-0000")).toMatchObject({ status: "superseded" });
+    expect(listRequests(t.db, { limit: 1000 })).toEqual([expect.objectContaining({ id: "reinstall-0249", status: "pending", reason: "For the class project" })]);
+    expect(getRequest(t.db, phone.deviceId, "reinstall-0000")).toMatchObject({ status: "superseded" });
     // Requests for other apps still go through.
     expect((await deviceCall(t, phone.token, "requests", { requests: [request("request-other-1", { package: "com.example.maps" })] })).status).toBe(200);
     // Only the newest is in the policy's answers; the old ids are gone from them.
@@ -253,8 +253,8 @@ describe("POST /api/v1/requests", () => {
     await deviceCall(t, phone.token, "requests", { requests: [request("request-0002")] });
     const done = answerRequest(ctx(), phone.deviceId, "request-0001", "declined", sam, "Not yet");
     expect(done.result).toMatchObject({ package: "com.example.chat" });
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0002")).toMatchObject({ status: "declined", note: "Not yet" });
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")?.status).toBe("superseded");
+    expect(getRequest(t.db, phone.deviceId, "request-0002")).toMatchObject({ status: "declined", note: "Not yet" });
+    expect(getRequest(t.db, phone.deviceId, "request-0001")?.status).toBe("superseded");
   });
 });
 
@@ -264,14 +264,14 @@ describe("what the phone enforces", () => {
   it("is saved from check-ins and app lists", async () => {
     const { t, phone } = await setup();
     await deviceCall(t, phone.token, "checkin", { status: enforcing(0) });
-    expect(getDevice(t.deps.db, phone.deviceId, getSettings(t.deps.db), t.now())?.enforcement).toMatchObject({ policy_version: 0, suspended_count: 1 });
+    expect(getDevice(t.db, phone.deviceId, getSettings(t.db), t.now())?.enforcement).toMatchObject({ policy_version: 0, suspended_count: 1 });
     await deviceCall(t, phone.token, "inventory", snapshot([pkg("com.example.maps")], T0 + 1, { device: enforcing(2) }));
-    expect(getDevice(t.deps.db, phone.deviceId, getSettings(t.deps.db), t.now())?.enforcement?.policy_version).toBe(2);
+    expect(getDevice(t.db, phone.deviceId, getSettings(t.db), t.now())?.enforcement?.policy_version).toBe(2);
   });
 
   it("is a problem when the phone hasn't applied new rules for a while", async () => {
     const { t, phone, ctx, sam } = await setup();
-    const problems = () => getDevice(t.deps.db, phone.deviceId, getSettings(t.deps.db), t.now())?.problems.map((p) => p.text) ?? [];
+    const problems = () => getDevice(t.db, phone.deviceId, getSettings(t.db), t.now())?.problems.map((p) => p.text) ?? [];
     const checkIn = (enforcement: number | null) =>
       deviceCall(t, phone.token, "checkin", {
         status: device({ device_time: t.now(), enforcement: enforcement === null ? null : { policy_version: enforcement, applied_at: t.now() } }),
@@ -293,7 +293,7 @@ describe("what the phone enforces", () => {
   it("passes on Belay's own problems, marked as coming from the phone", async () => {
     const { t, phone } = await setup();
     await deviceCall(t, phone.token, "checkin", { status: enforcing(0, ["Private DNS: the host didn't answer"]) });
-    const view = getDevice(t.deps.db, phone.deviceId, getSettings(t.deps.db), t.now());
+    const view = getDevice(t.db, phone.deviceId, getSettings(t.db), t.now());
     expect(view?.status).toBe("attention");
     expect(view?.problems).toEqual([{ code: "phone_reported", text: "Belay on the phone says: Private DNS: the host didn't answer", fromPhone: "Private DNS: the host didn't answer" }]);
   });
@@ -302,7 +302,7 @@ describe("what the phone enforces", () => {
     const { t, phone } = await setup();
     const said = ["Private DNS: the host didn't answer", "Android's Parental Controls are on", "A second user is on the phone", "Another profile exists"];
     await deviceCall(t, phone.token, "checkin", { status: enforcing(0, said) });
-    const problems = getDevice(t.deps.db, phone.deviceId, getSettings(t.deps.db), t.now())?.problems ?? [];
+    const problems = getDevice(t.db, phone.deviceId, getSettings(t.db), t.now())?.problems ?? [];
     expect(problems.map((p) => p.code)).toEqual(["tampering", "tampering", "tampering", "phone_reported"]);
     expect(problems[0]?.text).toBe("Someone may be getting around Belay. Belay on the phone says: Android's Parental Controls are on");
   });
@@ -314,7 +314,7 @@ describe("what the phone enforces", () => {
     const debugging =
       "Wireless debugging is on in Developer options: another phone, or an app on this one, can use it to change settings around Belay. Locking Developer options (hardening) turns it off.";
     await deviceCall(t, phone.token, "checkin", { status: enforcing(0, ["Private DNS: the host didn't answer", proxy, debugging]) });
-    const view = getDevice(t.deps.db, phone.deviceId, getSettings(t.deps.db), t.now());
+    const view = getDevice(t.db, phone.deviceId, getSettings(t.db), t.now());
     expect(view?.status).toBe("attention");
     expect(view?.problems.map((p) => p.code)).toEqual(["tampering", "tampering", "phone_reported"]);
     expect(view?.problems[0]).toEqual({ code: "tampering", text: `Someone may be getting around Belay. Belay on the phone says: ${proxy}`, fromPhone: proxy });

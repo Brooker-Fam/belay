@@ -27,7 +27,7 @@ export type AppNames = (pkg: string) => string | null;
 export const noAppNames: AppNames = () => null;
 
 export function appNamesOn(db: DB, deviceId: string): AppNames {
-  const find = db.prepare<[string, string], { label: string }>("SELECT label FROM apps WHERE device_id = ? AND package = ?");
+  const find = db.prepare<[string, string], { label: string }>("SELECT label FROM apps WHERE apps.family_id = @family AND device_id = ? AND package = ?");
   return (pkg) => {
     const label = find.get(deviceId, pkg)?.label;
     return label === undefined ? null : oneLine(label, 40) || null;

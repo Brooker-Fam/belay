@@ -54,7 +54,7 @@ export function locationWords(s: LocationSettings | null): string {
 }
 
 export function registerLocationTools(server: McpServer, deps: Deps, caller: Caller): void {
-  const { db } = deps;
+  const { db } = caller;
   const ai: Changer = { kind: "ai", parentId: caller.parentId, clientName: caller.clientName };
   const ctx = (): PolicyContext => ({
     db,

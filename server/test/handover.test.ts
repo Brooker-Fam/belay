@@ -23,8 +23,8 @@ async function family() {
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Alex's phone");
   const parent = { kind: "parent", parentId: sam.parent.id } as const;
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now(), changed: (id) => { t.deps.waiters.changed(id); } });
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now(), changed: (id) => { t.deps.waiters.changed(id); } });
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   const form = (path: string, fields: Record<string, string>) => postForm(t, path, { _csrf: sam.csrf, ...fields }, { cookie: sam.cookie });
   const page = async (path: string) => (await get(t, path, sam.cookie)).text();
   // A phone a parent protected and hardened, with its accounts locked: the usual state before a hand-over.
@@ -38,7 +38,7 @@ async function cli(t: TestServer, ...argv: string[]) {
   const out: string[] = [];
   const err: string[] = [];
   const code = await runCommand(argv, {
-    db: t.deps.db,
+    server: t.deps.server,
     config: t.deps.config,
     now: t.now(),
     out: (line) => out.push(line),
@@ -72,8 +72,8 @@ describe("handing a phone over", () => {
       handover: { at: t.now(), by: "Sam" },
     });
     // The parent page's protection is otherwise as it was: the safe locks, the filter, new apps asking.
-    expect(getRules(t.deps.db, phone.deviceId)).toMatchObject({ newApps: "ask", restrictions: { safe_boot: true, add_user: true, config_private_dns: true } });
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({
+    expect(getRules(t.db, phone.deviceId)).toMatchObject({ newApps: "ask", restrictions: { safe_boot: true, add_user: true, config_private_dns: true } });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({
       actor: "parent",
       action: "policy.handover",
       deviceName: "Alex's phone",
@@ -91,10 +91,10 @@ describe("handing a phone over", () => {
     // The types already refuse it; this is the run-time check.
     expect(() => handOver(ctx(), phone.deviceId, ai as unknown as Parameters<typeof handOver>[2])).toThrow(/an AI app can't/);
     expect(() => cancelHandover(ctx(), phone.deviceId, ai as unknown as Parameters<typeof cancelHandover>[2])).toThrow(/an AI app can't/);
-    revokeDevice(t.deps.db, phone.deviceId, t.now());
+    revokeDevice(t.db, phone.deviceId, t.now());
     expect(() => handOver(ctx(), phone.deviceId, { kind: "server" })).toThrow(/disconnected/);
     // No MCP tool or proposal kind is about it, and connecting an AI app grants none.
-    expect(listGrants(t.deps.db)).toEqual([]);
+    expect(listGrants(t.db)).toEqual([]);
   });
 
   it("while it lasts, nothing it lifted locks again; taken back, the phone stops showing it and the locks stay lifted", async () => {
@@ -112,7 +112,7 @@ describe("handing a phone over", () => {
     expect(policy().handover).toBeNull();
     expect(policy().restrictions).toMatchObject({ factory_reset: false, debugging: false, modify_accounts: false });
     expect(policy().frp_accounts).toEqual([]);
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ action: "policy.handover_cancelled" });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ action: "policy.handover_cancelled" });
     // Now hardening can go back on.
     setHardening(ctx(), phone.deviceId, { factoryReset: true, debugging: true, frpAccounts: [ACCOUNT] }, parent);
     expect(policy().restrictions).toMatchObject({ factory_reset: true, debugging: true });
@@ -161,7 +161,7 @@ describe("handing a phone over", () => {
     });
     expect(policy()).toMatchObject({ handover: { at: t.now(), by: null }, frp_accounts: [], restrictions: { factory_reset: false, debugging: false, modify_accounts: false } });
     expect((await status()).handover).toEqual({ at: t.now(), by: null, version: version + 1 });
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "server", action: "policy.handover", deviceName: "Alex's phone" });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "server", action: "policy.handover", deviceName: "Alex's phone" });
     expect((await cli(t, "handover", "Alex's phone")).out).toBe(`Alex's phone was already handed over (rules version ${version + 1}).`);
     expect(await cli(t, "handover", "Nobody's phone")).toMatchObject({ code: 1, err: 'No phone is called "Nobody\'s phone". The phones are: "Alex\'s phone".' });
     expect(phone.deviceId).toBeTruthy();

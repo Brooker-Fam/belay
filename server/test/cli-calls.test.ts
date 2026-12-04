@@ -19,9 +19,9 @@ const STRANGER = "+15555550199";
 
 async function family() {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   const phone = await enrollPhone(t, "CI phone");
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   return { t, phone, policy };
 }
 
@@ -29,7 +29,7 @@ async function cli(t: TestServer, ...argv: string[]) {
   const out: string[] = [];
   const err: string[] = [];
   const code = await runCommand(argv, {
-    db: t.deps.db,
+    server: t.deps.server,
     config: t.deps.config,
     now: t.now(),
     out: (line) => out.push(line),
@@ -51,7 +51,7 @@ describe("the CLI's calls commands", () => {
     expect(policy()).toMatchObject({ version: 1, calls: { mode: "contacts", unknown: "reject", withheld: "voicemail", outgoing: "contacts", quiet: true, log: true } });
     // Once on, one rule can change alone.
     expect((await cli(t, "calls", "CI phone", "--log", "off")).out).toBe("CI phone: calls are on: only contacts can call, the kid can call only contacts, quiet at bedtime and school times, no record of calls (rules version 2).");
-    expect(listAudit(t.deps.db, { limit: 2, includeReads: false }).map((e) => [e.actor, e.action])).toEqual([
+    expect(listAudit(t.db, { limit: 2, includeReads: false }).map((e) => [e.actor, e.action])).toEqual([
       ["server", "calls.changed"],
       ["server", "calls.on"],
     ]);

@@ -40,14 +40,14 @@ export interface OpsServer extends TestServer {
 export function opsServer(opts: { fetch?: typeof fetch; ops?: OpsOptions } = {}): OpsServer {
   const dataDir = scratchDir();
   const t = testServer({ config: { dataDir }, fetch: opts.fetch });
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   setOpsOptions(t.deps, { env: {}, scrypt: FAST_SCRYPT, disk: () => ROOMY_DISK, ...opts.ops });
   return Object.assign(t, { dataDir });
 }
 
 export function dailyContext(t: OpsServer, extra: Partial<DailyContext> = {}): DailyContext {
   return {
-    db: t.deps.db,
+    db: t.deps.server,
     dataDir: t.dataDir,
     now: () => t.now(),
     passphrase: () => null,
@@ -74,7 +74,7 @@ export function subscribe(t: TestServer, parentId: string, name = "Firefox on Li
   keys.generateKeys();
   const auth = randomBytes(16);
   const endpoint = `https://updates.push.services.mozilla.com/wpush/v2/${randomBytes(8).toString("hex")}`;
-  saveSubscription(t.deps.db, t.now(), parentId, { endpoint, p256dh: keys.getPublicKey().toString("base64url"), auth: auth.toString("base64url") }, name);
+  saveSubscription(t.db, t.now(), parentId, { endpoint, p256dh: keys.getPublicKey().toString("base64url"), auth: auth.toString("base64url") }, name);
   return { endpoint, keys, auth };
 }
 

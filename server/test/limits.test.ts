@@ -34,18 +34,18 @@ async function family() {
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Sam's phone");
   await deviceCall(t, phone.token, "inventory", snapshot([pkg("com.example.maps", { label: "Trail Maps" }), pkg("com.example.chat", { label: "Chatter Box" })], T0));
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
   const parent = { kind: "parent", parentId: sam.parent.id } as const;
   const claude = { kind: "ai", parentId: sam.parent.id, clientName: "Claude" } as const;
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
-  const size = () => Buffer.byteLength(JSON.stringify(buildPolicy(t.deps.db, phone.deviceId, t.now())));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
+  const size = () => Buffer.byteLength(JSON.stringify(buildPolicy(t.db, phone.deviceId, t.now())));
   return { t, sam, phone, ctx, parent, claude, policy, size };
 }
 
 /** Decisions made straight in the database, to set up a phone that already has many. */
 function seedDecisions(t: TestServer, deviceId: string, packages: string[], by: "parent" | "ai", parentId: string) {
-  const insert = t.deps.db.prepare(
-    "INSERT INTO app_decisions (device_id, package, state, decided_by, parent_id, client_name, decided_at) VALUES (?, ?, 'blocked', ?, ?, ?, ?)",
+  const insert = t.db.prepare(
+    "INSERT INTO app_decisions (family_id, device_id, package, state, decided_by, parent_id, client_name, decided_at) VALUES (@family, ?, ?, 'blocked', ?, ?, ?, ?)",
   );
   for (const name of packages) insert.run(deviceId, name, by, parentId, by === "ai" ? "Claude" : null, t.now());
 }
@@ -59,7 +59,7 @@ describe("decisions about apps the phone never reported", () => {
     const more = () => decideApp(ctx(), phone.deviceId, "com.made.up.one.more", "blocked", claude);
     expect(more).toThrow(RuleRefused);
     expect(more).toThrow(/AI apps have already blocked 50 apps that aren't on this phone/);
-    expect(currentDecision(t.deps.db, phone.deviceId, "com.made.up.one.more")).toBeNull();
+    expect(currentDecision(t.db, phone.deviceId, "com.made.up.one.more")).toBeNull();
     expect(policy().version).toBe(50);
     // An app the phone reported isn't one of them.
     decideApp(ctx(), phone.deviceId, "com.example.chat", "blocked", claude);
@@ -70,7 +70,7 @@ describe("decisions about apps the phone never reported", () => {
     const { t, sam, phone, ctx, parent, claude, policy } = await family();
     seedDecisions(t, phone.deviceId, madeUp(LIMITS.maxPreDecisions - 1), "parent", sam.parent.id);
     decideApp(ctx(), phone.deviceId, "com.made.up.last", "blocked", parent);
-    expect(preDecisions(t.deps.db, phone.deviceId)).toHaveLength(500);
+    expect(preDecisions(t.db, phone.deviceId)).toHaveLength(500);
     expect(() => decideApp(ctx(), phone.deviceId, "com.made.up.too.many", "blocked", parent)).toThrow(/already has 500 apps blocked or allowed before they were installed/);
     expect(() => decideApp(ctx(), phone.deviceId, "com.made.up.too.many", "blocked", { kind: "server" })).toThrow(RuleRefused);
     expect(() => decideApp(ctx(), phone.deviceId, "com.made.up.too.many", "blocked", claude)).toThrow(RuleRefused);
@@ -111,8 +111,8 @@ describe("the policy's size", () => {
     expect((refused as Error).message).toBe(TOO_LARGE);
     expect(size()).toBeLessThanOrEqual(LIMITS.maxPolicyBytes);
     const version = policy().version;
-    expect(currentDecision(t.deps.db, phone.deviceId, `com.made.up.app${at - 1}.${long}`)).toBeNull();
-    expect(listAudit(t.deps.db, { limit: 1000, includeReads: false }).filter((e) => e.action === "app.blocked")).toHaveLength(version - 1);
+    expect(currentDecision(t.db, phone.deviceId, `com.made.up.app${at - 1}.${long}`)).toBeNull();
+    expect(listAudit(t.db, { limit: 1000, includeReads: false }).filter((e) => e.action === "app.blocked")).toHaveLength(version - 1);
     // Making it smaller always works.
     decideApp(ctx(), phone.deviceId, `com.made.up.app0.${long}`, "undecided", parent);
     expect(policy().version).toBe(version + 1);
@@ -136,7 +136,7 @@ describe("the policy's size", () => {
 describe("MCP batches", () => {
   async function connect() {
     const f = await family();
-    const { token } = createPersonalToken(f.t.deps.db, f.t.now(), f.sam.parent.id, "Claude", MCP);
+    const { token } = createPersonalToken(f.t.db, f.t.now(), f.sam.parent.id, "Claude", MCP);
     const send = (messages: unknown) =>
       f.t.app.request(MCP, {
         method: "POST",
@@ -176,7 +176,7 @@ describe("MCP batches", () => {
     expect(accepted).toBe(LIMITS.maxPreBlocksByAi);
     expect(refusals).toContain(`A parent can clear them on the phone's page, under "Blocked before install"`);
     expect(size()).toBeLessThan(LIMITS.maxPolicyBytes);
-    expect(preDecisions(t.deps.db, phone.deviceId)).toHaveLength(50);
+    expect(preDecisions(t.db, phone.deviceId)).toHaveLength(50);
   });
 
   it("a body that isn't JSON is refused as before, and still counts", async () => {
@@ -222,13 +222,13 @@ describe("the phone's page", () => {
       { package: "com.example.chat", state: "blocked" },
       { package: "com.example.gone", state: "blocked" },
     ]);
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", action: "apps.pre_blocks_cleared", detail: { count: 3 } });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", action: "apps.pre_blocks_cleared", detail: { count: 3 } });
     expect(await (await get(t, "/activity", sam.cookie)).text()).toContain("cleared 3 apps AI apps blocked before install (Sam&#39;s phone)");
 
     // One at a time: the decision goes, rather than staying as "allowed".
     await send({ package: "com.example.gone" });
     expect(policy().apps.decisions).toEqual([{ package: "com.example.chat", state: "blocked" }]);
-    expect(decisionHistory(t.deps.db, phone.deviceId, "com.example.gone").map((d) => [d.state, d.decidedBy])).toEqual([
+    expect(decisionHistory(t.db, phone.deviceId, "com.example.gone").map((d) => [d.state, d.decidedBy])).toEqual([
       ["undecided", "parent"],
       ["blocked", "parent"],
     ]);
@@ -264,7 +264,7 @@ async function runCommandIn(t: TestServer, ...argv: string[]) {
   const out: string[] = [];
   const err: string[] = [];
   const code = await runCommand(argv, {
-    db: t.deps.db,
+    server: t.deps.server,
     config: t.deps.config,
     now: t.now(),
     out: (line) => out.push(line),

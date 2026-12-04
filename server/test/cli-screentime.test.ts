@@ -13,10 +13,10 @@ import { device, deviceCall, enrollPhone, pkg, snapshot, testServer, T0, type Te
 
 async function family() {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   const phone = await enrollPhone(t, "CI phone");
   await deviceCall(t, phone.token, "inventory", snapshot([pkg("com.example.fixture", { label: "Fixture" })], T0));
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   return { t, phone, policy };
 }
 
@@ -24,7 +24,7 @@ async function cli(t: TestServer, ...argv: string[]) {
   const out: string[] = [];
   const err: string[] = [];
   const code = await runCommand(argv, {
-    db: t.deps.db,
+    server: t.deps.server,
     config: t.deps.config,
     now: t.now(),
     out: (line) => out.push(line),
@@ -56,7 +56,7 @@ describe("the CLI's screen-time commands", () => {
     // --remove prints the id it removed.
     expect((await cli(t, "limit", "CI phone", "com.example.fixture", "--remove")).out).toBe(set.out);
     expect(policy().screen_time?.limits.map((l) => l.id)).toEqual([total.out]);
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "server", action: "screen_time.changed", deviceName: "CI phone" });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "server", action: "screen_time.changed", deviceName: "CI phone" });
     for (const bad of [
       ["limit", "CI phone", "com.example.fixture"],
       ["limit", "CI phone", "com.example.fixture", "--minutes", "1441"],

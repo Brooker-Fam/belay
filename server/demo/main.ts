@@ -16,13 +16,14 @@ import { createApp } from "../src/app.js";
 import { audit } from "../src/audit.js";
 import { endAllSessions, listParents, setPassword } from "../src/auth/parents.js";
 import { type Config, loadConfig } from "../src/config.js";
-import { type DB, openDatabase } from "../src/db.js";
+import { type DB, type ServerDb, familyDb, openDatabase } from "../src/db.js";
 import { type Deps, makeDeps } from "../src/deps.js";
 import { cleanAgentTemp } from "../src/family/agent.js";
 import { cleanUp } from "../src/maintenance.js";
 import { createPersonalToken, grantForAccessToken, revokeGrant } from "../src/oauth/store.js";
 import { opsTick, startOps } from "../src/ops/jobs.js";
 import { getSettings } from "../src/settings.js";
+import { createFamily, operatorFamily } from "../src/tenancy.js";
 import { isValidTimeZone, zoned } from "../src/time.js";
 import { DB_FILE, type DemoDir, NotADemoDir, PHONE_FILE, STATE_FILE, markDatabase, openDemoDir, readJson, writeJson } from "./dir.js";
 import { FALLBACK_ZONE, KID, PARENT, PHONE_NAME } from "./family.js";
@@ -165,7 +166,8 @@ async function main(): Promise<number> {
   let phone: SimPhone | null = null;
   let deps: Deps | null = null;
   let server: ServerType | null = null;
-  let db: DB | null = null;
+  /** The whole database (closed on a stop). */
+  let database: ServerDb | null = null;
   let stopOps: (() => void) | null = null;
   let timer: ReturnType<typeof setInterval> | null = null;
   let ready = false;
@@ -199,7 +201,7 @@ async function main(): Promise<number> {
       });
     }
     try {
-      db?.close();
+      database?.close();
     } catch {
       // Already closed, or busy with a backup: it's going anyway.
     }
@@ -231,9 +233,13 @@ async function main(): Promise<number> {
       dir = { ...dir, fresh: true };
       phoneState = null;
     }
-    db = openDatabase(dir.path);
-    if (dir.fresh) markDatabase(db, dir.id, Date.now());
-    deps = makeDeps(config, db);
+    const opened = openDatabase(dir.path);
+    database = opened;
+    if (dir.fresh) markDatabase(opened, dir.id, Date.now());
+    // The made-up family's handle: the server's operator's own, as after its setup link.
+    const family = operatorFamily(opened);
+    const db = family ? familyDb(opened, family.id) : opened.transaction(() => createFamily(opened, Date.now(), "setup", { operator: true })).immediate();
+    deps = makeDeps(config, opened);
     try {
       server = await listen(deps, config, () => ready);
     } catch (error) {
@@ -247,7 +253,7 @@ async function main(): Promise<number> {
     let parentId: string;
     if (dir.fresh) {
       console.log(`Making a made-up family and a week of its phone's life…`);
-      const seeded = await seedDemo({ db, config, now: Date.now(), zone, password });
+      const seeded = await seedDemo({ server: opened, db, config, now: Date.now(), zone, password });
       parentId = seeded.parentId;
       phoneState = seeded.phone;
     } else {
@@ -266,8 +272,8 @@ async function main(): Promise<number> {
 
     // What the server does every hour and every 5 minutes, as src/index.ts runs it: its backups go in the demo's directory.
     const tidy = () => {
-      if (!db || !deps) return;
-      cleanUp(db, Date.now());
+      if (!database || !deps) return;
+      cleanUp(database, Date.now());
       cleanAgentTemp(config.agentsDir, Date.now());
     };
     tidy();

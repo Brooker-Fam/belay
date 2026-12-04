@@ -1,4 +1,4 @@
-import type { DB } from "./db.js";
+import type { DB, ServerDb } from "./db.js";
 import { e164 } from "./device/schemas.js";
 import { isValidTimeZone } from "./time.js";
 
@@ -125,8 +125,7 @@ export const DEFAULT_SETTINGS: Settings = {
 
 const SCOPE_KEYS = Object.keys(AI_SCOPES) as AiScope[];
 
-function read(db: DB, key: string): unknown {
-  const row = db.prepare<[string], { value: string }>("SELECT value FROM settings WHERE key = ?").get(key);
+function parsed(row: { value: string } | undefined): unknown {
   if (!row) return undefined;
   try {
     return JSON.parse(row.value) as unknown;
@@ -135,12 +134,32 @@ function read(db: DB, key: string): unknown {
   }
 }
 
-function write(db: DB, key: string, value: unknown): void {
-  db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(
+/** One of the family's settings (family_settings: hosted Belay keeps each family's apart), as stored JSON. */
+export function familySetting(db: DB, key: string): unknown {
+  return parsed(db.prepare<[string], { value: string }>("SELECT value FROM family_settings WHERE family_id = @family AND key = ?").get(key));
+}
+
+export function setFamilySetting(db: DB, key: string, value: unknown): void {
+  db.prepare("INSERT INTO family_settings (family_id, key, value) VALUES (@family, ?, ?) ON CONFLICT (family_id, key) DO UPDATE SET value = excluded.value").run(
     key,
     JSON.stringify(value),
   );
 }
+
+/**
+ * One of the server's own settings, the operator's (the Web Push key, the setup link, alerts
+ * already sent, the demo and restore-drill marks): never a family's.
+ */
+export function serverSetting(server: ServerDb, key: string): unknown {
+  return parsed(server.prepare<[string], { value: string }>("SELECT value FROM settings WHERE key = ?").get(key));
+}
+
+export function setServerSetting(server: ServerDb, key: string, value: unknown): void {
+  server.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(key, JSON.stringify(value));
+}
+
+const read = familySetting;
+const write = setFamilySetting;
 
 const validMonths = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= USAGE_MONTHS.min && n <= USAGE_MONTHS.max;
 const validCallDays = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= CALL_DAYS.min && n <= CALL_DAYS.max;
@@ -294,13 +313,7 @@ export function updateSettings(db: DB, change: SettingsChange): Settings {
  * such a database (the seventh review's J3): set on a real family's server by mistake, it would
  * say "Nothing here is real." above a real help request.
  */
-export function isDemoDatabase(db: DB): boolean {
-  const row = db.prepare<[], { value: string }>("SELECT value FROM settings WHERE key = 'demo'").get();
-  if (!row) return false;
-  try {
-    const value = JSON.parse(row.value) as { id?: unknown } | null;
-    return typeof value?.id === "string" && /^[0-9a-f]{32}$/.test(value.id);
-  } catch {
-    return false;
-  }
+export function isDemoDatabase(server: ServerDb): boolean {
+  const value = serverSetting(server, "demo") as { id?: unknown } | null | undefined;
+  return typeof value?.id === "string" && /^[0-9a-f]{32}$/.test(value.id);
 }

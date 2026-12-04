@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createInvite, newSetupToken } from "../src/auth/parents.js";
+import { newSignupLink } from "../src/auth/signup.js";
 import { addCaregiver } from "../src/family/caregivers/changes.js";
 import { createProposal } from "../src/family/proposals.js";
 import { listStages, phoneRules } from "../src/family/screentime/rules.js";
@@ -27,7 +28,7 @@ let caregiverId: string;
 
 beforeAll(async () => {
   t = testServer();
-  const db = t.deps.db;
+  const db = t.db;
   updateSettings(db, { timezone: "America/New_York" });
   const sam = await signIn(t);
   cookie = sam.cookie;
@@ -203,27 +204,49 @@ const PAGES: [string, () => Promise<string>][] = [
     "Set up, and a link that doesn't work",
     async () => {
       const fresh = testServer();
-      const token = newSetupToken(fresh.deps.db, fresh.now());
+      const token = newSetupToken(fresh.deps.server, fresh.now());
       const setup = await (await get(fresh, `/setup?token=${token}`)).text();
       const broken = await (await get(fresh, "/setup?token=wrong")).text();
       expect(structureProblems(broken)).toEqual([]);
       return setup;
     },
   ],
+  // A server that hosts families (auth/signup.ts): its landing page, as sign-up stands.
+  ["Sign up, open, with Google", async () => (await get(await hostingFamilies("open", true), "/")).text()],
+  [
+    "Sign up, with a problem",
+    async () => {
+      const fresh = await hostingFamilies("open", false);
+      const res = await postForm(fresh, "/signup", { name: "Robin", username: "robin", password: "short", repeat: "short", timezone: "UTC" });
+      expect(res.status).toBe(400);
+      return res.text();
+    },
+  ],
+  ["Sign up, by invitation", async () => (await get(await hostingFamilies("invite", true), "/")).text()],
+  [
+    "Sign up, with a sign-up link",
+    async () => {
+      const fresh = await hostingFamilies("invite", false);
+      return (await get(fresh, `/signup/${newSignupLink(fresh.deps.server, fresh.now())}`)).text();
+    },
+  ],
+  ["Sign in, where sign-up is open", async () => (await get(await hostingFamilies("open", false), "/login")).text()],
+  ["Delete our family's Belay", () => page("/settings/delete-family")],
+  ["Delete our family's Belay, with a problem", () => after("/settings/delete-family", { confirm: "no" })],
   // Sign in with Google's buttons, on a server with a Google client (web/google.tsx).
   ["Sign in, with Google", async () => (await get(await withGoogle(), "/login")).text()],
   [
     "Set up, with Google and the password form folded",
     async () => {
       const fresh = withGoogle(false);
-      return (await get(fresh, `/setup?token=${newSetupToken(fresh.deps.db, fresh.now())}`)).text();
+      return (await get(fresh, `/setup?token=${newSetupToken(fresh.deps.server, fresh.now())}`)).text();
     },
   ],
   [
     "Set up, with Google, and the password form open with a problem",
     async () => {
       const fresh = withGoogle(false);
-      const token = newSetupToken(fresh.deps.db, fresh.now());
+      const token = newSetupToken(fresh.deps.server, fresh.now());
       const html = await (await postForm(fresh, "/setup", { token, name: "Sam", username: "sam", password: "short", repeat: "short", timezone: "UTC" })).text();
       expect(html).toContain('<details class="other-way" open="">');
       return html;
@@ -233,8 +256,8 @@ const PAGES: [string, () => Promise<string>][] = [
     "Join, with Google",
     async () => {
       const fresh = await withGoogle();
-      const inviter = fresh.deps.db.prepare<[], { id: string }>("SELECT id FROM parents").get()?.id ?? "";
-      return (await get(fresh, `/invite/${createInvite(fresh.deps.db, fresh.now(), inviter)}`)).text();
+      const inviter = fresh.deps.server.prepare<[], { id: string }>("SELECT id FROM parents").get()?.id ?? "";
+      return (await get(fresh, `/invite/${createInvite(fresh.db, fresh.now(), inviter)}`)).text();
     },
   ],
   [
@@ -252,8 +275,8 @@ const PAGES: [string, () => Promise<string>][] = [
     async () => {
       const fresh = withGoogle(false);
       const sam = await signIn(fresh);
-      fresh.deps.db.prepare("UPDATE parents SET has_password = 0 WHERE id = ?").run(sam.parent.id);
-      fresh.deps.db.prepare("INSERT INTO google_accounts (parent_id, sub, email, linked_at) VALUES (?, '100000000000000000009', 'sam@example.com', ?)").run(sam.parent.id, fresh.now());
+      fresh.deps.server.prepare("UPDATE parents SET has_password = 0 WHERE id = ?").run(sam.parent.id);
+      fresh.db.prepare("INSERT INTO google_accounts (family_id, parent_id, sub, email, linked_at) VALUES (@family, ?, '100000000000000000009', 'sam@example.com', ?)").run(sam.parent.id, fresh.now());
       const html = await (await get(fresh, "/settings", sam.cookie)).text();
       expect(html).toContain("Choose this password");
       return html;
@@ -285,6 +308,21 @@ const PAGES: [string, () => Promise<string>][] = [
     },
   ],
 ];
+
+/** A server that hosts families, its operator's set up, with a Google client (made up) or without. */
+async function hostingFamilies(signup: "open" | "invite", google: boolean): Promise<TestServer> {
+  const fresh = testServer({
+    config: {
+      signup,
+      operator: "the Quill family",
+      privacyUrl: "https://example.org/belay/privacy",
+      termsUrl: "https://example.org/belay/terms",
+      google: google ? { clientId: "100000000001-madeup.apps.googleusercontent.com", clientSecret: "made-up-secret" } : null,
+    },
+  });
+  await signIn(fresh, "wren", "Wren");
+  return fresh;
+}
 
 /** A server with a Google client (made up), and a parent unless `withParent` is false. */
 function withGoogle(withParent?: true): Promise<TestServer>;

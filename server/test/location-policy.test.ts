@@ -23,7 +23,7 @@ async function family() {
   const phone = await enrollPhone(t, "Alex's phone");
   const woken: string[] = [];
   const ctx = (): PolicyContext => ({
-    db: t.deps.db,
+    db: t.db,
     now: t.now(),
     changed: (id) => {
       woken.push(id);
@@ -31,7 +31,7 @@ async function family() {
   });
   const parent = { kind: "parent", parentId: sam.parent.id } as const;
   const ai = { kind: "ai", parentId: sam.parent.id, clientName: "Claude" } as const;
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   return { t, sam, phone, ctx, parent, ai, policy, woken };
 }
 
@@ -132,20 +132,20 @@ describe("what the phone says about location", () => {
     const report = (location: { permission: boolean; location_on: boolean }) =>
       deviceCall(t, phone.token, "checkin", { status: device({ enforcement: { policy_version: 1, location } }) });
     await report({ permission: false, location_on: false });
-    const problems = () => listDevices(t.deps.db, getSettings(t.deps.db), t.now())[0]?.problems.map((p) => p.code) ?? [];
+    const problems = () => listDevices(t.db, getSettings(t.db), t.now())[0]?.problems.map((p) => p.code) ?? [];
     // Off: nothing to say.
     expect(problems()).toEqual([]);
     setLocation(ctx(), phone.deviceId, { mode: "on_demand" }, parent);
     expect(problems()).toEqual(["location_permission"]);
     await report({ permission: true, location_on: false });
-    const view = listDevices(t.deps.db, getSettings(t.deps.db), t.now())[0];
+    const view = listDevices(t.db, getSettings(t.db), t.now())[0];
     expect(view?.problems).toEqual([
       { code: "location_off", text: "Location is turned off on the phone, so Belay can't share where it is. Keeping location on, on the phone's Location and help tab, stops the kid turning it off" },
     ]);
     await report({ permission: true, location_on: true });
     expect(problems()).toEqual([]);
     await deviceCall(t, phone.token, "requests", { requests: [{ id: "request-0001", kind: "help", asked_at: t.now() }, { id: "request-0002", kind: "talk", reason: "x", asked_at: t.now() }] });
-    expect(digestItems({ phones: listDevices(t.deps.db, getSettings(t.deps.db), t.now()), requests: pendingRequestCount(t.deps.db), help: unseenHelp(t.deps.db).length, proposals: 0, server: [], now: t.now() })).toEqual([
+    expect(digestItems({ phones: listDevices(t.db, getSettings(t.db), t.now()), requests: pendingRequestCount(t.db), help: unseenHelp(t.db).length, proposals: 0, server: [], now: t.now() })).toEqual([
       "a help request hasn't been seen",
       "a request is waiting",
     ]);
@@ -176,8 +176,8 @@ describe("checks (locate_now)", () => {
     t.advance(10_000);
     const second = locateNow(ctx(), phone.deviceId, parent).result;
     expect(policy().commands.map((c) => c.id)).toEqual([second.command]);
-    expect(listCommands(t.deps.db, phone.deviceId, t.now(), { kind: "locate_now" }).map((c) => c.state)).toEqual(["waiting", "replaced"]);
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", action: "command.issued", detail: { kind: "locate_now", command: second.command } });
+    expect(listCommands(t.db, phone.deviceId, t.now(), { kind: "locate_now" }).map((c) => c.state)).toEqual(["waiting", "replaced"]);
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", action: "command.issued", detail: { kind: "locate_now", command: second.command } });
     setLocation(ctx(), phone.deviceId, { mode: "off" }, parent);
     expect(() => locateNow(ctx(), phone.deviceId, parent)).toThrow(RuleRefused);
   });

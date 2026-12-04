@@ -37,7 +37,7 @@ describe("the daily backup", () => {
     expect(copy.pragma("user_version", { simple: true })).toBe(LATEST);
     expect(copy.prepare("SELECT name FROM devices").all()).toEqual([{ name: "Test phone" }]);
     copy.close();
-    expect(latestBackup(t.deps.db)).toEqual(record);
+    expect(latestBackup(t.deps.server)).toEqual(record);
     expect(t.logs.at(-1)).toMatch(/^Backed up the database to backups\/belay-2026-11-16\.db \(\d+(\.\d)? KB\)\.$/);
   });
 
@@ -48,10 +48,10 @@ describe("the daily backup", () => {
     expect(await runDailyBackup(dailyContext(t))).toBeNull();
     // 1:30 AM in New York the next day: not yet.
     t.advance(15.5 * HOUR - HOUR);
-    expect(dailyBackupDue(t.deps.db, t.now())).toBe(false);
+    expect(dailyBackupDue(t.deps.server, t.now())).toBe(false);
     t.advance(30 * 60_000);
     expect(await runDailyBackup(dailyContext(t))).toMatchObject({ file: "belay-2026-11-17.db", ok: true });
-    expect(listBackups(t.deps.db)).toHaveLength(2);
+    expect(listBackups(t.deps.server)).toHaveLength(2);
   });
 
   it("keeps the newest 14 of its own files, and nothing else is touched", async () => {
@@ -141,17 +141,17 @@ describe("the daily backup", () => {
     const [one, two] = await Promise.all([runDailyBackup(ctx, { force: true }), runDailyBackup(ctx, { force: true })]);
     expect(one).toMatchObject({ ok: true });
     expect(two).toBeNull();
-    expect(listBackups(t.deps.db)).toHaveLength(1);
+    expect(listBackups(t.deps.server)).toHaveLength(1);
   });
 
   it("runs from the server's periodic work, with the passphrase from the environment", async () => {
     const t = opsServer({ ops: { env: { BELAY_BACKUP_PASSPHRASE: PASSPHRASE } } });
     await opsTick(t.deps);
-    expect(latestBackup(t.deps.db)).toMatchObject({ file: "belay-2026-11-16.db.enc", ok: true });
+    expect(latestBackup(t.deps.server)).toMatchObject({ file: "belay-2026-11-16.db.enc", ok: true });
     t.advance(DAY);
     setOpsOptions(t.deps, { env: { BELAY_BACKUP_PASSPHRASE: "too short" }, scrypt: FAST_SCRYPT });
     await opsTick(t.deps);
-    expect(latestBackup(t.deps.db)).toMatchObject({ ok: false, error: "BELAY_BACKUP_PASSPHRASE is too short: use at least 15 characters, like four or five random words." });
+    expect(latestBackup(t.deps.server)).toMatchObject({ ok: false, error: "BELAY_BACKUP_PASSPHRASE is too short: use at least 15 characters, like four or five random words." });
   });
 });
 
@@ -160,8 +160,8 @@ describe("writeBackup", () => {
     const t = opsServer();
     const dir = scratchDir();
     writeFileSync(join(dir, "taken.db"), "keep me");
-    await expect(writeBackup(t.deps.db, join(dir, "taken.db"), { passphrase: null })).rejects.toThrow(/already exists/);
-    await expect(writeBackup(t.deps.db, join(dir, "nope", "x.db"), { passphrase: null })).rejects.toThrow(/doesn't exist/);
+    await expect(writeBackup(t.deps.server, join(dir, "taken.db"), { passphrase: null })).rejects.toThrow(/already exists/);
+    await expect(writeBackup(t.deps.server, join(dir, "nope", "x.db"), { passphrase: null })).rejects.toThrow(/doesn't exist/);
     expect(readFileSync(join(dir, "taken.db"), "utf8")).toBe("keep me");
     expect(readdirSync(dir)).toEqual(["taken.db"]);
   });

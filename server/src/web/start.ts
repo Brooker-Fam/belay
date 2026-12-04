@@ -8,10 +8,9 @@ import { Hono } from "hono";
 import { audit } from "../audit.js";
 import type { Deps } from "../deps.js";
 import { hideStart, showStart } from "../family/start.js";
-import type { WebEnv } from "./routes.js";
+import { fam, type WebEnv } from "./routes.js";
 
 export function startWebRoutes(deps: Deps): Hono<WebEnv> {
-  const { db } = deps;
   const app = new Hono<WebEnv>();
 
   const parentId = (session: WebEnv["Variables"]["session"]): string => {
@@ -20,6 +19,7 @@ export function startWebRoutes(deps: Deps): Hono<WebEnv> {
   };
 
   app.post("/start/hide", (c) => {
+    const db = fam(c);
     const id = parentId(c.var.session);
     const now = deps.now();
     if (hideStart(db, id, now)) audit(db, now, { kind: "parent", parentId: id }, "start.hidden");
@@ -27,6 +27,7 @@ export function startWebRoutes(deps: Deps): Hono<WebEnv> {
   });
 
   app.post("/start/show", (c) => {
+    const db = fam(c);
     const id = parentId(c.var.session);
     if (showStart(db, id)) audit(db, deps.now(), { kind: "parent", parentId: id }, "start.shown");
     return c.redirect("/#start");

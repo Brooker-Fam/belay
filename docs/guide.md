@@ -150,7 +150,10 @@ Docker image with its database in one folder; 1 GB of memory is plenty
   never open ports on your router: Cloudflare Tunnel (free with a domain on Cloudflare, which
   can then see the traffic) or Tailscale Funnel (a `ts.net` name, no domain needed, and the
   encryption ends on your machine)
-  ([server.md, Option 2](server.md#option-2-a-computer-at-home-behind-a-tunnel)).
+  ([server.md, Option 2](server.md#option-2-a-computer-at-home-behind-a-tunnel));
+- or on **someone else's server**, if someone you trust hosts families on theirs and lets you
+  sign up: nothing to run, but they hold your family's data and can read it
+  ([On a server someone else runs](#on-a-server-someone-else-runs)).
 
 It **must be reachable over HTTPS from the phone on cellular**, not only on your Wi-Fi, and
 from claude.ai on the internet. Its certificate must come from a public certificate authority
@@ -325,6 +328,39 @@ And the server's own safety net:
   backups, the clock), and asks for a restore drill every 3 months. For a warning even when
   nobody looks, point an uptime monitor at `https://belay.example.org/healthz?strict=1`
   ([/healthz](server.md#healthz)).
+
+### On a server someone else runs
+
+Someone you trust, a friend or another family, may run a Belay server that hosts families
+([server.md](server.md#hosting-families)). Then you skip the steps above: there's no server to
+run, no setup link and no backups to look after.
+
+**Before you sign up, know what it means.** Your family's data (the phone's apps, requests,
+screen time, and where it was, calls and network activity if you turn those on) is on their
+machine and in their backups, beside other families'. Belay keeps each family's apart, and no
+other family sees anything of yours, but whoever runs the server can read it all. Above the
+form, the sign-up page says who that is, and links their privacy policy and terms: read them
+first, since signing up means you agree to them.
+
+1. Open the server's address. Without a sign-up link, the page says whether anyone can sign up
+   or only by invitation (then ask them for a link: it works once, for 7 days).
+2. Under **Start your family's Belay**, give your name, a username, a password of at least 15
+   characters and **your family's timezone**, then **Sign up**. Or **Sign up with Google**, if
+   the page has it, with your own Google account, never one a phone of your kid's uses.
+3. Belay opens the **Phones** page with **Getting started**, and from here the guide is the same
+   as on your own server: invite the second parent in Settings, turn on notifications, then
+   [get Belay onto the phone](#4-get-belay-onto-the-phone).
+
+What's different: the server's own health and backups are its operator's to look after, not
+yours, so your Phones page has no "This server". And the kid's phone says it reports to "your
+parent's Belay server at" the server's address: tell your kid whose server that is, and that
+the person who runs it can see what you can.
+
+If you stop using Belay, **Delete our family's Belay** at the end of Settings deletes everything
+the server keeps about your family, for every parent, at once. Hand the phones over first
+([section 9](#9-loosening-over-time-and-off-belay)): each keeps the last rules it got until it's
+reset. The server's backups keep a copy for 14 days, and the operator's privacy policy says what
+else they keep.
 
 ## 4. Get Belay onto the phone
 

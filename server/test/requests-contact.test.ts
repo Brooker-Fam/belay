@@ -21,9 +21,9 @@ async function family() {
   const t = testServer({ fetch: fetch as unknown as typeof globalThis.fetch });
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Alex's phone");
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
   const parent = { kind: "parent", parentId: sam.parent.id } as const;
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   const browser = browserFor(t, sam.parent.id, () => fetch.mock.calls);
   return { t, sam, phone, ctx, parent, fetch, policy, browser };
 }
@@ -45,7 +45,7 @@ describe("Please add this contact", () => {
     const res = await send(t, phone.token, ask(t, "request-0001", { contact_name: "Coach‮ Lee\nthe best", reason: "Practice moved‮ to 5" }));
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ accepted: 1 });
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")).toMatchObject({
+    expect(getRequest(t.db, phone.deviceId, "request-0001")).toMatchObject({
       kind: "contact",
       status: "pending",
       contactName: "Coach Lee the best",
@@ -58,7 +58,7 @@ describe("Please add this contact", () => {
     });
     expect(browser.notices()).toEqual([{ title: "Belay", body: 'Alex\'s phone asks to add a contact: "Coach Lee the best": "Practice moved to 5"', url: "/requests#request-request-0001", urgency: "normal" }]);
     expect(browser.notices()[0]?.body).not.toContain("555");
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "phone", action: "request.made", detail: { kind: "contact", contact: "Coach Lee the best" } });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "phone", action: "request.made", detail: { kind: "contact", contact: "Coach Lee the best" } });
   });
 
   it("checks the request: a name of 1 to 60 characters and an E.164 number", async () => {
@@ -78,12 +78,12 @@ describe("Please add this contact", () => {
     const { t, phone, policy } = await family();
     await send(t, phone.token, ask(t, "request-0001"));
     await send(t, phone.token, ask(t, "request-0002", { contact_name: "Coach", reason: null }));
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")?.status).toBe("superseded");
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0002")).toMatchObject({ status: "pending", contactName: "Coach", reason: "My soccer coach" });
-    expect(listRequests(t.deps.db, { deviceId: phone.deviceId, kind: "contact" }).map((r) => r.id)).toEqual(["request-0002"]);
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]?.detail).toMatchObject({ kind: "contact", again: true });
+    expect(getRequest(t.db, phone.deviceId, "request-0001")?.status).toBe("superseded");
+    expect(getRequest(t.db, phone.deviceId, "request-0002")).toMatchObject({ status: "pending", contactName: "Coach", reason: "My soccer coach" });
+    expect(listRequests(t.db, { deviceId: phone.deviceId, kind: "contact" }).map((r) => r.id)).toEqual(["request-0002"]);
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]?.detail).toMatchObject({ kind: "contact", again: true });
     await send(t, phone.token, ask(t, "request-0002", { contact_name: "Coach", withdrawn_at: t.now() }));
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0002")?.status).toBe("withdrawn");
+    expect(getRequest(t.db, phone.deviceId, "request-0002")?.status).toBe("withdrawn");
     expect(policy().requests).toEqual([]);
   });
 
@@ -105,8 +105,8 @@ describe("Please add this contact", () => {
       requests: [{ id: "request-0001", status: "approved", note: "Sure!" }],
       contacts: [{ id, name: "Coach Lee (soccer)", numbers: [COACH], calls: true, texts: false, parent: false }],
     });
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")).toMatchObject({ status: "approved", contactId: id });
-    expect(listAudit(t.deps.db, { limit: 2, includeReads: false }).map((e) => [e.action, e.detail?.kind ?? e.detail?.request])).toEqual([
+    expect(getRequest(t.db, phone.deviceId, "request-0001")).toMatchObject({ status: "approved", contactId: id });
+    expect(listAudit(t.db, { limit: 2, includeReads: false }).map((e) => [e.action, e.detail?.kind ?? e.detail?.request])).toEqual([
       ["request.answered", "contact"],
       ["calls.changed", "request-0001"],
     ]);
@@ -132,7 +132,7 @@ describe("Please add this contact", () => {
     saveContact(ctx(), phone.deviceId, { name: "Coach Lee", numbers: ["+15555550143"], calls: true, texts: true, parent: false }, parent);
     await send(t, phone.token, ask(t, "request-0001"));
     expect(() => answerRequest(ctx(), phone.deviceId, "request-0001", "approved", parent, null)).toThrow(RuleRefused);
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")?.status).toBe("pending");
+    expect(getRequest(t.db, phone.deviceId, "request-0001")?.status).toBe("pending");
     const done = answerRequest(ctx(), phone.deviceId, "request-0001", "approved", parent, null, { contact: { name: "Coach Lee (new)" } });
     expect(done.result?.contact?.unblocked).toEqual([COACH]);
     expect(policy()).toMatchObject({ blocked_numbers: [] });
@@ -158,6 +158,6 @@ describe("Please add this contact", () => {
     await send(t, phone.token, ask(t, "request-0001"));
     const ai = { kind: "ai", parentId: sam.parent.id, clientName: "Claude" } as const;
     expect(() => answerRequest(ctx(), phone.deviceId, "request-0001", "approved", ai as never, null)).toThrow(/can't loosen/);
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0001")?.status).toBe("pending");
+    expect(getRequest(t.db, phone.deviceId, "request-0001")?.status).toBe("pending");
   });
 });

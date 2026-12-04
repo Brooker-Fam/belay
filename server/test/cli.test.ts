@@ -8,7 +8,7 @@ import { device, deviceCall, enrollPhone, event, pkg, snapshot, testServer, T0, 
 
 async function family() {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   const phone = await enrollPhone(t, "CI phone");
   await deviceCall(t, phone.token, "inventory", snapshot([pkg("com.example.maps"), pkg("com.android.settings", { system: true })], T0));
   return { t, phone };
@@ -18,7 +18,7 @@ async function cli(t: TestServer, ...argv: string[]) {
   const out: string[] = [];
   const err: string[] = [];
   const code = await runCommand(argv, {
-    db: t.deps.db,
+    server: t.deps.server,
     config: t.deps.config,
     now: t.now(),
     out: (line) => out.push(line),
@@ -29,7 +29,7 @@ async function cli(t: TestServer, ...argv: string[]) {
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
-const policy = (t: TestServer, deviceId: string) => Policy.parse(buildPolicy(t.deps.db, deviceId, t.now()));
+const policy = (t: TestServer, deviceId: string) => Policy.parse(buildPolicy(t.db, deviceId, t.now()));
 
 describe("the CLI's policy commands", () => {
   it('protect "<phone>" turns protection on, logged as the server', async () => {
@@ -37,7 +37,7 @@ describe("the CLI's policy commands", () => {
     expect(await cli(t, "protect", "CI phone")).toEqual({ code: 0, out: "CI phone: protection is on (rules version 1). 1 app already on the phone is allowed.", err: "" });
     expect(policy(t, phone.deviceId)).toMatchObject({ version: 1, apps: { new_apps: "ask", decisions: [{ package: "com.example.maps", state: "allowed" }] } });
     expect((await cli(t, "protect", "ci PHONE")).out).toBe("CI phone: protection was already on (rules version 1).");
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "server", action: "policy.protected", deviceName: "CI phone" });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "server", action: "policy.protected", deviceName: "CI phone" });
   });
 
   it('policy "<phone>" --new-apps ask|allow', async () => {
@@ -53,7 +53,7 @@ describe("the CLI's policy commands", () => {
   it('decide "<phone>" <package> allow|block|undecided', async () => {
     const { t, phone } = await family();
     expect((await cli(t, "decide", "CI phone", "com.example.chat", "block")).out).toBe("CI phone: com.example.chat is blocked (rules version 1).");
-    expect(currentDecision(t.deps.db, phone.deviceId, "com.example.chat")).toMatchObject({ state: "blocked", decidedBy: "server" });
+    expect(currentDecision(t.db, phone.deviceId, "com.example.chat")).toMatchObject({ state: "blocked", decidedBy: "server" });
     expect((await cli(t, "decide", "CI phone", "com.example.chat", "allow")).out).toBe("CI phone: com.example.chat is allowed (rules version 2).");
     expect((await cli(t, "decide", "CI phone", "com.example.chat", "undecided")).out).toBe("CI phone: com.example.chat is without a decision (rules version 3).");
     expect(policy(t, phone.deviceId).apps.decisions).toEqual([]);

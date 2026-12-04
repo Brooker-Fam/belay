@@ -35,12 +35,12 @@ function day(date: string, over: Partial<UsageDay> = {}): UsageDay {
 
 async function measuring(opts: { measure?: boolean } = {}) {
   const t = testServer();
-  const parent = await createParent(t.deps.db, t.now(), { name: "Sam", username: "sam", password: "correct horse battery staple" });
+  const parent = await createParent(t.db, t.now(), { name: "Sam", username: "sam", password: "correct horse battery staple" });
   const phone = await enrollPhone(t, "Alex's phone");
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
   if (opts.measure ?? true) setPhoneSettings(ctx(), phone.deviceId, { measure: true }, { kind: "parent", parentId: parent.id });
   const send = (days: unknown[]) => deviceCall(t, phone.token, "usage", { days });
-  return { t, phone, parent, ctx, send, stored: () => usageDays(t.deps.db, phone.deviceId) };
+  return { t, phone, parent, ctx, send, stored: () => usageDays(t.db, phone.deviceId) };
 }
 
 describe("POST /api/v1/usage", () => {
@@ -157,26 +157,26 @@ describe("POST /api/v1/usage", () => {
 describe("how long screen time is kept", () => {
   function seed(t: TestServer, deviceId: string, days: string[]) {
     for (const d of days) {
-      t.deps.db
-        .prepare("INSERT INTO usage_days (device_id, day, zone, as_of, complete, screen_minutes, unlocks, by_hour, gaps, received_at) VALUES (?, ?, 'UTC', 0, 1, 10, 1, '[]', '[]', 0)")
+      t.db
+        .prepare("INSERT INTO usage_days (family_id, device_id, day, zone, as_of, complete, screen_minutes, unlocks, by_hour, gaps, received_at) VALUES (@family, ?, ?, 'UTC', 0, 1, 10, 1, '[]', '[]', 0)")
         .run(deviceId, d);
-      t.deps.db.prepare("INSERT INTO usage_apps (device_id, day, zone, package, minutes, opens) VALUES (?, ?, 'UTC', 'com.example.blocks', 5, 1)").run(deviceId, d);
+      t.db.prepare("INSERT INTO usage_apps (family_id, device_id, day, zone, package, minutes, opens) VALUES (@family, ?, ?, 'UTC', 'com.example.blocks', 5, 1)").run(deviceId, d);
     }
   }
 
   it("13 months by default, then the hourly clean-up deletes it, with its apps and the extra time given then", async () => {
     const { t, phone } = await measuring();
     seed(t, phone.deviceId, ["2025-10-15", "2025-10-16", "2026-11-16"]);
-    t.deps.db.prepare("INSERT INTO extra_time (id, device_id, limit_id, minutes, day, given_at) VALUES ('x-old', ?, '*', 15, '2025-10-01', 0)").run(phone.deviceId);
+    t.db.prepare("INSERT INTO extra_time (family_id, id, device_id, limit_id, minutes, day, given_at) VALUES (@family, 'x-old', ?, '*', 15, '2025-10-01', 0)").run(phone.deviceId);
     expect(retentionCutoff(T0, 13)).toBe("2025-10-16");
-    cleanUp(t.deps.db, t.now());
-    expect(usageDays(t.deps.db, phone.deviceId).map((d) => d.day)).toEqual(["2026-11-16", "2025-10-16"]);
-    expect(t.deps.db.prepare("SELECT COUNT(*) AS n FROM usage_apps").get()).toEqual({ n: 2 });
-    expect(t.deps.db.prepare("SELECT COUNT(*) AS n FROM extra_time").get()).toEqual({ n: 0 });
+    cleanUp(t.deps.server, t.now());
+    expect(usageDays(t.db, phone.deviceId).map((d) => d.day)).toEqual(["2026-11-16", "2025-10-16"]);
+    expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM usage_apps").get()).toEqual({ n: 2 });
+    expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM extra_time").get()).toEqual({ n: 0 });
     // A family that keeps a month.
-    updateSettings(t.deps.db, { usageMonths: 1 });
-    cleanUp(t.deps.db, t.now());
-    expect(usageDays(t.deps.db, phone.deviceId).map((d) => d.day)).toEqual(["2026-11-16"]);
+    updateSettings(t.db, { usageMonths: 1 });
+    cleanUp(t.deps.server, t.now());
+    expect(usageDays(t.db, phone.deviceId).map((d) => d.day)).toEqual(["2026-11-16"]);
     // The last day of a shorter month.
     expect(retentionCutoff(Date.UTC(2026, 2, 31), 1)).toBe("2026-02-28");
   });

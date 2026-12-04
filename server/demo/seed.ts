@@ -10,7 +10,7 @@ import { createApp } from "../src/app.js";
 import { audit } from "../src/audit.js";
 import { createParent } from "../src/auth/parents.js";
 import type { Config } from "../src/config.js";
-import type { DB } from "../src/db.js";
+import type { DB, ServerDb } from "../src/db.js";
 import { makeDeps } from "../src/deps.js";
 import { createEnrollmentCode } from "../src/device/enroll.js";
 import type { Package, UsageDay } from "../src/device/schemas.js";
@@ -28,6 +28,8 @@ import { type PhoneState, SimPhone, newPhoneState } from "./phone.js";
 const MINUTE = 60_000;
 
 export interface SeedOptions {
+  /** The whole database, and the made-up family's handle in it. */
+  server: ServerDb;
   db: DB;
   config: Config;
   /** The real time now: the made-up history ends here. */
@@ -187,14 +189,14 @@ const noNetwork: typeof fetch = () => Promise.reject(new Error("The demo's made-
  * time waiting for a parent.
  */
 export async function seedDemo(opts: SeedOptions): Promise<Seeded> {
-  const { db, config, zone, password } = opts;
+  const { server, db, config, zone, password } = opts;
   const end = opts.now;
   const today = dateIn(end, zone);
   /** `hhmm` on the day `ago` days before today, in the family's timezone. */
   const T = (ago: number, hhmm: string) => at(addDays(today, -ago), clockMinutes(hhmm) ?? 0, zone);
 
   let clock = T(7, "17:30");
-  const deps = makeDeps(config, db, { now: () => clock, fetch: noNetwork, log: () => undefined });
+  const deps = makeDeps(config, server, { now: () => clock, fetch: noNetwork, log: () => undefined });
   const app = createApp(deps);
   const ctx = (): PolicyContext => ({
     db,

@@ -2,12 +2,14 @@
  * Telling the parents about the server, with Phase 2's Web Push (push.ts: end-to-end encrypted
  * to each parent's own browser):
  *
- * - An urgent problem (no backup for 2 days, the disk under 5% free): to every parent's
- *   browsers at once, then at most once a day while it lasts. A push service that fails is
- *   tried again an hour later.
+ * - An urgent problem (no backup for 2 days, the disk under 5% free): to the browsers of every
+ *   parent in the operator's own family (tenancy.ts) at once, then at most once a day while it
+ *   lasts. A push service that fails is tried again an hour later. Other families never hear
+ *   about the server: it isn't theirs to fix (docs/design/hosted-belay.md).
  * - The daily summary, off by default: each parent turns it on for themselves in Settings, at
- *   the family's hour (7 PM by default). It says how many things need them and what kind, in
- *   plain words: counts only, never a phone's or an app's name or anything the kid wrote.
+ *   their family's hour (7 PM by default). It says how many things need them and what kind, in
+ *   plain words: counts only, never a phone's or an app's name or anything the kid wrote. Each
+ *   family's is its own.
  *
  * A restore drill's scratch copy sends neither.
  */
@@ -17,26 +19,13 @@ import { type DeviceView, type Problem, listDevices } from "../family/devices.js
 import { pendingProposalCount } from "../family/proposals.js";
 import { pendingRequestCount, unseenHelp } from "../family/requests.js";
 import { type Notice, sendNotice } from "../push.js";
-import { getSettings } from "../settings.js";
+import { familySetting, getSettings, serverSetting, setFamilySetting, setServerSetting } from "../settings.js";
+import { eachFamily, serverFamilyDb } from "../tenancy.js";
 import { dayKey, durations, formatDuration, zoned } from "../time.js";
 import type { ServerProblem, ServerProblemCode } from "./health.js";
 import { drillCopy } from "./verify.js";
 
 const { HOUR, DAY } = durations;
-
-function readJson(db: DB, key: string): unknown {
-  const row = db.prepare<[string], { value: string }>("SELECT value FROM settings WHERE key = ?").get(key);
-  if (!row) return undefined;
-  try {
-    return JSON.parse(row.value) as unknown;
-  } catch {
-    return undefined;
-  }
-}
-
-function writeJson(db: DB, key: string, value: unknown): void {
-  db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(key, JSON.stringify(value));
-}
 
 // ── Urgent problems ─────────────────────────────────────────────────────
 
@@ -48,13 +37,17 @@ export function urgentNotice(problem: ServerProblem): Notice {
   return { title: "Belay", body: `The server needs you: ${problem.short}.`, url: "/" };
 }
 
-/** Pushes each urgent problem to every parent's browsers, at most once a day per problem. Returns those sent. */
+/**
+ * Pushes each urgent problem to the browsers of the operator's family's parents, at most once a
+ * day per problem. Returns those sent.
+ */
 export async function sendUrgentNotices(deps: Deps, problems: ServerProblem[]): Promise<ServerProblemCode[]> {
-  const { db } = deps;
-  if (drillCopy(db)) return [];
+  const { server } = deps;
+  if (drillCopy(server)) return [];
   const urgent = problems.filter((p) => p.urgent);
-  if (!urgent.length) return [];
-  const raw = readJson(db, ALERTS_KEY);
+  const family = serverFamilyDb(server);
+  if (!urgent.length || !family) return [];
+  const raw = serverSetting(server, ALERTS_KEY);
   const state: AlertState = raw && typeof raw === "object" ? raw : {};
   const within = (at: number | undefined, span: number, now: number) => at !== undefined && now >= at && now - at < span;
   const sent: ServerProblemCode[] = [];
@@ -62,7 +55,7 @@ export async function sendUrgentNotices(deps: Deps, problems: ServerProblem[]): 
     const now = deps.now();
     const s = state[problem.code] ?? {};
     if (within(s.sentAt, DAY, now) || within(s.failedAt, HOUR, now)) continue;
-    const result = await sendNotice(deps, urgentNotice(problem));
+    const result = await sendNotice(deps, family, urgentNotice(problem));
     // Nobody to tell yet: ask again next time, so a browser turned on later still hears today.
     if (result.sent > 0) {
       state[problem.code] = { sentAt: now };
@@ -72,7 +65,7 @@ export async function sendUrgentNotices(deps: Deps, problems: ServerProblem[]): 
       state[problem.code] = { ...s, failedAt: now };
     }
   }
-  writeJson(db, ALERTS_KEY, state);
+  setServerSetting(server, ALERTS_KEY, state);
   return sent;
 }
 
@@ -91,12 +84,12 @@ export interface DigestSettings {
 export const DEFAULT_DIGEST: DigestSettings = { hour: 19, parents: [] };
 
 export function getDigest(db: DB): DigestSettings {
-  const raw = readJson(db, DIGEST_KEY) as Partial<DigestSettings> | undefined;
+  const raw = familySetting(db, DIGEST_KEY) as Partial<DigestSettings> | undefined;
   const hour = typeof raw?.hour === "number" && Number.isInteger(raw.hour) && raw.hour >= 0 && raw.hour <= 23 ? raw.hour : DEFAULT_DIGEST.hour;
   const wanted = new Set(Array.isArray(raw?.parents) ? raw.parents.filter((p): p is string => typeof p === "string") : []);
   // A parent who was removed gets nothing.
   const parents = db
-    .prepare<[], { id: string }>("SELECT id FROM parents ORDER BY created_at")
+    .prepare<[], { id: string }>("SELECT id FROM parents WHERE parents.family_id = @family ORDER BY created_at")
     .all()
     .map((p) => p.id)
     .filter((id) => wanted.has(id));
@@ -108,7 +101,7 @@ export function setDigest(db: DB, parentId: string, on: boolean, hour: number): 
   if (!Number.isInteger(hour) || hour < 0 || hour > 23) throw new Error(`Not an hour: ${hour}`);
   const current = getDigest(db);
   const parents = on ? [...new Set([...current.parents, parentId])] : current.parents.filter((p) => p !== parentId);
-  writeJson(db, DIGEST_KEY, { hour, parents });
+  setFamilySetting(db, DIGEST_KEY, { hour, parents });
   return getDigest(db);
 }
 
@@ -222,27 +215,41 @@ export function digestNotice(items: string[], phones: number): Notice {
 }
 
 /**
- * Sends the daily summary to the parents who turned it on, during the family's hour, once a
- * day. A server that's down for that hour skips the day rather than sending it late.
- * Returns how many parents' browsers it reached.
+ * Sends each family's daily summary to its parents who turned it on, during the family's hour,
+ * once a day. A server that's down for that hour skips the day rather than sending it late. The
+ * server's own problems are in the operator's family's only; a family the operator turned off
+ * gets none. Returns how many parents' browsers it reached.
  */
 export async function sendDigestIfDue(deps: Deps, server: ServerProblem[]): Promise<number> {
-  const { db } = deps;
-  if (drillCopy(db)) return 0;
+  if (drillCopy(deps.server)) return 0;
+  let reached = 0;
+  for (const { family, db } of eachFamily(deps.server)) {
+    if (family.disabledAt !== null) continue;
+    try {
+      reached += await sendFamilyDigest(deps, db, family.operator ? server : []);
+    } catch (error) {
+      deps.log(`A family's daily summary failed: ${error instanceof Error ? error.message : "error"}`);
+    }
+  }
+  return reached;
+}
+
+/** One family's daily summary, if it's due (above). */
+async function sendFamilyDigest(deps: Deps, db: DB, server: ServerProblem[]): Promise<number> {
   const digest = getDigest(db);
   if (!digest.parents.length) return 0;
   const now = deps.now();
   const settings = getSettings(db);
   if (zoned(now, settings.timezone).hour !== digest.hour) return 0;
   const today = dayKey(now, settings.timezone);
-  if (readJson(db, DIGEST_SENT_KEY) === today) return 0;
+  if (familySetting(db, DIGEST_SENT_KEY) === today) return 0;
   // Marked first: a crash halfway never sends it twice.
-  writeJson(db, DIGEST_SENT_KEY, today);
+  setFamilySetting(db, DIGEST_SENT_KEY, today);
   const phones = listDevices(db, settings, now).filter((p) => p.revokedAt === null);
   const notice = digestNotice(digestItems({ phones, requests: pendingRequestCount(db), help: unseenHelp(db).length, proposals: pendingProposalCount(db), server, now }), phones.length);
   let reached = 0;
   for (const parentId of digest.parents) {
-    if ((await sendNotice(deps, notice, { parentId })).sent > 0) reached++;
+    if ((await sendNotice(deps, db, notice, { parentId })).sent > 0) reached++;
   }
   return reached;
 }

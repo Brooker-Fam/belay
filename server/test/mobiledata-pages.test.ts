@@ -18,7 +18,7 @@ const MB = 1_000_000;
 
 async function family() {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Alex's phone");
   await deviceCall(
@@ -41,9 +41,9 @@ async function family() {
     const res = await get(t, path, sam.cookie);
     return { status: res.status, html: await res.text() };
   };
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   const parent = { kind: "parent", parentId: sam.parent.id } as const;
-  const ctx = () => ({ db: t.deps.db, now: t.now() });
+  const ctx = () => ({ db: t.db, now: t.now() });
   return { t, sam, phone, base, form, page, policy, parent, ctx };
 }
 
@@ -133,7 +133,7 @@ describe("the Mobile data tab", () => {
     expect(html).toContain("Measuring is on. The phone starts sending how much mobile data each app uses");
     expect(html).toContain("Measuring is on, since");
     expect(html).toContain("Stop measuring</button>");
-    expect(html).toContain(`The server keeps it ${getSettings(t.deps.db).mobileDataDays} days`);
+    expect(html).toContain(`The server keeps it ${getSettings(t.db).mobileDataDays} days`);
     expect(html).toContain("AI apps you connected may read each day once it&#39;s over, never today so far");
     // The bars and the table, the same numbers.
     expect(html).toContain('aria-label="327 MB of mobile data on Mon, Nov 16"');
@@ -158,7 +158,7 @@ describe("the Mobile data tab", () => {
     expect(policy().mobile_data.measure).toBe(false);
     ({ html } = await page(`${base}/mobile-data`));
     expect(html).toContain("The server still keeps 2 days of it from before");
-    expect(listAudit(t.deps.db, { limit: 10, includeReads: false }).map((e) => e.action)).toContain("mobile_data.measure_on");
+    expect(listAudit(t.db, { limit: 10, includeReads: false }).map((e) => e.action)).toContain("mobile_data.measure_on");
     ({ html } = await page("/activity"));
     expect(html).toContain("turned on measuring mobile data (how much mobile data each app uses) (Alex&#39;s phone)");
     expect(html).toContain("turned off measuring mobile data (how much mobile data each app uses) (Alex&#39;s phone)");
@@ -172,7 +172,7 @@ describe("the Mobile data tab", () => {
     expect(html).toContain('value="mobile_data" checked=""/> Mobile data: how much mobile data each app uses each day');
     const save = (days: string) => postForm(t, "/settings", { _csrf: sam.csrf, timezone: "UTC", silent_hours: "12", mobile_data_days: days, ai_scope: ["apps", "mobile_data"] }, { cookie: sam.cookie });
     expect((await save("31")).status).toBe(302);
-    expect(getSettings(t.deps.db).mobileDataDays).toBe(31);
+    expect(getSettings(t.db).mobileDataDays).toBe(31);
     const refused = await save("401");
     expect(refused.status).toBe(400);
     expect(await refused.text()).toContain("Keep mobile data use 1 to 400 days.");

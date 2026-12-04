@@ -60,12 +60,12 @@ export function saveCallRecords(db: DB, deviceId: string, calls: CallRecord[], n
     const contacts = listContacts(db, deviceId);
     const names = new Map(contacts.map((c) => [c.id, c.name]));
     const privateContacts = new Set(contacts.filter((c) => c.numbers.some((n) => privateNumbers.has(n))).map((c) => c.id));
-    const known = db.prepare("SELECT 1 FROM call_records WHERE device_id = ? AND id = ?");
+    const known = db.prepare("SELECT 1 FROM call_records WHERE call_records.family_id = @family AND device_id = ? AND id = ?");
     const insert = db.prepare(
-      `INSERT INTO call_records (device_id, id, at, direction, contact_id, contact_name, number, duration_s, outcome, reason, received_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (device_id, id) DO NOTHING`,
+      `INSERT INTO call_records (family_id, device_id, id, at, direction, contact_id, contact_name, number, duration_s, outcome, reason, received_at)
+       VALUES (@family, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (device_id, id) DO NOTHING`,
     );
-    let today = db.prepare<[string, number], { n: number }>("SELECT COUNT(*) AS n FROM call_records WHERE device_id = ? AND received_at > ?").get(deviceId, now - DAY)?.n ?? 0;
+    let today = db.prepare<[string, number], { n: number }>("SELECT COUNT(*) AS n FROM call_records WHERE call_records.family_id = @family AND device_id = ? AND received_at > ?").get(deviceId, now - DAY)?.n ?? 0;
     const out = { accepted: calls.length, stored: 0, dropped: 0, neverKept: 0 };
     for (const r of calls) {
       const number = r.contact_id ? null : (r.number ?? null);
@@ -86,7 +86,7 @@ export function saveCallRecords(db: DB, deviceId: string, calls: CallRecord[], n
         today++;
       }
     }
-    if (out.dropped > 0 && s) db.prepare("UPDATE call_settings SET dropped = dropped + ?, dropped_at = ? WHERE device_id = ?").run(out.dropped, now, deviceId);
+    if (out.dropped > 0 && s) db.prepare("UPDATE call_settings SET dropped = dropped + ?, dropped_at = ? WHERE call_settings.family_id = @family AND device_id = ?").run(out.dropped, now, deviceId);
     return out;
   }).immediate();
 }
@@ -127,7 +127,7 @@ export function listCallRecords(db: DB, deviceId: string, opts: { from?: number;
   return db
     .prepare<[string, number, number, number], RecordRow>(
       `SELECT id, at, direction, contact_id, contact_name, number, duration_s, outcome, reason, received_at FROM call_records
-       WHERE device_id = ? AND at >= ? AND at < ? ORDER BY at DESC, rowid DESC LIMIT ?`,
+       WHERE call_records.family_id = @family AND device_id = ? AND at >= ? AND at < ? ORDER BY at DESC, rowid DESC LIMIT ?`,
     )
     .all(deviceId, opts.from ?? 0, opts.to ?? Number.MAX_SAFE_INTEGER, opts.limit ?? 50)
     .map((r) => ({
@@ -151,5 +151,5 @@ export function listCallRecords(db: DB, deviceId: string, opts: { from?: number;
  * from its own time, or from when it arrived if the phone's clock was ahead.
  */
 export function pruneCallRecords(db: DB, now: number, days: number): number {
-  return db.prepare("DELETE FROM call_records WHERE MIN(at, received_at) <= ?").run(now - days * DAY).changes;
+  return db.prepare("DELETE FROM call_records WHERE call_records.family_id = @family AND MIN(at, received_at) <= ?").run(now - days * DAY).changes;
 }

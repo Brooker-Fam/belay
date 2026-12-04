@@ -22,7 +22,7 @@ export interface PhoneHelp {
 }
 
 export function phoneHelp(db: DB, deviceId: string): PhoneHelp {
-  const row = db.prepare<[string], { kid_number: string | null; parent_numbers: string | null }>("SELECT kid_number, parent_numbers FROM phone_help WHERE device_id = ?").get(deviceId);
+  const row = db.prepare<[string], { kid_number: string | null; parent_numbers: string | null }>("SELECT kid_number, parent_numbers FROM phone_help WHERE phone_help.family_id = @family AND device_id = ?").get(deviceId);
   let own: ParentNumber[] | null = null;
   if (row?.parent_numbers != null) {
     try {
@@ -48,8 +48,8 @@ export function aiReadsFor(db: DB): Policy["ai_reads"] {
 export function helpSeenFor(db: DB, deviceId: string, now: number): Policy["help_seen"] {
   return db
     .prepare<[string, number], { request_id: string; at: number; by: string | null }>(
-      `SELECT r.id AS request_id, r.seen_at AS at, p.name AS by FROM requests r LEFT JOIN parents p ON p.id = r.seen_by
-       WHERE r.device_id = ? AND r.kind = 'help' AND r.seen_at IS NOT NULL AND r.seen_at >= ?
+      `SELECT r.id AS request_id, r.seen_at AS at, p.name AS by FROM requests r LEFT JOIN parents p ON p.family_id = r.family_id AND p.id = r.seen_by
+       WHERE r.family_id = @family AND r.device_id = ? AND r.kind = 'help' AND r.seen_at IS NOT NULL AND r.seen_at >= ?
        ORDER BY r.seen_at DESC, r.rowid DESC LIMIT 200`,
     )
     .all(deviceId, now - HELP_SEEN_WINDOW_MS)

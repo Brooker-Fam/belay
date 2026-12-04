@@ -18,7 +18,7 @@ import { deviceCall, enrollPhone, get, pkg, postForm, signIn, snapshot, SPOT, te
 const DAY = 86_400_000;
 
 const rows = (t: TestServer, table: string, deviceId: string) =>
-  (t.deps.db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE device_id = ?`).get(deviceId) as { n: number }).n;
+  (t.deps.server.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE device_id = ?`).get(deviceId) as { n: number }).n;
 
 async function family() {
   const t = testServer();
@@ -26,9 +26,9 @@ async function family() {
   const phone = await enrollPhone(t, "Alex's phone");
   const other = await enrollPhone(t, "Kim's phone");
   const parent = { kind: "parent", parentId: sam.parent.id } as const;
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now(), changed: (id) => { t.deps.waiters.changed(id); } });
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
-  const db = t.deps.db;
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now(), changed: (id) => { t.deps.waiters.changed(id); } });
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
+  const db = t.db;
 
   for (const p of [phone, other]) {
     // Apps: two lists (the first is the server's start), the second without two apps (two removals),
@@ -36,7 +36,7 @@ async function family() {
     await deviceCall(t, p.token, "inventory", snapshot([pkg("com.example.blocks", { label: "Block Party" }), pkg("com.example.chat"), pkg("com.example.racer")], T0));
     await deviceCall(t, p.token, "inventory", snapshot([pkg("com.example.blocks", { label: "Block Party" })], T0 + 1000));
     decideApp(ctx(), p.deviceId, "com.example.racer", "blocked", parent);
-    db.prepare("INSERT INTO reviews (device_id, package, reviewed_at, parent_id, via, note) VALUES (?, 'com.example.blocks', ?, ?, 'web', 'Fine for now')").run(p.deviceId, T0, sam.parent.id);
+    db.prepare("INSERT INTO reviews (family_id, device_id, package, reviewed_at, parent_id, via, note) VALUES (@family, ?, 'com.example.blocks', ?, ?, 'web', 'Fine for now')").run(p.deviceId, T0, sam.parent.id);
     // Screen time: measuring, and two days of it.
     setPhoneSettings(ctx(), p.deviceId, { measure: true }, parent);
     const day = (d: string) => ({ day: d, zone: "America/New_York", as_of: T0, complete: true, screen_minutes: 30, unlocks: 4, by_hour: Array.from({ length: 24 }, () => 0), apps: [{ package: "com.example.blocks", minutes: 30, opens: 2 }], gaps: [] });
@@ -44,10 +44,10 @@ async function family() {
     // Location: on demand, kept on, a place, a check's fix and an arrival.
     setLocation(ctx(), p.deviceId, { mode: "on_demand", keepOn: true }, parent);
     savePlace(ctx(), p.deviceId, { name: "School", lat: SPOT.lat, lng: SPOT.lng, radiusM: 150, notify: [] }, parent);
-    const fix = db.prepare("INSERT INTO fixes (device_id, id, at, lat, lng, accuracy_m, provider, reason, request_id, mock, received_at) VALUES (?, ?, ?, 40.1, -73.2, 20, 'gps', ?, ?, 0, ?)");
+    const fix = db.prepare("INSERT INTO fixes (family_id, device_id, id, at, lat, lng, accuracy_m, provider, reason, request_id, mock, received_at) VALUES (@family, ?, ?, ?, 40.1, -73.2, 20, 'gps', ?, ?, 0, ?)");
     fix.run(p.deviceId, "fix-check", T0, "on_demand", null, T0);
-    db.prepare("INSERT INTO place_events (device_id, id, place_id, place_name, kind, at, fix_id, received_at) VALUES (?, 'event-0001', 'p-1', 'School', 'arrived', ?, 'fix-check', ?)").run(p.deviceId, T0, T0);
-    db.prepare("INSERT INTO commands (id, device_id, kind, issued_at, expires_at) VALUES (?, ?, 'locate_now', ?, ?)").run(`c-${p.deviceId}`, p.deviceId, T0, T0 + 120_000);
+    db.prepare("INSERT INTO place_events (family_id, device_id, id, place_id, place_name, kind, at, fix_id, received_at) VALUES (@family, ?, 'event-0001', 'p-1', 'School', 'arrived', ?, 'fix-check', ?)").run(p.deviceId, T0, T0);
+    db.prepare("INSERT INTO commands (family_id, id, device_id, kind, issued_at, expires_at) VALUES (@family, ?, ?, 'locate_now', ?, ?)").run(`c-${p.deviceId}`, p.deviceId, T0, T0 + 120_000);
     // Requests: an old answered one, a recent answered one with words, one waiting, a help request seen
     // (with where the phone was), and one nobody has seen.
     const old = T0 - 90 * DAY;
@@ -60,7 +60,7 @@ async function family() {
         { id: "request-0005", kind: "help", asked_at: T0 },
       ],
     });
-    db.prepare("UPDATE requests SET received_at = ? WHERE device_id = ? AND id = 'request-0001'").run(old, p.deviceId);
+    db.prepare("UPDATE requests SET received_at = ? WHERE family_id = @family AND device_id = ? AND id = 'request-0001'").run(old, p.deviceId);
     answerRequest(ctx(), p.deviceId, "request-0001", "declined", parent, "Not yet");
     answerRequest(ctx(), p.deviceId, "request-0002", "approved", parent, "Sure, for the bus");
     markHelpSeen(ctx(), p.deviceId, "request-0004", parent, null);
@@ -71,7 +71,7 @@ async function family() {
 describe("what the server keeps about a phone", () => {
   it("lists exactly what each category's stop deletes, and what stays", async () => {
     const { t, phone } = await family();
-    const [apps, screen, location, calls, network, mobileData, requests] = keptAbout(t.deps.db, phone.deviceId, t.now());
+    const [apps, screen, location, calls, network, mobileData, requests] = keptAbout(t.db, phone.deviceId, t.now());
     // Calls, network logging and measuring mobile data were never turned on for this phone: nothing to stop.
     expect(calls).toMatchObject({ category: "calls", goes: [], stays: [], anything: false });
     expect(network).toMatchObject({ category: "network", goes: [], stays: [], anything: false });
@@ -109,7 +109,7 @@ describe("what the server keeps about a phone", () => {
     const { t, db, phone, other, parent, ctx } = await family();
     const done = stopCollecting(ctx(), phone.deviceId, "apps", parent, keptFor(db, phone.deviceId, "apps", t.now()).fingerprint);
     expect(done.result.deleted).toEqual({ app_changes: 2, reviews: 1, removed_apps: 1, app_lists: 2 });
-    expect(db.prepare("SELECT package, present FROM apps WHERE device_id = ? ORDER BY package").all(phone.deviceId)).toEqual([
+    expect(db.prepare("SELECT package, present FROM apps WHERE family_id = @family AND device_id = ? ORDER BY package").all(phone.deviceId)).toEqual([
       { package: "com.example.blocks", present: 1 },
       { package: "com.example.racer", present: 0 },
     ]);
@@ -151,10 +151,10 @@ describe("what the server keeps about a phone", () => {
     stopCollecting(ctx(), phone.deviceId, "location", parent, keptFor(db, phone.deviceId, "location", t.now()).fingerprint);
     expect(policy().location).toMatchObject({ mode: "off", keep_on: false, lost: null, places: [] });
     for (const table of ["fixes", "place_events", "places"]) expect(rows(t, table, phone.deviceId), table).toBe(0);
-    expect(db.prepare("SELECT COUNT(*) AS n FROM commands WHERE device_id = ? AND kind = 'locate_now'").get(phone.deviceId)).toEqual({ n: 0 });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM commands WHERE family_id = @family AND device_id = ? AND kind = 'locate_now'").get(phone.deviceId)).toEqual({ n: 0 });
     expect(rows(t, "fixes", other.deviceId)).toBe(2);
     // The help request it was shared with stays, without where the phone was.
-    expect(db.prepare("SELECT reason FROM requests WHERE device_id = ? AND id = 'request-0004'").get(phone.deviceId)).toEqual({ reason: "Lost my bag" });
+    expect(db.prepare("SELECT reason FROM requests WHERE family_id = @family AND device_id = ? AND id = 'request-0004'").get(phone.deviceId)).toEqual({ reason: "Lost my bag" });
   });
 
   it("requests: words and old ones go; waiting ones and unseen help stay; the kid's phone still gets its answers", async () => {
@@ -170,7 +170,7 @@ describe("what the server keeps about a phone", () => {
     });
     const done = stopCollecting(ctx(), phone.deviceId, "requests", parent, keptFor(db, phone.deviceId, "requests", t.now()).fingerprint);
     expect(done.result.deleted).toEqual({ words: 3, notes: 2, shared_fixes: 1, old_requests: 1 });
-    expect(db.prepare("SELECT id, kind, package, status, reason, note FROM requests WHERE device_id = ? ORDER BY id").all(phone.deviceId)).toEqual([
+    expect(db.prepare("SELECT id, kind, package, status, reason, note FROM requests WHERE family_id = @family AND device_id = ? ORDER BY id").all(phone.deviceId)).toEqual([
       { id: "request-0002", kind: "app", package: "com.example.blocks", status: "approved", reason: null, note: null },
       { id: "request-0003", kind: "talk", package: null, status: "pending", reason: "About my curfew", note: null },
       { id: "request-0004", kind: "help", package: null, status: "approved", reason: null, note: null },
@@ -184,7 +184,7 @@ describe("what the server keeps about a phone", () => {
       "request-0005": ["pending", null],
     });
     expect(policy().help_seen.map((s) => s.request_id)).toEqual(["request-0004"]);
-    expect(db.prepare("SELECT id FROM fixes WHERE device_id = ? ORDER BY id").all(phone.deviceId)).toEqual([{ id: "fix-check" }]);
+    expect(db.prepare("SELECT id FROM fixes WHERE family_id = @family AND device_id = ? ORDER BY id").all(phone.deviceId)).toEqual([{ id: "fix-check" }]);
     expect(rows(t, "requests", other.deviceId)).toBe(5);
     // Once the kid's phone has forgotten them too, the bare records can go, entirely.
     t.advance(PHONE_KEEPS_REQUESTS_MS + 1);
@@ -194,7 +194,7 @@ describe("what the server keeps about a phone", () => {
   it("refuses when what goes changed since the parent looked, and is a person's only", async () => {
     const { t, db, phone, parent, sam, ctx } = await family();
     const looked = keptFor(db, phone.deviceId, "location", t.now()).fingerprint;
-    db.prepare("INSERT INTO fixes (device_id, id, at, lat, lng, accuracy_m, provider, reason, mock, received_at) VALUES (?, 'fix-new', ?, 40.1, -73.2, 20, 'gps', 'periodic', 0, ?)").run(phone.deviceId, T0, T0);
+    db.prepare("INSERT INTO fixes (family_id, device_id, id, at, lat, lng, accuracy_m, provider, reason, mock, received_at) VALUES (@family, ?, 'fix-new', ?, 40.1, -73.2, 20, 'gps', 'periodic', 0, ?)").run(phone.deviceId, T0, T0);
     expect(() => stopCollecting(ctx(), phone.deviceId, "location", parent, looked)).toThrow(RuleRefused);
     expect(() => stopCollecting(ctx(), phone.deviceId, "location", parent, looked)).toThrow(/changed since you looked/);
     expect(rows(t, "fixes", phone.deviceId)).toBe(3);
@@ -226,7 +226,8 @@ describe("what the server keeps about a phone", () => {
 
   it("every table with a phone's rows is in a category, or is a record kept with the phone", () => {
     const t = testServer();
-    const db = t.deps.db;
+    // The schema is the whole database's.
+    const db = t.deps.server;
     const tables = db
       .prepare<[], { name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
       .all()
@@ -251,12 +252,12 @@ describe("calls (Phase 5)", () => {
     const sam = await signIn(t);
     const phone = await enrollPhone(t, "Alex's phone");
     const parent = { kind: "parent", parentId: sam.parent.id } as const;
-    const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now(), changed: (id) => { t.deps.waiters.changed(id); } });
-    const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+    const ctx = (): PolicyContext => ({ db: t.db, now: t.now(), changed: (id) => { t.deps.waiters.changed(id); } });
+    const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
     setCalls(ctx(), phone.deviceId, { enabled: true, mode: "contacts", log: true }, parent);
     saveContact(ctx(), phone.deviceId, { name: "Mom", numbers: [MOM], calls: true, texts: true, parent: true }, parent);
-    const record = t.deps.db.prepare(
-      "INSERT INTO call_records (device_id, id, at, direction, contact_id, contact_name, number, duration_s, outcome, reason, received_at) VALUES (?, ?, ?, 'in', NULL, NULL, ?, 60, 'missed', 'unknown', ?)",
+    const record = t.db.prepare(
+      "INSERT INTO call_records (family_id, device_id, id, at, direction, contact_id, contact_name, number, duration_s, outcome, reason, received_at) VALUES (@family, ?, ?, ?, 'in', NULL, NULL, ?, 60, 'missed', 'unknown', ?)",
     );
     record.run(phone.deviceId, "call-0001", T0, "+15555550199", T0);
     record.run(phone.deviceId, "call-0002", T0 + 1, "+15555550198", T0);
@@ -269,7 +270,7 @@ describe("calls (Phase 5)", () => {
 
   it("the records go and recording turns off; calls, their rules and the contacts stay", async () => {
     const { t, phone, parent, ctx, policy } = await calling();
-    const kept = keptFor(t.deps.db, phone.deviceId, "calls", t.now());
+    const kept = keptFor(t.db, phone.deviceId, "calls", t.now());
     expect(kept).toMatchObject({
       goes: ["2 call records: who called whom, when, for how long, and what happened"],
       stopping: "Recording calls turns off: the phone stops sending who calls and who is called.",
@@ -281,17 +282,17 @@ describe("calls (Phase 5)", () => {
     expect(policy().calls).toMatchObject({ mode: "contacts", log: false });
     expect(policy().contacts.map((c) => c.name)).toEqual(["Mom"]);
     expect(rows(t, "call_records", phone.deviceId)).toBe(0);
-    expect(keptFor(t.deps.db, phone.deviceId, "calls", t.now()).anything).toBe(false);
+    expect(keptFor(t.db, phone.deviceId, "calls", t.now()).anything).toBe(false);
   });
 
   it("a contact request's bare record keeps the number it asked for, not the name the kid gave it", async () => {
     const { t, phone, parent, ctx, policy } = await calling();
-    expect(keptFor(t.deps.db, phone.deviceId, "requests", t.now()).goes).toEqual(["what the kid wrote in 1 request", "your notes on 1 answer (they go from the kid's phone too)"]);
-    stopCollecting(ctx(), phone.deviceId, "requests", parent, keptFor(t.deps.db, phone.deviceId, "requests", t.now()).fingerprint);
-    expect(t.deps.db.prepare("SELECT kind, status, reason, note, contact_name, contact_number FROM requests WHERE device_id = ?").all(phone.deviceId)).toEqual([
+    expect(keptFor(t.db, phone.deviceId, "requests", t.now()).goes).toEqual(["what the kid wrote in 1 request", "your notes on 1 answer (they go from the kid's phone too)"]);
+    stopCollecting(ctx(), phone.deviceId, "requests", parent, keptFor(t.db, phone.deviceId, "requests", t.now()).fingerprint);
+    expect(t.deps.server.prepare("SELECT kind, status, reason, note, contact_name, contact_number FROM requests WHERE device_id = ?").all(phone.deviceId)).toEqual([
       { kind: "contact", status: "declined", reason: null, note: null, contact_name: COACH, contact_number: COACH },
     ]);
     expect(policy().requests).toMatchObject([{ id: "request-0001", status: "declined", note: null }]);
-    expect(keptFor(t.deps.db, phone.deviceId, "requests", t.now()).anything).toBe(false);
+    expect(keptFor(t.db, phone.deviceId, "requests", t.now()).anything).toBe(false);
   });
 });

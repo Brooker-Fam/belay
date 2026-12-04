@@ -20,7 +20,7 @@ const STRANGER = "+15555550199";
 
 async function family() {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Alex's phone");
   const base = `/devices/${phone.deviceId}`;
@@ -29,9 +29,9 @@ async function family() {
     const res = await get(t, path, sam.cookie);
     return { status: res.status, html: await res.text() };
   };
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   const parent = { kind: "parent", parentId: sam.parent.id } as const;
-  const ctx = () => ({ db: t.deps.db, now: t.now() });
+  const ctx = () => ({ db: t.db, now: t.now() });
   return { t, sam, phone, base, form, page, policy, parent, ctx };
 }
 
@@ -252,9 +252,9 @@ describe("a calls proposal, Settings and the activity log", () => {
   it("the Proposals page lists each change with its effect", async () => {
     const { t, sam, phone, page, parent, ctx } = await family();
     setCalls(ctx(), phone.deviceId, { enabled: true }, parent);
-    const current = sideOf(t.deps.db, phone.deviceId);
+    const current = sideOf(t.db, phone.deviceId);
     const patch = patchOf(current, { ...current, rules: { ...current.rules, quiet: true, outgoing: "contacts" }, blockedNumbers: [STRANGER], contacts: [{ id: "c-gran-000001", name: "<Grandma>", numbers: ["+15555550123"], calls: true, texts: true, parent: false }] });
-    createProposal(t.deps.db, t.now(), phone.deviceId, { kind: "calls", patch }, "Grandma got a phone", { parentId: sam.parent.id, clientName: "Claude" });
+    createProposal(t.db, t.now(), phone.deviceId, { kind: "calls", patch }, "Grandma got a phone", { parentId: sam.parent.id, clientName: "Claude" });
     const { html } = await page("/proposals");
     expect(html).toContain("Change calls: the kid can call only contacts (and 3 more changes)");
     expect(html).toContain('Add &quot;&lt;Grandma&gt;&quot; (+15555550123) as a contact, who can call and text <span class="chip blocked">loosens</span>');

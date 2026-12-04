@@ -7,11 +7,11 @@ const HOUR = 3_600_000;
 
 async function setup() {
   const t = testServer();
-  const parent = await createParent(t.deps.db, t.now(), { name: "Sam", username: "sam", password: "correct horse battery staple" });
+  const parent = await createParent(t.db, t.now(), { name: "Sam", username: "sam", password: "correct horse battery staple" });
   const phone = await enrollPhone(t);
   await deviceCall(t, phone.token, "inventory", snapshot([pkg("com.example.maps", { permissions: ["location"] }), pkg("com.android.settings", { system: true })], T0));
-  const review = (packages: string[]) => markReviewed(t.deps.db, t.now(), { deviceId: phone.deviceId, packages, parentId: parent.id, via: "web" });
-  const unreviewed = () => listApps(t.deps.db, phone.deviceId, { unreviewedOnly: true, includeSystem: true }).map((a) => [a.package, a.unreviewed]);
+  const review = (packages: string[]) => markReviewed(t.db, t.now(), { deviceId: phone.deviceId, packages, parentId: parent.id, via: "web" });
+  const unreviewed = () => listApps(t.db, phone.deviceId, { unreviewedOnly: true, includeSystem: true }).map((a) => [a.package, a.unreviewed]);
   return { t, phone, review, unreviewed };
 }
 
@@ -66,7 +66,7 @@ describe("unreviewed apps", () => {
     review(["com.example.maps"]);
     t.advance(HOUR);
     review(["com.example.maps"]);
-    const rows = t.deps.db.prepare("SELECT COUNT(*) AS n FROM reviews").get() as { n: number };
+    const rows = t.deps.server.prepare("SELECT COUNT(*) AS n FROM reviews").get() as { n: number };
     expect(rows.n).toBe(2);
   });
 });

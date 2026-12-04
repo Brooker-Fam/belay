@@ -16,7 +16,8 @@ describe("write transactions", () => {
   it("all take the write lock first", () => {
     const deferred = sources(join(import.meta.dirname, "..", "src")).filter((path) => {
       const text = readFileSync(path, "utf8");
-      const opened = text.match(/\bdb\.transaction\(/g)?.length ?? 0;
+      // Any database's: a family's handle (db.transaction) or the whole one (server.transaction).
+      const opened = text.match(/\.transaction\(/g)?.length ?? 0;
       const immediate = text.match(/\.immediate\(\)/g)?.length ?? 0;
       return opened !== immediate;
     });

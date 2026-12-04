@@ -36,13 +36,13 @@ const NO_SCOPES = Object.fromEntries(Object.keys(AI_SCOPES).map((key) => [key, f
 async function family() {
   const fetch = vi.fn((_url: string | URL | Request, _init?: RequestInit) => Promise.resolve(new Response(null, { status: 201 })));
   const t = testServer({ fetch: fetch as unknown as typeof globalThis.fetch });
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Alex's phone");
   const other = await enrollPhone(t, "Jamie's phone");
   const form = (path: string, fields: Record<string, string | string[]> = {}) => postForm(t, path, { _csrf: sam.csrf, ...fields }, { cookie: sam.cookie });
-  const policy = (id = phone.deviceId) => Policy.parse(buildPolicy(t.deps.db, id, t.now()));
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
+  const policy = (id = phone.deviceId) => Policy.parse(buildPolicy(t.db, id, t.now()));
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
   return { t, fetch, sam, phone, other, form, policy, ctx };
 }
 type Family = Awaited<ReturnType<typeof family>>;
@@ -53,7 +53,7 @@ async function add(f: Family, fields: Record<string, string | string[]> = {}) {
   const html = await res.text();
   expect(res.status, html).toBe(200);
   const token = /\/care\/join\/([A-Za-z0-9_-]{43})/.exec(html)?.[1] ?? "";
-  const id = listCaregivers(f.t.deps.db).find((c) => c.name === (typeof fields.name === "string" ? fields.name : "Grandma"))?.id ?? "";
+  const id = listCaregivers(f.t.db).find((c) => c.name === (typeof fields.name === "string" ? fields.name : "Grandma"))?.id ?? "";
   return { token, id };
 }
 
@@ -126,7 +126,7 @@ describe("H1: a caregiver gets only the help requests the kid asked once their h
     expect(html).toContain('<section id="help">');
     expect(html).not.toContain("Please don&#39;t tell anyone");
     expect(html).toContain("No help requests since a parent let you get them for these phones.");
-    expect(getCaregiver(f.t.deps.db, id)?.helpFrom).toEqual({ [f.phone.deviceId]: f.t.now() });
+    expect(getCaregiver(f.t.db, id)?.helpFrom).toEqual({ [f.phone.deviceId]: f.t.now() });
   });
 
   it("asked offline before she was added, and sent once the phone came online: no notice, and not on her page", async () => {
@@ -213,11 +213,11 @@ describe("H1: a caregiver gets only the help requests the kid asked once their h
     // A new name, and another phone: Alex's phone keeps its start.
     f.t.advance(HOUR);
     await change(f, id, { name: "Granny", phone: [f.phone.deviceId, f.other.deviceId] });
-    expect(getCaregiver(f.t.deps.db, id)?.helpFrom).toEqual({ [f.phone.deviceId]: began, [f.other.deviceId]: f.t.now() });
+    expect(getCaregiver(f.t.db, id)?.helpFrom).toEqual({ [f.phone.deviceId]: began, [f.other.deviceId]: f.t.now() });
     expect(await care.html()).toContain("While she had help");
     // Help off, a request, help on again: that one isn't hers, and the earlier one isn't either now.
     await change(f, id, { name: "Granny", can: ["status", "pause"] });
-    expect(getCaregiver(f.t.deps.db, id)?.helpFrom).toEqual({});
+    expect(getCaregiver(f.t.db, id)?.helpFrom).toEqual({});
     f.t.advance(MIN);
     await deviceCall(f.t, f.phone.token, "requests", { requests: [help("request-0602", f.t.now(), { reason: "While help was off" })] });
     f.t.advance(MIN);
@@ -235,7 +235,7 @@ describe("H1: a caregiver gets only the help requests the kid asked once their h
     await deviceCall(f.t, f.other.token, "requests", { requests: [help("request-0701", f.t.now(), { reason: "While she had no access" })] });
     f.t.advance(MIN);
     expect((await f.form(`/caregivers/${id}/renew`, { until: THURSDAY_6PM })).status).toBe(302);
-    expect(getCaregiver(f.t.deps.db, id)?.helpFrom).toEqual({ [f.phone.deviceId]: f.t.now(), [f.other.deviceId]: f.t.now() });
+    expect(getCaregiver(f.t.db, id)?.helpFrom).toEqual({ [f.phone.deviceId]: f.t.now(), [f.other.deviceId]: f.t.now() });
   });
 
   it("migration 17: a caregiver from before begins at their last change, never earlier; help off has none", () => {
@@ -263,12 +263,12 @@ describe("H1: a caregiver gets only the help requests the kid asked once their h
 /** One parent, one phone with an app installed and one removed since, and an AI app on a personal access token. */
 async function mcpFamily() {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   const session = await signIn(t);
   const phone = await enrollPhone(t, "Alex's phone");
   await deviceCall(t, phone.token, "inventory", snapshot([pkg("com.example.video", { label: "Video Tube" }), pkg("com.example.diary", { label: "Secret Diary" })], T0));
   await deviceCall(t, phone.token, "inventory", snapshot([pkg("com.example.video", { label: "Video Tube" })], T0 + MIN));
-  const { token } = createPersonalToken(t.deps.db, t.now(), session.parent.id, "Claude", "https://belay.example.org/mcp");
+  const { token } = createPersonalToken(t.db, t.now(), session.parent.id, "Claude", "https://belay.example.org/mcp");
   const client = new Client({ name: "belay-test", version: "1.0.0" });
   await client.connect(
     new StreamableHTTPClientTransport(new URL("https://belay.example.org/mcp"), {
@@ -293,8 +293,8 @@ async function mcpFamily() {
 describe("M1: change_wifi_only needs the Apps category, as block_app does", () => {
   it("with Apps off, the same refusal for an app on the phone, one removed since and one never there; nothing changes", async () => {
     const f = await mcpFamily();
-    updateSettings(f.t.deps.db, { aiScopes: NO_SCOPES });
-    expect(Object.values(getSettings(f.t.deps.db).aiScopes).every((on) => !on)).toBe(true);
+    updateSettings(f.t.db, { aiScopes: NO_SCOPES });
+    expect(Object.values(getSettings(f.t.db).aiScopes).every((on) => !on)).toBe(true);
     const probe = (name: string) => f.call("change_wifi_only", { device: "Alex's phone", change: { add: [name, "zzzz.not.an.app"] }, reason: "probe" });
     const answers = [await probe("com.example.video"), await probe("com.example.diary"), await probe("com.example.neverhere")];
     const blocked = await f.call("block_app", { device: "Alex's phone", package: "com.example.video" });
@@ -305,14 +305,14 @@ describe("M1: change_wifi_only needs the Apps category, as block_app does", () =
     expect((await f.call("change_wifi_only", { device: "Alex's phone", change: { remove: ["com.example.video"] }, reason: "x" })).text).toBe(blocked.text);
     expect((await f.call("change_wifi_only", { device: "Alex's phone", change: { add: ["com.android.phone"] }, reason: "x" })).text).toBe(blocked.text);
     expect((await f.call("change_wifi_only", { device: "Nobody's phone", change: { add: ["com.example.video"] }, reason: "x" })).text).toBe(blocked.text);
-    expect(wifiOnlyApps(f.t.deps.db, f.phone.deviceId)).toEqual([]);
+    expect(wifiOnlyApps(f.t.db, f.phone.deviceId)).toEqual([]);
     // Apps on: it works as before, and its refusals name apps again, which that category reads anyway.
-    updateSettings(f.t.deps.db, { aiScopes: { ...NO_SCOPES, apps: true } });
+    updateSettings(f.t.db, { aiScopes: { ...NO_SCOPES, apps: true } });
     expect((await probe("com.example.neverhere")).text).toContain("com.example.neverhere isn't an app this phone has reported");
     const done = await f.call("change_wifi_only", { device: "Alex's phone", change: { add: ["com.example.video"] }, reason: "It uses most of the plan." });
     expect(done.isError).toBe(false);
-    expect(wifiOnlyApps(f.t.deps.db, f.phone.deviceId).map((w) => w.package)).toEqual(["com.example.video"]);
-    expect(listAudit(f.t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "ai", action: "mobile_data.wifi_only_added" });
+    expect(wifiOnlyApps(f.t.db, f.phone.deviceId).map((w) => w.package)).toEqual(["com.example.video"]);
+    expect(listAudit(f.t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "ai", action: "mobile_data.wifi_only_added" });
     await f.client.close();
   });
 });
@@ -320,8 +320,8 @@ describe("M1: change_wifi_only needs the Apps category, as block_app does", () =
 describe("M3: an AI app gets each whole day of mobile data, never today so far", () => {
   it("with only Mobile data on, today so far gives it no numbers and no time; the parent page has it; the whole day gives both", async () => {
     const f = await mcpFamily();
-    updateSettings(f.t.deps.db, { aiScopes: { ...NO_SCOPES, mobile_data: true } });
-    setMobileDataMeasure({ db: f.t.deps.db, now: f.t.now() }, f.phone.deviceId, true, { kind: "parent", parentId: f.session.parent.id });
+    updateSettings(f.t.db, { aiScopes: { ...NO_SCOPES, mobile_data: true } });
+    setMobileDataMeasure({ db: f.t.db, now: f.t.now() }, f.phone.deviceId, true, { kind: "parent", parentId: f.session.parent.id });
     // Monday Nov 16 in New York, as the phone sends it now: so far at noon, then at 6 PM (core's DataUseUploads.SO_FAR_AT), then whole.
     const midnight = Date.UTC(2026, 10, 16, 5, 0, 0);
     const day = (asOf: number, mobile: number, wifi: number, complete = false) => ({
@@ -382,7 +382,7 @@ describe("J5: a caregiver's name keeps no invisible or format character, so two 
     // A line separator and a no-break space are spaces, and a run of them is one.
     await add(f, { name: "Coach\u2028Lee" });
     await add(f, { name: "Aunt\u00a0\u2003 Robin\u2029" });
-    expect(listCaregivers(f.t.deps.db).map((c) => c.name).sort()).toEqual(["Aunt Robin", "Coach Lee", "Grandma"]);
+    expect(listCaregivers(f.t.db).map((c) => c.name).sort()).toEqual(["Aunt Robin", "Coach Lee", "Grandma"]);
     expect(f.policy().caregivers.map((c) => c.name).sort()).toEqual(["Aunt Robin", "Coach Lee", "Grandma"]);
   });
 
@@ -390,7 +390,7 @@ describe("J5: a caregiver's name keeps no invisible or format character, so two 
     const f = await family();
     const { token, id } = await add(f);
     const care = await join(f, token);
-    f.t.deps.db.prepare("UPDATE caregivers SET name = ? WHERE id = ?").run("Grand\u2060ma\u202e", id);
+    f.t.deps.server.prepare("UPDATE caregivers SET name = ? WHERE id = ?").run("Grand\u2060ma\u202e", id);
     expect((await care.form(`/care/phones/${f.phone.deviceId}/pause`, { minutes: "30", lock: "1" })).status).toBe(302);
     const p = f.policy();
     expect(p.caregivers.map((c) => c.name)).toEqual(["Grandma"]);
@@ -512,7 +512,7 @@ describe("J1: the kid's phone is told which caregivers get the kid's phone numbe
       ["Coach Lee", undefined],
       ["Grandma", true],
     ]);
-    expect(JSON.stringify(buildPolicy(f.t.deps.db, f.phone.deviceId, f.t.now()))).not.toContain("5555550123");
+    expect(JSON.stringify(buildPolicy(f.t.db, f.phone.deviceId, f.t.now()))).not.toContain("5555550123");
     // Another phone without a number: nothing there.
     await add(f, { name: "Aunt Robin", phone: [f.other.deviceId] });
     expect(f.policy(f.other.deviceId).caregivers[0]?.kid_number).toBeUndefined();

@@ -22,8 +22,8 @@ async function family() {
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Sam's phone");
   const parent = { kind: "parent", parentId: sam.parent.id } as const;
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   const at = (path: string) => `/devices/${phone.deviceId}${path}`;
   const send = (path: string, fields: Record<string, string>) => postForm(t, path, { _csrf: sam.csrf, ...fields }, { cookie: sam.cookie });
   const page = async () => (await get(t, at(""), sam.cookie)).text();
@@ -47,14 +47,14 @@ describe("Play's allowed accounts", () => {
     expect(policy()).toMatchObject({ version: version + 1, play_accounts: ["parent@gmail.com", "co.parent+play@example.org"], restrictions: { factory_reset: false, debugging: false } });
     expect(await page()).toContain("parent@gmail.com\nco.parent+play@example.org</textarea>");
     // The activity log says how many, never which.
-    const [entry] = listAudit(t.deps.db, { limit: 1, includeReads: false });
+    const [entry] = listAudit(t.db, { limit: 1, includeReads: false });
     expect(entry).toMatchObject({ actor: "parent", action: "policy.hardening", detail: { on: ["play_accounts"], off: [], play_accounts: 2 } });
     expect(JSON.stringify(entry?.detail)).not.toContain("@");
     expect(await (await get(t, "/activity", sam.cookie)).text()).toContain("changed factory reset, debugging, reset protection or the accounts Play may use");
     // Emptied: Belay takes its configuration back from Play.
     await send(at("/hardening"), { frp_accounts: "", play_accounts: "" });
     expect(policy().play_accounts).toEqual([]);
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ detail: { on: [], off: ["play_accounts"], play_accounts: 0 } });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ detail: { on: [], off: ["play_accounts"], play_accounts: 0 } });
     // A form without the field leaves them as they are.
     await send(at("/hardening"), { frp_accounts: "", play_accounts: "parent@gmail.com" });
     await send(at("/hardening"), { frp_accounts: "" });
@@ -85,9 +85,9 @@ describe("Play's allowed accounts", () => {
     const done = handOver(ctx(), phone.deviceId, parent);
     expect(done.result).toMatchObject({ already: false, playAccounts: 1 });
     expect(policy()).toMatchObject({ play_accounts: [], handover: { at: t.now() } });
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ action: "policy.handover", detail: { play_accounts_removed: 1 } });
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ action: "policy.handover", detail: { play_accounts_removed: 1 } });
     expect(() => setHardening(ctx(), phone.deviceId, { factoryReset: false, debugging: false, frpAccounts: [], playAccounts: ["parent@gmail.com"] }, parent)).toThrow(/Cancel the hand-over first/);
-    expect(getRules(t.deps.db, phone.deviceId).playAccounts).toEqual([]);
+    expect(getRules(t.db, phone.deviceId).playAccounts).toEqual([]);
     cancelHandover(ctx(), phone.deviceId, parent);
     setHardening(ctx(), phone.deviceId, { factoryReset: false, debugging: false, frpAccounts: [], playAccounts: ["parent@gmail.com"] }, parent);
     expect(policy().play_accounts).toEqual(["parent@gmail.com"]);
@@ -96,7 +96,7 @@ describe("Play's allowed accounts", () => {
   it("AI apps see how many, never which, and can't change them", async () => {
     const { t, sam, phone, parent, ctx } = await family();
     setHardening(ctx(), phone.deviceId, { factoryReset: false, debugging: false, frpAccounts: [], playAccounts: ["parent@gmail.com", "co.parent@example.org"] }, parent);
-    const { token } = createPersonalToken(t.deps.db, t.now(), sam.parent.id, "Claude", MCP);
+    const { token } = createPersonalToken(t.db, t.now(), sam.parent.id, "Claude", MCP);
     const client = new Client({ name: "belay-test", version: "1.0.0" });
     await client.connect(
       new StreamableHTTPClientTransport(new URL(MCP), {

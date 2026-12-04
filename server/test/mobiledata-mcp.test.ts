@@ -28,8 +28,8 @@ type Json = Record<string, any>;
 
 async function family() {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
-  const parent = await createParent(t.deps.db, t.now(), { name: "Sam", username: "sam", password: "correct horse battery staple" });
+  updateSettings(t.db, { timezone: "America/New_York" });
+  const parent = await createParent(t.db, t.now(), { name: "Sam", username: "sam", password: "correct horse battery staple" });
   const phone = await enrollPhone(t, "Alex's phone");
   await deviceCall(
     t,
@@ -37,7 +37,7 @@ async function family() {
     "inventory",
     snapshot([pkg("com.example.video", { label: "Video Tube" }), pkg("com.example.blocks", { label: "Block Party" }), pkg("com.example.maps", { label: "Trail Maps" })], T0),
   );
-  const { token } = createPersonalToken(t.deps.db, t.now(), parent.id, "Claude", MCP);
+  const { token } = createPersonalToken(t.db, t.now(), parent.id, "Claude", MCP);
   const client = new Client({ name: "belay-test", version: "1.0.0" });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(MCP), {
@@ -45,9 +45,9 @@ async function family() {
       requestInit: { headers: { authorization: `Bearer ${token}` } },
     }),
   );
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
   const person = { kind: "parent", parentId: parent.id } as const;
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   const call = async (name: string, args: Record<string, unknown> = {}) => {
     const res = await client.callTool({ name, arguments: args });
     const text = (res.content as { type: string; text: string }[])[0]?.text ?? "";
@@ -128,8 +128,8 @@ describe("the Wi-Fi-only apps", () => {
     expect(done.isError).toBe(false);
     expect(done.json).toMatchObject({ status: "done: it only tightens, so it applies at once", changes: [{ effect: "tightens", untrusted: { change: "Make Video Tube Wi-Fi only" } }] });
     expect(policy()).toMatchObject({ version: version + 1, mobile_data: { wifi_only: ["com.example.video"], measure: false } });
-    expect(wifiOnlyApps(t.deps.db, phone.deviceId)).toMatchObject([{ package: "com.example.video", addedBy: "ai", clientName: "Claude", parentName: "Sam" }]);
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "ai", action: "mobile_data.wifi_only_added", detail: { packages: ["com.example.video"], apps: ["Video Tube"] } });
+    expect(wifiOnlyApps(t.db, phone.deviceId)).toMatchObject([{ package: "com.example.video", addedBy: "ai", clientName: "Claude", parentName: "Sam" }]);
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "ai", action: "mobile_data.wifi_only_added", detail: { packages: ["com.example.video"], apps: ["Video Tube"] } });
     // Again: nothing changes.
     const again = await call("change_wifi_only", { device: "Alex's phone", change: { add: ["com.example.video"] }, reason: "Again." });
     expect(again.json.status).toBe("nothing changed: those apps were Wi-Fi only already");
@@ -150,13 +150,13 @@ describe("the Wi-Fi-only apps", () => {
     expect(asked.json.changes.map((c: Json) => c.effect)).toEqual(["loosens", "tightens"]);
     // Nothing changed yet, not even the part that tightens.
     expect(policy()).toMatchObject({ version, mobile_data: { wifi_only: ["com.example.blocks", "com.example.video"] } });
-    const [proposal] = listProposals(t.deps.db, { deviceId: phone.deviceId, status: "pending" });
+    const [proposal] = listProposals(t.db, { deviceId: phone.deviceId, status: "pending" });
     expect(proposal?.change).toEqual({ kind: "mobile_data", patch: { add: ["com.example.maps"], remove: ["com.example.video"] } });
     // The same again is the same proposal.
     expect((await call("change_wifi_only", { device: "Alex's phone", change: { remove: ["com.example.video"], add: ["com.example.maps"] }, reason: "Again." })).json.note).toContain("already proposed");
     expect(approveProposal(ctx(), proposal?.id ?? "", parent.id)).toMatchObject({ ok: true });
     expect(policy().mobile_data.wifi_only).toEqual(["com.example.blocks", "com.example.maps"]);
-    expect(listAudit(t.deps.db, { limit: 4, includeReads: false }).map((e) => e.action)).toEqual([
+    expect(listAudit(t.db, { limit: 4, includeReads: false }).map((e) => e.action)).toEqual([
       "proposal.approved",
       "mobile_data.wifi_only_removed",
       "mobile_data.wifi_only_added",
@@ -165,15 +165,15 @@ describe("the Wi-Fi-only apps", () => {
 
     // One the parent already did is out of date when they approve it: nothing changes.
     await call("change_wifi_only", { device: "Alex's phone", change: { remove: ["com.example.blocks"] }, reason: "x" });
-    const [stale] = listProposals(t.deps.db, { deviceId: phone.deviceId, status: "pending" });
+    const [stale] = listProposals(t.db, { deviceId: phone.deviceId, status: "pending" });
     changeWifiOnly(ctx(), phone.deviceId, { add: [], remove: ["com.example.blocks"] }, person);
     const before = policy().version;
     expect(approveProposal(ctx(), stale?.id ?? "", parent.id)).toMatchObject({ ok: false, outdated: true });
     expect(policy().version).toBe(before);
     // Rejecting changes nothing.
     await call("change_wifi_only", { device: "Alex's phone", change: { remove: ["com.example.maps"] }, reason: "x" });
-    const [rejected] = listProposals(t.deps.db, { deviceId: phone.deviceId, status: "pending" });
-    expect(rejectProposal(t.deps.db, t.now(), rejected?.id ?? "", parent.id)).toMatchObject({ ok: true });
+    const [rejected] = listProposals(t.db, { deviceId: phone.deviceId, status: "pending" });
+    expect(rejectProposal(t.db, t.now(), rejected?.id ?? "", parent.id)).toMatchObject({ ok: true });
     expect(policy().mobile_data.wifi_only).toEqual(["com.example.maps"]);
   });
 
@@ -226,14 +226,14 @@ describe("get_mobile_data", () => {
     // A Wi-Fi-only app that used mobile data on a day that began after it was added.
     expect(read.json.wifi_only.apps).toMatchObject([{ untrusted: { package: "com.example.video" }, used_mobile_data_after: { words: "30 MB" } }]);
     expect(read.json.measuring).toContain("on:");
-    expect(listAudit(t.deps.db, { limit: 1, includeReads: true })[0]).toMatchObject({ action: "ai.read", detail: { what: "mobile data use from 2026-11-14 to 2026-11-16" } });
+    expect(listAudit(t.db, { limit: 1, includeReads: true })[0]).toMatchObject({ action: "ai.read", detail: { what: "mobile data use from 2026-11-14 to 2026-11-16" } });
     // Without Apps: package names only.
-    updateSettings(t.deps.db, { aiScopes: { apps: false } });
+    updateSettings(t.db, { aiScopes: { apps: false } });
     const unnamed = await call("get_mobile_data", { device: "Alex's phone", from: "2026-11-16", to: "2026-11-16" });
     expect(unnamed.json.days[0].apps[0].untrusted).toEqual({ package: "com.example.video" });
     expect(unnamed.json.app_names).toContain("Hidden");
     // Without Mobile data: nothing.
-    updateSettings(t.deps.db, { aiScopes: { mobile_data: false } });
+    updateSettings(t.db, { aiScopes: { mobile_data: false } });
     const off = await call("get_mobile_data", { device: "Alex's phone" });
     expect(off.isError).toBe(true);
     expect(off.text).toContain("turned off AI access to mobile data use");

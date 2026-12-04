@@ -32,13 +32,13 @@ const ALL_SCOPES = { apps: true, device_status: true, requests: true, screen_tim
 /** One parent, one phone, and an AI app on a personal access token, with the AI categories given. */
 async function family(scopes: Record<keyof typeof ALL_SCOPES, boolean> = ALL_SCOPES) {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York", aiScopes: scopes });
+  updateSettings(t.db, { timezone: "America/New_York", aiScopes: scopes });
   const session = await signIn(t);
   const parent = session.parent;
   const phone = await enrollPhone(t, "Alex's phone");
   const sam = { kind: "parent", parentId: parent.id } as const;
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
-  const { token } = createPersonalToken(t.deps.db, t.now(), parent.id, "Claude", MCP);
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
+  const { token } = createPersonalToken(t.db, t.now(), parent.id, "Claude", MCP);
   const client = new Client({ name: "belay-test", version: "1.0.0" });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(MCP), {
@@ -57,7 +57,7 @@ async function family(scopes: Record<keyof typeof ALL_SCOPES, boolean> = ALL_SCO
     }
     return { json, text, isError: res.isError === true };
   };
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   /** The phone's check-in with one command result. */
   const result = (id: string, outcome: "done" | "failed" | "expired", extra: Record<string, unknown> = {}) =>
     deviceCall(t, phone.token, "checkin", {
@@ -125,13 +125,13 @@ describe("F2: no lock now's result tells of a call", () => {
     const id = policy().commands[0]?.id ?? "";
     t.advance(11 * MIN);
     expect((await result(id, "expired", { waited_for_call: true })).status).toBe(400);
-    expect(listCommands(t.deps.db, phone.deviceId, t.now(), { kind: "lock_now" })[0]).toMatchObject({ id, result: null, state: "not_done" });
-    expect(Object.keys(listCommands(t.deps.db, phone.deviceId, t.now())[0] ?? {})).not.toContain("waitedForCall");
+    expect(listCommands(t.db, phone.deviceId, t.now(), { kind: "lock_now" })[0]).toMatchObject({ id, result: null, state: "not_done" });
+    expect(Object.keys(listCommands(t.db, phone.deviceId, t.now())[0] ?? {})).not.toContain("waitedForCall");
     // Sent as the phone sends it now, it's kept, and the activity log has only the kind and the id.
     expect((await result(id, "expired")).status).toBe(200);
-    const logged = listAudit(t.deps.db, { limit: 20, includeReads: false }).find((e) => e.action === "command.expired");
+    const logged = listAudit(t.db, { limit: 20, includeReads: false }).find((e) => e.action === "command.expired");
     expect(logged?.detail).toEqual({ kind: "lock_now", command: id, version: expect.any(Number) });
-    const columns = (t.deps.db.prepare("PRAGMA table_info(commands)").all() as { name: string }[]).map((c) => c.name);
+    const columns = (t.deps.server.prepare("PRAGMA table_info(commands)").all() as { name: string }[]).map((c) => c.name);
     expect(columns).not.toContain("waited_for_call");
   });
 });
@@ -186,7 +186,7 @@ describe("sound: a private website in another form never lands", () => {
     setPrivateWebsite(ctx(), phone.deviceId, "helpline.example", true, sam);
     const ok = await network([day([entry("com.example.browser", "HELPLINE.example."), entry("com.example.browser", "chat.helpline.example"), entry("com.example.browser", " helpline.example "), entry("com.example.chat", "chat.example")])]);
     expect(ok.status).toBe(200);
-    expect(networkDays(t.deps.db, phone.deviceId).flatMap((d) => d.entries.map((e) => e.domain))).toEqual(["chat.example"]);
+    expect(networkDays(t.db, phone.deviceId).flatMap((d) => d.entries.map((e) => e.domain))).toEqual(["chat.example"]);
     for (const odd of ["helpline.example..", "hélpline.example"]) {
       expect((await network([day([entry("com.example.browser", odd), entry("com.example.chat", "chat.example", 2)])])).status, odd).toBe(400);
     }

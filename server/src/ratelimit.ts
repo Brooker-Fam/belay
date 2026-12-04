@@ -1,5 +1,5 @@
 /**
- * In-memory sliding-window limits. One family per server, one process: nothing to share.
+ * In-memory sliding-window limits. One process: nothing to share.
  * A restart forgets them, which is fine for slowing down guessing.
  */
 export type Verdict = { ok: true } | { ok: false; retryAfterSeconds: number };
@@ -83,6 +83,15 @@ export interface Limiters {
    * count as failed sign-ins (loginPerClient).
    */
   googleStarts: RateLimiter;
+  /**
+   * Families signed up (auth/signup.ts), per client address, with a password or with Google alike:
+   * each is a family's rows and a password's hashing. SIGNUPS_PER_HOUR.perAddress.
+   */
+  signupsPerClient: RateLimiter;
+  /** Families signed up on the whole server, so many addresses together run out too (key "server"). SIGNUPS_PER_HOUR.server. */
+  signupsServer: RateLimiter;
+  /** "Sign-up is full" in the server's log: once a day at most (key "full"). */
+  signupFullLog: RateLimiter;
   /** Dynamic client registrations, per client address. */
   registerPerClient: RateLimiter;
   /** Token endpoint calls, per client address. */
@@ -167,6 +176,9 @@ export interface Limiters {
 /** Test notices a parent, or a caregiver, may send their own browsers an hour. */
 export const TEST_NOTICES_PER_HOUR = 5;
 
+/** Families that may sign up in an hour: from one address, and on the whole server (hosted-belay.md, "Limits"). */
+export const SIGNUPS_PER_HOUR = { perAddress: 3, server: 20 } as const;
+
 /** Counts a test notice for `key` (Limiters.testNotices): null when it may go, else why not, and when to try again. */
 export function testNoticeLimited(limits: Pick<Limiters, "testNotices">, key: string): string | null {
   const verdict = limits.testNotices.hit(key);
@@ -183,6 +195,9 @@ export function createLimiters(now: () => number): Limiters {
     loginPerClient: new RateLimiter(10, 15 * MIN, now),
     loginPerUser: new RateLimiter(10, 15 * MIN, now),
     googleStarts: new RateLimiter(20, 15 * MIN, now),
+    signupsPerClient: new RateLimiter(SIGNUPS_PER_HOUR.perAddress, 60 * MIN, now),
+    signupsServer: new RateLimiter(SIGNUPS_PER_HOUR.server, 60 * MIN, now),
+    signupFullLog: new RateLimiter(1, 24 * 60 * MIN, now),
     registerPerClient: new RateLimiter(10, 60 * MIN, now),
     tokenPerClient: new RateLimiter(60, MIN, now),
     mcpPerGrant: new RateLimiter(300, MIN, now),

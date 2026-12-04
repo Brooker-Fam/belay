@@ -241,11 +241,11 @@ function toProposal(r: ProposalRow): Proposal {
 }
 
 const SELECT = `SELECT x.id, x.device_id, d.name AS device_name, x.kind, x.package, x.restriction, x.payload,
-    COALESCE((SELECT a.label FROM apps a WHERE a.device_id = x.device_id AND a.package = x.package),
-             (SELECT r.label FROM requests r WHERE r.device_id = x.device_id AND r.package = x.package AND r.kind = 'app' ORDER BY r.received_at DESC LIMIT 1)) AS label,
+    COALESCE((SELECT a.label FROM apps a WHERE a.family_id = x.family_id AND a.device_id = x.device_id AND a.package = x.package),
+             (SELECT r.label FROM requests r WHERE r.family_id = x.family_id AND r.device_id = x.device_id AND r.package = x.package AND r.kind = 'app' ORDER BY r.received_at DESC LIMIT 1)) AS label,
     x.reason, x.client_name, p.name AS parent_name, x.created_at, x.status, q.name AS decided_by_name, x.decided_at, x.outdated_why, x.context
-  FROM proposals x JOIN devices d ON d.id = x.device_id
-  LEFT JOIN parents p ON p.id = x.parent_id LEFT JOIN parents q ON q.id = x.decided_by`;
+  FROM proposals x JOIN devices d ON d.family_id = x.family_id AND d.id = x.device_id
+  LEFT JOIN parents p ON p.family_id = x.family_id AND p.id = x.parent_id LEFT JOIN parents q ON q.family_id = x.family_id AND q.id = x.decided_by`;
 
 /**
  * "Allow "Chatter Box"", and "allowing "Chatter Box"" for a sentence. For an AI app, the words
@@ -335,7 +335,7 @@ export function nothingToLoosen(db: DB, deviceId: string, change: ProposalChange
 
 /** The newest decision about one app on the phone (0: none). */
 function latestDecisionId(db: DB, deviceId: string, pkg: string): number {
-  return db.prepare<[string, string], { id: number | null }>("SELECT MAX(id) AS id FROM app_decisions WHERE device_id = ? AND package = ?").get(deviceId, pkg)?.id ?? 0;
+  return db.prepare<[string, string], { id: number | null }>("SELECT MAX(id) AS id FROM app_decisions WHERE app_decisions.family_id = @family AND device_id = ? AND package = ?").get(deviceId, pkg)?.id ?? 0;
 }
 
 /** What the change is about, now. */
@@ -372,7 +372,7 @@ export function outdatedBecause(db: DB, proposal: Proposal, now: number): string
     if (latestDecisionId(db, proposal.deviceId, change.package) !== then.decision) return "The app's rule changed after this was proposed.";
     const answered = db
       .prepare<[string, string, number], { n: number }>(
-        "SELECT COUNT(*) AS n FROM requests WHERE device_id = ? AND package = ? AND answered_at > ? AND status IN ('declined', 'talk')",
+        "SELECT COUNT(*) AS n FROM requests WHERE requests.family_id = @family AND device_id = ? AND package = ? AND answered_at > ? AND status IN ('declined', 'talk')",
       )
       .get(proposal.deviceId, change.package, proposal.createdAt);
     if (answered?.n) return "A parent answered the kid's request for this app after this was proposed.";
@@ -425,15 +425,15 @@ export function createProposal(
     const payload = payloadFor(change);
     const same = db
       .prepare<[string, string, string | null, string | null, string | null], { id: string }>(
-        "SELECT id FROM proposals WHERE device_id = ? AND kind = ? AND package IS ? AND restriction IS ? AND payload IS ? AND status = 'pending'",
+        "SELECT id FROM proposals WHERE proposals.family_id = @family AND device_id = ? AND kind = ? AND package IS ? AND restriction IS ? AND payload IS ? AND status = 'pending'",
       )
       .get(deviceId, change.kind, pkg, restriction, payload);
     const id = same?.id ?? newId();
     if (!same) {
       const context = contextOf(db, deviceId, change, now);
       db.prepare(
-        `INSERT INTO proposals (id, device_id, kind, package, restriction, payload, reason, client_name, parent_id, created_at, context)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO proposals (family_id, id, device_id, kind, package, restriction, payload, reason, client_name, parent_id, created_at, context)
+         VALUES (@family, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(id, deviceId, change.kind, pkg, restriction, payload, reason.trim().slice(0, 1000), by.clientName, by.parentId, now, context ? JSON.stringify(context) : null);
     }
     const proposal = getProposal(db, id);
@@ -449,7 +449,7 @@ export function createProposal(
 }
 
 export function getProposal(db: DB, id: string): Proposal | null {
-  const row = db.prepare<[string], ProposalRow>(`${SELECT} WHERE x.id = ?`).get(id);
+  const row = db.prepare<[string], ProposalRow>(`${SELECT} WHERE x.family_id = @family AND x.id = ?`).get(id);
   return row ? toProposal(row) : null;
 }
 
@@ -467,14 +467,14 @@ export function listProposals(db: DB, filter: { status?: ProposalStatus; deviceI
   }
   return db
     .prepare<(string | number)[], ProposalRow>(
-      `${SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY x.status = 'pending' DESC, x.created_at DESC, x.rowid DESC LIMIT ?`,
+      `${SELECT} WHERE x.family_id = @family${where.map((w) => ` AND ${w}`).join("")} ORDER BY x.status = 'pending' DESC, x.created_at DESC, x.rowid DESC LIMIT ?`,
     )
     .all(...args, filter.limit ?? 200)
     .map(toProposal);
 }
 
 export function pendingProposalCount(db: DB): number {
-  return db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM proposals WHERE status = 'pending'").get()?.n ?? 0;
+  return db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM proposals WHERE proposals.family_id = @family AND status = 'pending'").get()?.n ?? 0;
 }
 
 export type Decided = { ok: true; proposal: Proposal } | { ok: false; reason: string; outdated?: boolean };
@@ -494,7 +494,7 @@ export function approveProposal(ctx: PolicyContext, id: string, parentId: string
     const change = proposal.change;
     const why = outdatedBecause(db, proposal, now);
     if (why) {
-      db.prepare("UPDATE proposals SET status = 'outdated', decided_by = ?, decided_at = ?, outdated_why = ? WHERE id = ?").run(parentId, now, why, id);
+      db.prepare("UPDATE proposals SET status = 'outdated', decided_by = ?, decided_at = ?, outdated_why = ? WHERE proposals.family_id = @family AND id = ?").run(parentId, now, why, id);
       audit(db, now, parent, "proposal.outdated", {
         deviceId: proposal.deviceId,
         detail: { change: changeWords(change, proposal.label).title, client: proposal.clientName, why },
@@ -535,7 +535,7 @@ export function approveProposal(ctx: PolicyContext, id: string, parentId: string
         changeWifiOnly(ctx, proposal.deviceId, change.patch, parent, { proposalId: proposal.id });
         break;
     }
-    db.prepare("UPDATE proposals SET status = 'approved', decided_by = ?, decided_at = ? WHERE id = ?").run(parentId, now, id);
+    db.prepare("UPDATE proposals SET status = 'approved', decided_by = ?, decided_at = ? WHERE proposals.family_id = @family AND id = ?").run(parentId, now, id);
     audit(db, now, parent, "proposal.approved", { deviceId: proposal.deviceId, detail: { change: changeWords(change, proposal.label).title, client: proposal.clientName } });
     return { ok: true, proposal: { ...proposal, status: "approved", decidedAt: now } };
   }).immediate();
@@ -547,7 +547,7 @@ export function rejectProposal(db: DB, now: number, id: string, parentId: string
     const proposal = getProposal(db, id);
     if (!proposal) return { ok: false, reason: "There's no such proposal." };
     if (proposal.status !== "pending") return { ok: false, reason: `It was already ${proposal.status}.` };
-    db.prepare("UPDATE proposals SET status = 'rejected', decided_by = ?, decided_at = ? WHERE id = ?").run(parentId, now, id);
+    db.prepare("UPDATE proposals SET status = 'rejected', decided_by = ?, decided_at = ? WHERE proposals.family_id = @family AND id = ?").run(parentId, now, id);
     audit(db, now, { kind: "parent", parentId }, "proposal.rejected", {
       deviceId: proposal.deviceId,
       detail: { change: changeWords(proposal.change, proposal.label).title, client: proposal.clientName },

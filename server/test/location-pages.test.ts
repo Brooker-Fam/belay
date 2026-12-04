@@ -16,7 +16,7 @@ import { device, deviceCall, enrollPhone, fix, get, north, postForm, signIn, SPO
 
 async function family(opts: { locateWaitMs?: number } = {}) {
   const t = testServer({ locateWaitMs: opts.locateWaitMs });
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Alex's phone");
   const base = `/devices/${phone.deviceId}`;
@@ -25,7 +25,7 @@ async function family(opts: { locateWaitMs?: number } = {}) {
     const res = await get(t, path, sam.cookie);
     return { status: res.status, html: await res.text() };
   };
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   const locations = (fixes: unknown[], events: unknown[] = []) => deviceCall(t, phone.token, "locations", { fixes, place_events: events });
   return { t, sam, phone, base, form, page, policy, locations };
 }
@@ -81,13 +81,13 @@ describe("the Location and help tab", () => {
     const { t, phone, base, form, page, policy, locations } = await family();
     await form(`${base}/location`, PERIODIC);
     expect((await form(`${base}/location/places`, { name: "School <b>", center: "40.10000, -73.20000", radius: "150", notify: ["arrive", "leave"] })).status).toBe(302);
-    const [school] = listPlaces(t.deps.db, phone.deviceId);
+    const [school] = listPlaces(t.db, phone.deviceId);
     expect(school).toMatchObject({ name: "School <b>", lat: 40.1, lng: -73.2, radiusM: 150, notify: ["arrive", "leave"] });
     // Where the phone is now needs a fix first.
     expect((await form(`${base}/location/places`, { name: "Home", use_fix: "1", radius: "100" })).status).toBe(400);
     await locations([fix(north(SPOT, 3000))]);
     await form(`${base}/location/places`, { name: "Home", use_fix: "1", radius: "100" });
-    expect(listPlaces(t.deps.db, phone.deviceId)[1]).toMatchObject({ name: "Home", lat: 40.12698, lng: -73.2 });
+    expect(listPlaces(t.db, phone.deviceId)[1]).toMatchObject({ name: "Home", lat: 40.12698, lng: -73.2 });
     for (const bad of [
       { name: "Far", center: "somewhere", radius: "150" },
       { name: "Far", center: "40.1 -73.2", radius: "20" },
@@ -97,7 +97,7 @@ describe("the Location and help tab", () => {
       expect((await form(`${base}/location/places`, bad)).status, JSON.stringify(bad)).toBe(400);
     }
     await form(`${base}/location/places`, { id: school?.id ?? "", name: "School", center: "40.1 -73.2", radius: "200" });
-    expect(listPlaces(t.deps.db, phone.deviceId)[0]).toMatchObject({ id: school?.id, name: "School", radiusM: 200, notify: [] });
+    expect(listPlaces(t.db, phone.deviceId)[0]).toMatchObject({ id: school?.id, name: "School", radiusM: 200, notify: [] });
     const { html } = await page(`${base}/location`);
     // The last fix is described by the places, with a link only the parent's browser follows.
     expect(html).toContain("<strong>At Home, within 20 m</strong>");
@@ -106,7 +106,7 @@ describe("the Location and help tab", () => {
     await form(`${base}/location/places/${school?.id ?? ""}/remove`, {});
     expect(policy().location?.places.map((p) => p.name)).toEqual(["Home"]);
     // The family's other map site.
-    updateSettings(t.deps.db, { mapSite: "google" });
+    updateSettings(t.db, { mapSite: "google" });
     expect((await page(`${base}/location`)).html).toContain('href="https://www.google.com/maps/search/?api=1&amp;query=40.12698,-73.20000"');
   });
 
@@ -130,7 +130,7 @@ describe("the Location and help tab", () => {
     expect(html).toContain("Every time a parent, their AI app, or a caregiver checked where the phone is");
     expect(html).toMatch(/<span>Sam<\/span><div class="small"><span class="fix"><strong>40\.10000, -73\.20000<\/strong>/);
     // A check the phone couldn't do (from the CLI): the phone's own words, quoted.
-    const failed = locateNow({ db: t.deps.db, now: t.now() }, phone.deviceId, { kind: "server" }).result.command;
+    const failed = locateNow({ db: t.db, now: t.now() }, phone.deviceId, { kind: "server" }).result.command;
     await deviceCall(t, phone.token, "checkin", {
       status: device({ enforcement: { policy_version: policy().version, commands: [{ id: failed, result: "failed", at: t.now(), problem: "No GPS fix in 60 seconds" }] } }),
     });
@@ -232,7 +232,7 @@ describe("help on the parent pages", () => {
 
     const seen = await form(`${base}/requests/request-0002/seen`, { note: "Coming", back: "requests" });
     expect(seen.headers.get("location")).toBe("/requests?saved=seen");
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0002")).toMatchObject({ seenAt: t.now(), status: "approved", note: "Coming" });
+    expect(getRequest(t.db, phone.deviceId, "request-0002")).toMatchObject({ seenAt: t.now(), status: "approved", note: "Coming" });
     expect(policy().help_seen).toEqual([{ request_id: "request-0002", at: t.now(), by: "Sam" }]);
     ({ html } = await page("/requests"));
     expect(html).not.toContain("Alex&#39;s phone needs help");
@@ -241,7 +241,7 @@ describe("help on the parent pages", () => {
     // Answering it isn't how it's done; a talk request is answered.
     expect((await form(`${base}/requests/request-0002/answer`, { answer: "approved" })).status).toBe(400);
     await form(`${base}/requests/request-0003/answer`, { answer: "talk", note: "Tonight", back: "requests" });
-    expect(getRequest(t.deps.db, phone.deviceId, "request-0003")).toMatchObject({ status: "talk", note: "Tonight" });
+    expect(getRequest(t.db, phone.deviceId, "request-0003")).toMatchObject({ status: "talk", note: "Tonight" });
     expect((await form(`${base}/requests/request-0001/seen`, {})).status).toBe(404);
   });
 
@@ -265,7 +265,7 @@ describe("Settings", () => {
     const fields = { timezone: "America/New_York", silent_hours: "12", ai_scope: ["apps", "location"], days_periodic: "3", days_checks: "60", days_placeEvents: "30", days_lostAfter: "14", map_site: "google" };
     const res = await form("/settings", fields);
     expect(res.status).toBe(302);
-    expect(getSettings(t.deps.db)).toMatchObject({ locationDays: { periodic: 3, checks: 60, placeEvents: 30, lostAfter: 14 }, mapSite: "google", aiScopes: { apps: true, location: true, requests: false } });
+    expect(getSettings(t.db)).toMatchObject({ locationDays: { periodic: 3, checks: 60, placeEvents: 30, lostAfter: 14 }, mapSite: "google", aiScopes: { apps: true, location: true, requests: false } });
     // What AI apps may read reached the phone at once, for the kid's screen.
     expect(policy()).toMatchObject({ version: 1, ai_reads: ["apps", "location"] });
     expect((await form("/settings", { ...fields, days_periodic: "31" })).status).toBe(400);

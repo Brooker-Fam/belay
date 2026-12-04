@@ -33,15 +33,15 @@ const day = (over: Record<string, unknown> = {}) => ({
 
 async function family(opts: { on?: boolean } = {}) {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Alex's phone");
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now() });
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now() });
   const parent = { kind: "parent", parentId: sam.parent.id } as const;
   if (opts.on) setNetworkLog(ctx(), phone.deviceId, true, parent);
   const network = (body: unknown, token = phone.token) => deviceCall(t, token, "network", body);
-  const kept = () => networkDays(t.deps.db, phone.deviceId).map((d) => ({ day: d.day, entries: d.entries.map((e) => `${e.package} ${e.domain} ${e.lookups}`) }));
-  const policy = () => Policy.parse(buildPolicy(t.deps.db, phone.deviceId, t.now()));
+  const kept = () => networkDays(t.db, phone.deviceId).map((d) => ({ day: d.day, entries: d.entries.map((e) => `${e.package} ${e.domain} ${e.lookups}`) }));
+  const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
   return { t, sam, phone, ctx, parent, network, kept, policy };
 }
 
@@ -95,7 +95,7 @@ describe("POST /api/v1/network", () => {
     res = await network({ days: [day({ day: "2026-11-15" }), day()] });
     expect(await res.json()).toMatchObject({ accepted: 2 });
     expect(kept()).toHaveLength(1);
-    expect(networkSettings(t.deps.db, phone.deviceId)).toMatchObject({ enabled: false, dropped: 2, droppedAt: t.now() });
+    expect(networkSettings(t.db, phone.deviceId)).toMatchObject({ enabled: false, dropped: 2, droppedAt: t.now() });
     expect(t.logs).toContain("A phone sent 2 days of network activity its rules didn't ask for: not kept.");
   });
 
@@ -108,7 +108,7 @@ describe("POST /api/v1/network", () => {
       { day: TODAY, entries: ["com.example.chat example.com 50"] },
       { day: "2026-11-15", entries: ["com.example.chat example.org 1"] },
     ]);
-    expect(networkDays(t.deps.db, phone.deviceId)[0]).toMatchObject({ zone: "America/Chicago", asOf: T0 + 60_000, dropped: 7, receivedAt: t.now() });
+    expect(networkDays(t.db, phone.deviceId)[0]).toMatchObject({ zone: "America/Chicago", asOf: T0 + 60_000, dropped: 7, receivedAt: t.now() });
   });
 
   it("never keeps the apps the phone never blocks, by name or as the phone reported them", async () => {
@@ -151,7 +151,7 @@ describe("POST /api/v1/network", () => {
     const line = t.logs.find((l) => l.includes("988")) ?? "";
     expect(line).toBe("A phone sent network activity naming 988's websites, which Belay never keeps: not kept. Belay on the phone shouldn't send it.");
     for (const n of ["lifeline", "988.ca", "com.example.browser", "Alex"]) expect(t.logs.join("\n"), n).not.toContain(n);
-    expect(networkSettings(t.deps.db, phone.deviceId)?.dropped).toBe(0);
+    expect(networkSettings(t.db, phone.deviceId)?.dropped).toBe(0);
     expect(CRISIS_988).toEqual(["988lifeline.org", "988lineadevida.org", "suicidepreventionlifeline.org", "988.ca", "veteranscrisisline.net"]);
     expect(isCrisis("www.veteranscrisisline.net")).toBe(true);
     expect(isCrisis("my988lifeline.org")).toBe(false);
@@ -166,20 +166,20 @@ describe("POST /api/v1/network", () => {
 
   it("keeps network activity as long as the family does (30 days by default), then the hourly clean-up deletes it", async () => {
     const { t, network, kept } = await family({ on: true });
-    expect(getSettings(t.deps.db).networkDays).toBe(30);
+    expect(getSettings(t.db).networkDays).toBe(30);
     await network({ days: [day({ day: "2026-10-17" }), day({ day: "2026-11-10" }), day()] });
     expect(kept()).toHaveLength(3);
-    cleanUp(t.deps.db, t.now());
+    cleanUp(t.deps.server, t.now());
     expect(kept().map((d) => d.day)).toEqual([TODAY, "2026-11-10", "2026-10-17"]);
     t.advance(DAY);
-    cleanUp(t.deps.db, t.now());
+    cleanUp(t.deps.server, t.now());
     expect(kept().map((d) => d.day)).toEqual([TODAY, "2026-11-10"]);
-    updateSettings(t.deps.db, { networkDays: 3 });
-    cleanUp(t.deps.db, t.now());
+    updateSettings(t.db, { networkDays: 3 });
+    cleanUp(t.deps.server, t.now());
     expect(kept().map((d) => d.day)).toEqual([TODAY]);
-    expect(t.deps.db.prepare("SELECT COUNT(*) AS n FROM network_lookups").get()).toEqual({ n: 2 });
-    expect(() => updateSettings(t.deps.db, { networkDays: 0 })).toThrow();
-    expect(() => updateSettings(t.deps.db, { networkDays: 91 })).toThrow();
+    expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM network_lookups").get()).toEqual({ n: 2 });
+    expect(() => updateSettings(t.db, { networkDays: 0 })).toThrow();
+    expect(() => updateSettings(t.db, { networkDays: 91 })).toThrow();
   });
 
   it("is rate limited per phone, apart from the phone's other calls", async () => {
@@ -205,12 +205,12 @@ describe("the network logging switch", () => {
     t.advance(1000);
     setNetworkLog(ctx(), phone.deviceId, false, { kind: "server" });
     expect(policy().network_log).toEqual({ enabled: false, private_domains: [] });
-    const log = t.deps.db.prepare("SELECT action, actor FROM audit_log WHERE action LIKE 'network.%' ORDER BY id").all();
+    const log = t.deps.server.prepare("SELECT action, actor FROM audit_log WHERE action LIKE 'network.%' ORDER BY id").all();
     expect(log).toEqual([
       { action: "network.on", actor: "parent" },
       { action: "network.off", actor: "server" },
     ]);
-    expect(networkSettings(t.deps.db, phone.deviceId)).toMatchObject({ enabled: false, enabledAt: T0 });
+    expect(networkSettings(t.db, phone.deviceId)).toMatchObject({ enabled: false, enabledAt: T0 });
   });
 
   it("is never an AI app's to change, either way", async () => {
@@ -223,7 +223,7 @@ describe("the network logging switch", () => {
   it("stop collecting deletes the phone's network activity and turns logging off, in the activity log", async () => {
     const { t, phone, ctx, parent, network, kept, policy } = await family({ on: true });
     await network({ days: [day(), day({ day: "2026-11-15" })] });
-    const kept0 = keptFor(t.deps.db, phone.deviceId, "network", t.now());
+    const kept0 = keptFor(t.db, phone.deviceId, "network", t.now());
     expect(kept0).toMatchObject({
       title: "Websites and services apps look up",
       goes: ["2 days of network activity: which websites and online services each app looked up, and how many times"],
@@ -233,10 +233,10 @@ describe("the network logging switch", () => {
     const done = stopCollecting(ctx(), phone.deviceId, "network", parent, kept0.fingerprint);
     expect(done.result.deleted).toEqual({ network_days: 2 });
     expect(kept()).toEqual([]);
-    expect(t.deps.db.prepare("SELECT COUNT(*) AS n FROM network_lookups").get()).toEqual({ n: 0 });
+    expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM network_lookups").get()).toEqual({ n: 0 });
     expect(policy().network_log).toEqual({ enabled: false, private_domains: [] });
-    expect(keptFor(t.deps.db, phone.deviceId, "network", t.now())).toMatchObject({ goes: [], anything: false });
-    const actions = t.deps.db.prepare<[], { action: string }>("SELECT action FROM audit_log ORDER BY id").all().map((r) => r.action);
+    expect(keptFor(t.db, phone.deviceId, "network", t.now())).toMatchObject({ goes: [], anything: false });
+    const actions = t.deps.server.prepare<[], { action: string }>("SELECT action FROM audit_log ORDER BY id").all().map((r) => r.action);
     expect(actions.slice(-2)).toEqual(["network.off", "collection.stopped"]);
   });
 });

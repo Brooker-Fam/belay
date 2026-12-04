@@ -8,13 +8,14 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
-import { type DB, loadMigrations, migrate } from "../src/db.js";
+import { type ServerDb, loadMigrations, migrate } from "../src/db.js";
 import { Policy } from "../src/device/schemas.js";
 import { RuleRefused, buildPolicy, type PolicyContext } from "../src/family/policy.js";
 import { createProposal, listProposals } from "../src/family/proposals.js";
 import { deleteStage, moveToStage, saveStage } from "../src/family/screentime/changes.js";
 import { NO_RULES, listStages, offBelayStage, type Limit } from "../src/family/screentime/rules.js";
 import { createPersonalToken } from "../src/oauth/store.js";
+import { createFamily } from "../src/tenancy.js";
 import { enrollPhone, get, postForm, signIn, testServer } from "./helpers.js";
 
 const MCP = "https://belay.example.org/mcp";
@@ -26,8 +27,8 @@ async function family() {
   const phone = await enrollPhone(t, "Alex's phone");
   const other = await enrollPhone(t, "Kim's phone");
   const parent = { kind: "parent", parentId: sam.parent.id } as const;
-  const ctx = (): PolicyContext => ({ db: t.deps.db, now: t.now(), changed: (id) => { t.deps.waiters.changed(id); } });
-  const policy = (id = phone.deviceId) => Policy.parse(buildPolicy(t.deps.db, id, t.now()));
+  const ctx = (): PolicyContext => ({ db: t.db, now: t.now(), changed: (id) => { t.deps.waiters.changed(id); } });
+  const policy = (id = phone.deviceId) => Policy.parse(buildPolicy(t.db, id, t.now()));
   const form = (path: string, fields: Record<string, string>) => postForm(t, path, { _csrf: sam.csrf, ...fields }, { cookie: sam.cookie });
   const page = async (path: string) => (await get(t, path, sam.cookie)).text();
   return { t, sam, phone, other, parent, ctx, policy, form, page };
@@ -36,9 +37,9 @@ async function family() {
 describe("Off belay, every family's last stage", () => {
   it("is there from the start: named Off belay, last, and blocking nothing", async () => {
     const { t, policy } = await family();
-    const stage = offBelayStage(t.deps.db);
+    const stage = offBelayStage(t.db);
     expect(stage).toMatchObject({ id: "off-belay", number: 1, name: "Off belay", how: null, offBelay: true, rules: NO_RULES });
-    expect(listStages(t.deps.db).map((s) => s.name)).toEqual(["Off belay"]);
+    expect(listStages(t.db).map((s) => s.name)).toEqual(["Off belay"]);
     // A phone on no stage gets it from the first day, for the kid's My stage.
     expect(policy().off_belay).toEqual({ how: null, position: "later" });
     expect(policy().stage).toBeNull();
@@ -48,14 +49,14 @@ describe("Off belay, every family's last stage", () => {
     const { t, ctx, parent } = await family();
     const starter = saveStage(ctx(), null, { name: "Starter", how: null, rules: { ...NO_RULES, limits: [games] } }, parent).stage;
     const explorer = saveStage(ctx(), null, { name: "Explorer", how: null, rules: NO_RULES }, parent).stage;
-    expect(listStages(t.deps.db).map((s) => [s.number, s.name])).toEqual([
+    expect(listStages(t.db).map((s) => [s.number, s.name])).toEqual([
       [1, "Starter"],
       [2, "Explorer"],
       [3, "Off belay"],
     ]);
     // At Off belay's number, a new stage goes in before it.
     saveStage(ctx(), null, { name: "Middle", number: 3, how: null, rules: NO_RULES }, parent);
-    expect(listStages(t.deps.db).map((s) => s.name)).toEqual(["Starter", "Explorer", "Middle", "Off belay"]);
+    expect(listStages(t.db).map((s) => s.name)).toEqual(["Starter", "Explorer", "Middle", "Off belay"]);
     expect(() => saveStage(ctx(), null, { name: "After", number: 5, how: null, rules: NO_RULES }, parent)).toThrow(/always the last stage/);
     expect(() => saveStage(ctx(), starter.id, { name: "Starter", number: 4, how: null, rules: starter.rules }, parent)).toThrow(/always the last stage/);
     // No other stage takes its name.
@@ -64,7 +65,7 @@ describe("Off belay, every family's last stage", () => {
 
   it("keeps its name, place and empty rules, and can't be deleted; the family's words are its own", async () => {
     const { t, ctx, parent, phone, other, policy } = await family();
-    const off = offBelayStage(t.deps.db);
+    const off = offBelayStage(t.db);
     if (!off) throw new Error("no Off belay");
     const refuse = (input: Partial<Parameters<typeof saveStage>[2]>, why: RegExp) => {
       expect(() => saveStage(ctx(), off.id, { name: off.name, how: null, rules: NO_RULES, ...input }, parent)).toThrow(why);
@@ -90,7 +91,7 @@ describe("Off belay, every family's last stage", () => {
 
   it("the policy says whether the phone is on it, it comes next, or later", async () => {
     const { t, ctx, parent, phone, policy } = await family();
-    const off = offBelayStage(t.deps.db);
+    const off = offBelayStage(t.db);
     if (!off) throw new Error("no Off belay");
     saveStage(ctx(), off.id, { name: off.name, how: "When you've kept the agreement for a year", rules: NO_RULES }, parent);
     const starter = saveStage(ctx(), null, { name: "Starter", how: null, rules: { ...NO_RULES, limits: [games] } }, parent).stage;
@@ -110,14 +111,14 @@ describe("Off belay, every family's last stage", () => {
 
   it("an AI app can't propose moving a phone to it, though it may propose other stages", async () => {
     const { t, ctx, parent, phone, sam } = await family();
-    const off = offBelayStage(t.deps.db);
+    const off = offBelayStage(t.db);
     if (!off) throw new Error("no Off belay");
     const starter = saveStage(ctx(), null, { name: "Starter", how: null, rules: NO_RULES }, parent).stage;
     expect(() =>
-      createProposal(t.deps.db, t.now(), phone.deviceId, { kind: "move_stage", stageId: off.id, stageName: off.name }, "They're ready", { parentId: sam.parent.id, clientName: "Claude" }),
+      createProposal(t.db, t.now(), phone.deviceId, { kind: "move_stage", stageId: off.id, stageName: off.name }, "They're ready", { parentId: sam.parent.id, clientName: "Claude" }),
     ).toThrow(/can't propose it/);
     // Over MCP, with words the AI app can pass on.
-    const { token } = createPersonalToken(t.deps.db, t.now(), sam.parent.id, "Claude", MCP);
+    const { token } = createPersonalToken(t.db, t.now(), sam.parent.id, "Claude", MCP);
     const client = new Client({ name: "belay-test", version: "1.0.0" });
     await client.connect(
       new StreamableHTTPClientTransport(new URL(MCP), {
@@ -128,10 +129,10 @@ describe("Off belay, every family's last stage", () => {
     const refused = await client.callTool({ name: "change_screen_time", arguments: { device: "Alex's phone", change: { stage: "off belay" }, reason: "They asked me to" } });
     expect(refused.isError).toBe(true);
     expect((refused.content as { text: string }[])[0]?.text).toBe("Only a parent moves Alex's phone to Off belay, on the parent page: an AI app can't propose it.");
-    expect(listProposals(t.deps.db, { deviceId: phone.deviceId })).toEqual([]);
+    expect(listProposals(t.db, { deviceId: phone.deviceId })).toEqual([]);
     const proposed = await client.callTool({ name: "change_screen_time", arguments: { device: "Alex's phone", change: { stage: "Starter" }, reason: "A first stage" } });
     expect(proposed.isError).not.toBe(true);
-    expect(listProposals(t.deps.db, { deviceId: phone.deviceId }).map((p) => p.change)).toEqual([{ kind: "move_stage", stageId: starter.id, stageName: "Starter" }]);
+    expect(listProposals(t.db, { deviceId: phone.deviceId }).map((p) => p.change)).toEqual([{ kind: "move_stage", stageId: starter.id, stageName: "Starter" }]);
     await client.close();
   });
 
@@ -144,7 +145,7 @@ describe("Off belay, every family's last stage", () => {
     expect(html).not.toContain('name="number"');
     const saved = await form("/stages/off-belay", { how: "When you turn 16", name: "Something else", number: "9" });
     expect(saved.status).toBe(302);
-    expect(offBelayStage(t.deps.db)).toMatchObject({ name: "Off belay", number: 1, how: "When you turn 16" });
+    expect(offBelayStage(t.db)).toMatchObject({ name: "Off belay", number: 1, how: "When you turn 16" });
     expect(policy().off_belay?.how).toBe("When you turn 16");
     // Rules can't be added to it, from its own forms either.
     expect((await form("/stages/off-belay/limits", { scope: "apps", app_more: "com.example.blocks", minutes: "30" })).status).toBe(400);
@@ -156,7 +157,7 @@ describe("Off belay, every family's last stage", () => {
 
 describe("migration 8 (off belay)", () => {
   /** A database as a Phase 3 to 7 server left it, with a family's stages. */
-  function before(): DB {
+  function before(): ServerDb {
     const db = new Database(":memory:");
     db.pragma("foreign_keys = ON");
     migrate(
@@ -181,16 +182,22 @@ describe("migration 8 (off belay)", () => {
     ]);
     // There's only ever one, and a hand-over goes with its phone.
     expect(() => db.prepare("UPDATE stages SET off_belay = 1 WHERE id = 's-1'").run()).toThrow(/UNIQUE/);
-    db.prepare("INSERT INTO devices (id, name, token_hash, enrolled_at) VALUES ('phone-1', 'A phone', 'h', 0)").run();
-    db.prepare("INSERT INTO handovers (device_id, at, by_parent, version) VALUES ('phone-1', 1, NULL, 3)").run();
+    const family = (db.prepare("SELECT id FROM families").get() as { id: string }).id;
+    db.prepare("INSERT INTO devices (family_id, id, name, token_hash, enrolled_at) VALUES (?, 'phone-1', 'A phone', 'h', 0)").run(family);
+    db.prepare("INSERT INTO handovers (family_id, device_id, at, by_parent, version) VALUES (?, 'phone-1', 1, NULL, 3)").run(family);
     db.prepare("DELETE FROM devices WHERE id = 'phone-1'").run();
     expect(db.prepare("SELECT COUNT(*) AS n FROM handovers").get()).toEqual({ n: 0 });
   });
 
-  it("on a fresh database, Off belay is stage 1", () => {
+  it("on a fresh database, a new family's Off belay is its stage 1", () => {
     const db = new Database(":memory:");
     migrate(db);
-    expect(db.prepare("SELECT id, number, name, how, off_belay FROM stages").all()).toEqual([{ id: "off-belay", number: 1, name: "Off belay", how: null, off_belay: 1 }]);
-    expect(JSON.parse((db.prepare("SELECT rules FROM stages").get() as { rules: string }).rules)).toEqual(NO_RULES);
+    // No family yet, so no stages: the setup link or a sign-up makes the first (tenancy.ts).
+    expect(db.prepare("SELECT COUNT(*) AS n FROM stages").get()).toEqual({ n: 0 });
+    const family = createFamily(db, 0, "setup");
+    expect(family.prepare("SELECT id, number, name, how, off_belay FROM stages WHERE family_id = @family").all()).toEqual([
+      { id: "off-belay", number: 1, name: "Off belay", how: null, off_belay: 1 },
+    ]);
+    expect(JSON.parse((family.prepare("SELECT rules FROM stages WHERE family_id = @family").get() as { rules: string }).rules)).toEqual(NO_RULES);
   });
 });

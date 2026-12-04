@@ -12,7 +12,7 @@ export const SETTINGS = { timezone: "America/New_York", silent_hours: "12", ai_s
 
 export async function family() {
   const t = testServer();
-  updateSettings(t.deps.db, { timezone: "America/New_York" });
+  updateSettings(t.db, { timezone: "America/New_York" });
   // The server's backup passphrase comes from here, as the daily backup reads it: none to start with.
   setOpsOptions(t.deps, { env: {} });
   const sam = await signIn(t);
@@ -23,7 +23,7 @@ export async function family() {
     const res = await get(t, path, who.cookie);
     return { status: res.status, html: await res.text(), location: res.headers.get("location") };
   };
-  const start = (who: Who = sam) => gettingStarted(t.deps, who.parent.id);
+  const start = (who: Who = sam) => gettingStarted(t.deps, t.db, who.parent.id);
   const states = (who: Who = sam) => Object.fromEntries(start(who).steps.map((s) => [s.id, s.state]));
   const step = <K extends StartStep["id"]>(id: K, who: Who = sam): Extract<StartStep, { id: K }> => {
     const found = start(who).steps.find((s): s is Extract<StartStep, { id: K }> => s.id === id);
@@ -32,6 +32,6 @@ export async function family() {
   };
   /** The phone reports the rules it applied, as a check-in does. */
   const applied = (phone: { token: string; deviceId: string }) =>
-    deviceCall(t, phone.token, "checkin", { status: device({ enforcement: { policy_version: policyVersion(t.deps.db, phone.deviceId) } }) });
+    deviceCall(t, phone.token, "checkin", { status: device({ enforcement: { policy_version: policyVersion(t.db, phone.deviceId) } }) });
   return { t, sam, alex, form, page, start, states, step, applied };
 }

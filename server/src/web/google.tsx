@@ -1,8 +1,9 @@
 /**
  * Sign in with Google's routes (auth/google.ts has the flow and docs/server.md the setup): the
- * buttons on the sign-in, setup and invite pages, Google's way back, and Settings' Connect Google
- * and Disconnect Google. Mounted only when the server has a Google client (config.ts), but for
- * Disconnect, so a parent can still let go of an account after Google sign-in is turned off.
+ * buttons on the sign-in, setup and invite pages, and on the landing page where sign-up is open,
+ * Google's way back, and Settings' Connect Google and Disconnect Google. Mounted only when the
+ * server has a Google client (config.ts), but for Disconnect, so a parent can still let go of an
+ * account after Google sign-in is turned off.
  */
 import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -26,18 +27,22 @@ import {
   parentWithGoogle,
   readFlowCookie,
   setUpWithGoogle,
+  signUpWithGoogle,
   startFlow,
   takeFlow,
 } from "../auth/google.js";
-import { createSession, inviteValid, parentCount, setupTokenValid } from "../auth/parents.js";
+import { createSession, inviteValid, setupTokenValid } from "../auth/parents.js";
 import { signedIn } from "../auth/signins.js";
+import { familiesNow, signupState, signupWait, signupWaitWords } from "../auth/signup.js";
 import { safeEqual, sha256 } from "../crypto.js";
+import { type DB, familyDb } from "../db.js";
 import type { Deps } from "../deps.js";
 import { type Bindings, clientAddress } from "../http.js";
 import { updateSettings } from "../settings.js";
+import { FAMILY_OFF, familyOf, needsSetup, operatorFamily } from "../tenancy.js";
 import { isValidTimeZone } from "../time.js";
 import { InvitePage, SetupPage } from "./pages/auth.js";
-import { first, pageHeaders, render, safeNext, sessionCookie, type WebEnv } from "./routes.js";
+import { fam, first, pageHeaders, render, safeNext, sessionCookie, type WebEnv } from "./routes.js";
 import type { View } from "./ui.js";
 
 type WebContext = Context<WebEnv>;
@@ -104,7 +109,8 @@ export function beginGoogle<E extends { Bindings: Bindings }>(
     c.header("Retry-After", String(verdict.retryAfterSeconds));
     return refuse(429, "Too many tries", "Wait 15 minutes, then try again.");
   }
-  const started = startFlow(deps.db, deps.now(), google, deps.config.publicUrl, start);
+  // A sign-in under way is the server's until Google says whose account it is (auth/google.ts).
+  const started = startFlow(deps.server, deps.now(), google, deps.config.publicUrl, start);
   if (!started) return refuse(503, "Too many sign-ins at once", "Too many sign-ins with Google are under way on this server. Try again in 10 minutes.");
   flowCookie(deps).set(c, started.cookie);
   noTraces(c);
@@ -114,6 +120,8 @@ export function beginGoogle<E extends { Bindings: Bindings }>(
 export interface GoogleWebHelpers {
   view: (c: WebContext) => View;
   message: (c: WebContext, title: string, text: string, status?: ContentfulStatusCode, link?: Link) => Promise<Response>;
+  /** The landing page, where sign-up is open (web/routes.tsx): as it stands now, or again with a problem. */
+  signup: (c: WebContext, opts?: { error?: string; values?: Record<string, string>; status?: ContentfulStatusCode }) => Promise<Response>;
 }
 
 /** The setup link's and an invite's own checks on the name and timezone, as their password forms make them. */
@@ -121,7 +129,7 @@ const nameProblem = (name: string): string | null => (!name || name.length > NAM
 
 /** Signing in, setting up and joining with Google, and Google's way back. Before the parent pages' sign-in check: these need no session. */
 export function googleWebRoutes(deps: Deps, h: GoogleWebHelpers): Hono<WebEnv> {
-  const { db, config } = deps;
+  const { config } = deps;
   const app = new Hono<WebEnv>();
   const session = sessionCookie(deps);
   const cookie = flowCookie(deps);
@@ -139,11 +147,11 @@ export function googleWebRoutes(deps: Deps, h: GoogleWebHelpers): Hono<WebEnv> {
   });
 
   app.post("/setup/google", async (c) => {
-    if (parentCount(db) > 0) return c.redirect("/login");
+    if (!needsSetup(deps.server)) return c.redirect("/login");
     const form = await c.req.parseBody({ all: true });
     const token = first(form, "token");
     const values = { name: first(form, "name"), timezone: first(form, "timezone") };
-    if (!setupTokenValid(db, token, deps.now())) {
+    if (!setupTokenValid(deps.server, token, deps.now())) {
       return h.message(c, "This setup link doesn't work", "It may have expired. Restart the server, or run the setup-link command (docs/server.md), for a new one.", 400);
     }
     const problem = nameProblem(values.name) ?? (isValidTimeZone(values.timezone) ? null : "Pick a timezone from the list, like America/New_York.");
@@ -153,13 +161,36 @@ export function googleWebRoutes(deps: Deps, h: GoogleWebHelpers): Hono<WebEnv> {
 
   app.post("/invite/:token/google", async (c) => {
     const token = c.req.param("token");
-    if (!inviteValid(db, token, deps.now())) return h.message(c, "This invite doesn't work", "It was used already or expired. Ask for a new one.", 400);
+    // The invite's family (tenancy.ts): the new parent joins that family, and only it.
+    const family = familyOf.invite(deps.server, token);
+    if (family?.disabled) return h.message(c, "Belay is turned off", FAMILY_OFF, 403);
+    const db = family ? familyDb(deps.server, family.id) : null;
+    if (!db || !inviteValid(db, token, deps.now())) return h.message(c, "This invite doesn't work", "It was used already or expired. Ask for a new one.", 400);
     const form = await c.req.parseBody({ all: true });
     const values = { name: first(form, "name") };
     const problem = nameProblem(values.name);
     if (problem) return render(page(c), <InvitePage view={h.view(c)} token={token} error={problem} values={values} google />, 400);
     return beginGoogle(deps, c, { purpose: "invite", tokenHash: sha256(token), name: values.name }, refuse(c));
   });
+
+  // Signing up with Google, only where sign-up is open (BELAY_SIGNUP=open): the one way Google
+  // starts an account by itself, a new family's first parent's (auth/google.ts's signUpWithGoogle).
+  if (config.signup === "open") {
+    app.post("/signup/google", async (c) => {
+      if (signupState(deps.server, config) !== "open") return h.signup(c, { status: 503 });
+      const form = await c.req.parseBody({ all: true });
+      const values = { name: first(form, "name"), timezone: first(form, "timezone") };
+      const problem = nameProblem(values.name) ?? (isValidTimeZone(values.timezone) ? null : "Pick a timezone from the list, like America/New_York.");
+      if (problem) return h.signup(c, { error: problem, values, status: 400 });
+      // Asked, not counted: the family is counted when it's made, after Google.
+      const wait = signupWait(deps.limits, clientAddress(c, config.trustProxy), false);
+      if (wait !== null) {
+        c.header("Retry-After", String(wait));
+        return h.signup(c, { error: signupWaitWords(wait), values, status: 429 });
+      }
+      return beginGoogle(deps, c, { purpose: "signup", name: values.name, timezone: values.timezone }, refuse(c));
+    });
+  }
 
   /** Where to start again after a sign-in that didn't work, by what it was for. */
   const startAgain = (flow: FlowStart): Link => {
@@ -172,17 +203,19 @@ export function googleWebRoutes(deps: Deps, h: GoogleWebHelpers): Hono<WebEnv> {
         return { href: "/login", label: "Open the setup link again, or sign in" };
       case "invite":
         return { href: "/login", label: "Open your invite link again, or sign in" };
+      case "signup":
+        return { href: "/", label: "Back to sign-up" };
       case "connect":
         return { href: "/settings#google", label: "Back to Settings" };
     }
   };
 
-  /** A new session for a parent, as every sign-in makes one, told to every parent (auth/signins.ts). */
-  const signIn = (c: WebContext, parent: { id: string; name: string }, how: "password" | "ai_app" | "setup" | "invite") => {
+  /** A new session for a parent of the family `db` is, as every sign-in makes one, told to every parent (auth/signins.ts). */
+  const signIn = (c: WebContext, db: DB, parent: { id: string; name: string }, how: "password" | "ai_app" | "setup" | "invite") => {
     const browser = browserKind(c.req.header("user-agent"));
     const made = createSession(db, deps.now(), parent.id, browser);
     session.set(c, made.cookie);
-    signedIn(deps, { kind: "parent", parent, how, google: true, sessionId: made.id }, browser);
+    signedIn(deps, db, { kind: "parent", parent, how, google: true, sessionId: made.id }, browser);
   };
 
   const finish = async (
@@ -192,12 +225,27 @@ export function googleWebRoutes(deps: Deps, h: GoogleWebHelpers): Hono<WebEnv> {
     fail: (why: string, title: string, text: string, status: ContentfulStatusCode, link?: Link) => Promise<Response>,
   ): Promise<Response> => {
     const now = deps.now();
+    // The account on the kid's phone signs no one in to that family's Belay: whoever holds the phone
+    // can sign in to Google with it. Each purpose checks the family it would sign in to or join.
+    const onThePhone = (db: DB | null) =>
+      db !== null && onAPhone(db, account.email)
+        ? fail(
+            "that Google account is on a phone",
+            "That Google account is on your kid's phone",
+            "A phone's Play Store uses it (it's listed under Hardening), so whoever has the phone can sign in to Google with it. Belay never signs anyone in with it. Use your own Google account, or your username and password.",
+            403,
+            startAgain(flow),
+          )
+        : null;
     switch (flow.purpose) {
       case "sign_in":
       case "ai_app": {
-        // Only a Google account a parent linked signs in: Google never makes an account.
-        const parent = parentWithGoogle(db, account.sub);
-        if (!parent) {
+        // Only a Google account a parent linked signs in: Google never makes an account. Its family
+        // is the parent's (tenancy.ts).
+        const family = familyOf.googleAccount(deps.server, account.sub);
+        const db = family ? familyDb(deps.server, family.id) : null;
+        const parent = db ? parentWithGoogle(db, account.sub) : null;
+        if (!parent || !db) {
           return fail(
             "that Google account isn't a parent's here",
             "That Google account isn't connected",
@@ -206,36 +254,89 @@ export function googleWebRoutes(deps: Deps, h: GoogleWebHelpers): Hono<WebEnv> {
             startAgain(flow),
           );
         }
+        const refused = onThePhone(db);
+        if (refused) return refused;
+        // Only someone Google signed in learns that the operator turned the family off.
+        if (family?.disabled) return h.message(c, "Belay is turned off", FAMILY_OFF, 403);
         noteEmail(db, account);
-        signIn(c, parent, flow.purpose === "ai_app" ? "ai_app" : "password");
+        signIn(c, db, parent, flow.purpose === "ai_app" ? "ai_app" : "password");
         // An AI app's sign-in goes back to its request, where the consent screen asks.
         return c.redirect(flow.purpose === "ai_app" ? `/oauth/authorize?${new URLSearchParams(flow.params).toString()}` : safeNext(flow.next));
       }
       case "setup": {
-        const parent = await setUpWithGoogle(db, now, flow, account);
-        if (!parent) return h.message(c, "This setup link doesn't work", "Belay may already be set up.", 400, { href: "/login", label: "Sign in" });
+        const first = operatorFamily(deps.server);
+        const refused = onThePhone(first ? familyDb(deps.server, first.id) : null);
+        if (refused) return refused;
+        const made = await setUpWithGoogle(deps.server, now, flow, account);
+        if (!made) return h.message(c, "This setup link doesn't work", "Belay may already be set up.", 400, { href: "/login", label: "Sign in" });
+        const { db, parent } = made;
         updateSettings(db, { timezone: flow.timezone });
-        signIn(c, parent, "setup");
+        signIn(c, db, parent, "setup");
         deps.log("The first parent account was created, with Google.");
         return c.redirect("/");
       }
       case "invite": {
-        const joined = await joinWithGoogle(db, now, flow, account);
+        // The invite's family, as when the browser left for Google: it may have been used or turned off since.
+        const family = familyOf.inviteHash(deps.server, flow.tokenHash);
+        if (family?.disabled) return h.message(c, "Belay is turned off", FAMILY_OFF, 403);
+        const db = family ? familyDb(deps.server, family.id) : null;
+        if (!db) return h.message(c, "This invite doesn't work", "It was used already or expired. Ask for a new one.", 400);
+        const refused = onThePhone(db);
+        if (refused) return refused;
+        const joined = await joinWithGoogle(deps.server, db, now, flow, account);
         if (!joined.ok) {
           return joined.why === "linked"
             ? h.message(c, "That Google account is connected already", "It's a parent's in this family's Belay already: sign in with it instead. Your invite still works for another account.", 409, { href: "/login", label: "Sign in" })
             : h.message(c, "This invite doesn't work", "It was used already or expired. Ask for a new one.", 400);
         }
-        signIn(c, joined.parent, "invite");
+        signIn(c, db, joined.parent, "invite");
+        return c.redirect("/");
+      }
+      case "signup": {
+        // A Google account that's a parent's already signs that parent in instead, as Sign in with
+        // Google would: one family per Google account.
+        const family = familyOf.googleAccount(deps.server, account.sub);
+        const db = family ? familyDb(deps.server, family.id) : null;
+        const parent = db ? parentWithGoogle(db, account.sub) : null;
+        if (db && parent) {
+          const refused = onThePhone(db);
+          if (refused) return refused;
+          if (family?.disabled) return h.message(c, "Belay is turned off", FAMILY_OFF, 403);
+          noteEmail(db, account);
+          signIn(c, db, parent, "password");
+          return c.redirect("/");
+        }
+        // A new family, only while sign-up is open and has room, within the limits, counted now.
+        const state = signupState(deps.server, config);
+        if (state === "closed" || state === "invite") {
+          return fail("sign-up isn't open any more", "Sign-up with Google is off", "This server doesn't take new families with Google now.", 403, { href: "/login", label: "Sign in" });
+        }
+        if (state !== "open") return h.signup(c, { status: 503 });
+        const values = { name: flow.name, timezone: flow.timezone };
+        const wait = signupWait(deps.limits, clientAddress(c, config.trustProxy), true);
+        if (wait !== null) {
+          c.header("Retry-After", String(wait));
+          return h.signup(c, { error: signupWaitWords(wait), values, status: 429 });
+        }
+        const made = await signUpWithGoogle(deps.server, now, flow, account, config.maxFamilies);
+        if (made === "full") return h.signup(c, { status: 503 });
+        if (made === "linked") {
+          return h.message(c, "That Google account is connected already", "It's a parent's on this server already: sign in with it instead.", 409, { href: "/login", label: "Sign in" });
+        }
+        signIn(c, made.db, made.parent, "setup");
+        deps.log(`A family signed up, with Google: ${familiesNow(deps.server)}.`);
         return c.redirect("/");
       }
       case "connect": {
         // Connect Google ends where it began: signed in, in this browser, as the parent who asked.
         const me = c.var.session;
-        if (me?.parent.id !== flow.parentId) {
+        const db = c.var.db;
+        if (me?.parent.id !== flow.parentId || !db) {
           return fail("the parent who started it isn't signed in here", "Sign in first", "Connect Google from Settings while you're signed in, in the same browser.", 403, { href: "/login?next=%2Fsettings%23google", label: "Sign in" });
         }
-        const result = connectGoogle(db, now, me.parent.id, account);
+        const refused = onThePhone(db);
+        if (refused) return refused;
+        const result = connectGoogle(deps.server, db, now, me.parent.id, account);
         if (result === "linked") return c.redirect("/settings?saved=google_connected#google");
         if (result === "already") return c.redirect("/settings?saved=google_already#google");
         return h.message(
@@ -275,7 +376,7 @@ export function googleWebRoutes(deps: Deps, h: GoogleWebHelpers): Hono<WebEnv> {
     if (!held || !query.success || !safeEqual(state, held.state)) {
       return fail("its state isn't this browser's", "That sign-in didn't work", "It started in another browser, or was used already. Start again.", 400, { href: "/login", label: "Sign in" });
     }
-    const taken = takeFlow(db, deps.now(), held.state);
+    const taken = takeFlow(deps.server, deps.now(), held.state);
     if (!taken) return fail("it was used already, or took longer than 10 minutes", "That sign-in didn't work", "It took longer than 10 minutes, or was used already. Start again.", 400, { href: "/login", label: "Sign in" });
     const { flow } = taken;
     const back = startAgain(flow);
@@ -293,16 +394,6 @@ export function googleWebRoutes(deps: Deps, h: GoogleWebHelpers): Hono<WebEnv> {
         TOKEN_PROBLEMS[checked.why],
         unverified ? "That Google account's email isn't verified" : "Google's answer didn't check out",
         unverified ? "Google hasn't verified that account's email address. Verify it with Google, then try again." : "Belay couldn't confirm the sign-in with Google, so it didn't sign you in. Try again.",
-        403,
-        back,
-      );
-    }
-    // The account on the kid's phone signs no one in: whoever holds the phone can sign in to Google with it.
-    if (onAPhone(db, checked.account.email)) {
-      return fail(
-        "that Google account is on a phone",
-        "That Google account is on your kid's phone",
-        "A phone's Play Store uses it (it's listed under Hardening), so whoever has the phone can sign in to Google with it. Belay never signs anyone in with it. Use your own Google account, or your username and password.",
         403,
         back,
       );
@@ -332,7 +423,7 @@ export function googleAccountRoutes(deps: Deps, problem: (c: WebContext, error: 
   }
 
   app.post("/settings/google/disconnect", (c) => {
-    const result = disconnectGoogle(deps.db, deps.now(), me(c).parent.id);
+    const result = disconnectGoogle(fam(c), deps.now(), me(c).parent.id);
     if (result === "no_password") return problem(c, "Choose a password first (below), so you can still sign in without Google. Then disconnect it.");
     return c.redirect(result ? "/settings?saved=google_disconnected#google" : "/settings#account");
   });

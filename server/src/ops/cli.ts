@@ -15,8 +15,8 @@ import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import type { CliIO } from "../admin.js";
 import { audit } from "../audit.js";
-import { type DB, openDatabase } from "../db.js";
-import { getSettings } from "../settings.js";
+import { type ServerDb, openDatabase } from "../db.js";
+import { serverFamilyDb, serverTimezone } from "../tenancy.js";
 import { oneLine } from "../text.js";
 import { formatAgo, formatDateTime, offsetLabel } from "../time.js";
 import {
@@ -137,7 +137,7 @@ function print(io: CommonIO, lines: string[], ok: boolean): void {
   for (const line of lines) (ok ? io.out : io.err)(line);
 }
 
-type WithServerDb = (use: (db: DB) => void) => void;
+type WithServerDb = (use: (db: ServerDb) => void) => void;
 
 async function verifyCommand(args: string[], io: CommonIO, dataDir: string, withServerDb: WithServerDb): Promise<number> {
   const { positional, flags } = parse(args);
@@ -154,7 +154,8 @@ async function verifyCommand(args: string[], io: CommonIO, dataDir: string, with
     withServerDb((db) => {
       const file = basename(input);
       recordCheck(db, { kind: "verify", at: io.now, file, ok: report.ok, detail: { problem: report.problem, encrypted: report.encrypted, schema: report.schema, counts: report.counts, newest_at: report.newestAt }, parentId: null });
-      audit(db, io.now, { kind: "server" }, "backup.verified", { detail: { file, ok: report.ok, ...(report.problem ? { problem: report.problem } : {}) } });
+      const family = serverFamilyDb(db);
+      if (family) audit(family, io.now, { kind: "server" }, "backup.verified", { detail: { file, ok: report.ok, ...(report.problem ? { problem: report.problem } : {}) } });
       io.out("Recorded as this server's latest backup check.");
     });
   }
@@ -223,9 +224,9 @@ async function backupCommand(args: string[], io: CliIO, env: NodeJS.ProcessEnv):
   const passphrase = flags.has("encrypt") ? await writingPassphrase({ ...io, env }) : null;
   const path = resolve(file);
   const record = (r: Pick<BackupRecord, "bytes" | "dbBytes" | "encrypted" | "ok" | "error">) =>
-    recordBackup(io.db, { kind: "manual", startedAt: io.now, finishedAt: io.now, file: path, ...r });
+    recordBackup(io.server, { kind: "manual", startedAt: io.now, finishedAt: io.now, file: path, ...r });
   try {
-    const made = await writeBackup(io.db, path, { passphrase });
+    const made = await writeBackup(io.server, path, { passphrase });
     record({ bytes: made.bytes, dbBytes: made.dbBytes, encrypted: made.encrypted, ok: true, error: null });
     io.out(
       made.encrypted
@@ -284,8 +285,8 @@ export function drillSteps(path: string, encrypted: boolean): string[] {
 }
 
 function drillCommand(io: CliIO): number {
-  const { db, now } = io;
-  const tz = getSettings(db).timezone;
+  const { server: db, now } = io;
+  const tz = serverTimezone(db);
   const dir = backupDir(io.config.dataDir);
   const name = newestDailyFile(dir);
   io.out("A restore drill proves the backups work: restore the newest one into a scratch server, sign in, and see the phones. Do one every 3 months.");
@@ -317,7 +318,7 @@ export async function runOpsCommand(argv: string[], io: CliIO, env: NodeJS.Proce
         return await backupCommand(args, io, env);
       case "verify-backup":
         return await verifyCommand(args, { ...io, env, stdin: process.stdin }, io.config.dataDir, (use) => {
-          use(io.db);
+          use(io.server);
         });
       case "restore-drill":
         return drillCommand(io);

@@ -91,11 +91,11 @@ function writeApp(db: DB, row: AppRow): void {
   const updates = COLUMNS.filter((c) => c !== "device_id" && c !== "package")
     .map((c) => `${c} = excluded.${c}`)
     .join(", ");
-  db.prepare(`INSERT INTO apps (${names}) VALUES (${values}) ON CONFLICT (device_id, package) DO UPDATE SET ${updates}`).run(row);
+  db.prepare(`INSERT INTO apps (family_id, ${names}) VALUES (@family, ${values}) ON CONFLICT (device_id, package) DO UPDATE SET ${updates}`).run(row);
 }
 
 function getApp(db: DB, deviceId: string, pkg: string): AppRow | undefined {
-  return db.prepare<[string, string], AppRow>("SELECT * FROM apps WHERE device_id = ? AND package = ?").get(deviceId, pkg);
+  return db.prepare<[string, string], AppRow>("SELECT * FROM apps WHERE apps.family_id = @family AND device_id = ? AND package = ?").get(deviceId, pkg);
 }
 
 /** The row's details from a full Package object. */
@@ -167,9 +167,9 @@ export function eventTime(happenedAt: number | null | undefined, detectedAt: num
 
 function insertEvent(db: DB, deviceId: string, e: NewEvent, now: number): void {
   db.prepare(
-    `INSERT INTO app_events (device_id, id, kind, package, label, from_name, from_code, to_name, to_code,
+    `INSERT INTO app_events (family_id, device_id, id, kind, package, label, from_name, from_code, to_name, to_code,
        happened_at, detected_at, detection, backfilled, received_at, at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (@family, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     deviceId,
     e.id,
@@ -202,7 +202,7 @@ function matchingBackfill(db: DB, deviceId: string, e: Event): EventRef | undefi
   const latest = db
     .prepare<[string, string, string], EventRef>(
       `SELECT id, backfilled, from_code, to_code, happened_at FROM app_events
-       WHERE device_id = ? AND package = ? AND kind = ? ORDER BY received_at DESC, rowid DESC LIMIT 5`,
+       WHERE app_events.family_id = @family AND device_id = ? AND package = ? AND kind = ? ORDER BY received_at DESC, rowid DESC LIMIT 5`,
     )
     .all(deviceId, e.package, e.kind)
     .filter((b) => b.backfilled === 1);
@@ -211,7 +211,7 @@ function matchingBackfill(db: DB, deviceId: string, e: Event): EventRef | undefi
     // latest thing recorded for the package.
     const newest = db
       .prepare<[string, string], { id: string }>(
-        "SELECT id FROM app_events WHERE device_id = ? AND package = ? ORDER BY received_at DESC, rowid DESC LIMIT 1",
+        "SELECT id FROM app_events WHERE app_events.family_id = @family AND device_id = ? AND package = ? ORDER BY received_at DESC, rowid DESC LIMIT 1",
       )
       .get(deviceId, e.package);
     const candidate = latest[0];
@@ -268,19 +268,19 @@ const count = (db: DB, rows: string, deviceId: string): number => db.prepare<[st
  * oldest app lists go.
  */
 function prune(db: DB, deviceId: string): void {
-  const changes = count(db, "app_events WHERE device_id = ?", deviceId) - APP_LIMITS.changes;
+  const changes = count(db, "app_events WHERE family_id = @family AND device_id = ?", deviceId) - APP_LIMITS.changes;
   if (changes > 0) {
-    db.prepare("DELETE FROM app_events WHERE rowid IN (SELECT rowid FROM app_events WHERE device_id = ? ORDER BY received_at, rowid LIMIT ?)").run(deviceId, changes);
+    db.prepare("DELETE FROM app_events WHERE app_events.family_id = @family AND rowid IN (SELECT rowid FROM app_events WHERE app_events.family_id = @family AND device_id = ? ORDER BY received_at, rowid LIMIT ?)").run(deviceId, changes);
   }
   db.prepare(
-    `DELETE FROM apps WHERE rowid IN (SELECT a.rowid FROM apps a WHERE a.device_id = ? AND a.present = 0
-       AND NOT EXISTS (SELECT 1 FROM app_decisions d WHERE d.device_id = a.device_id AND d.package = a.package)
-       AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.device_id = a.device_id AND r.package = a.package)
+    `DELETE FROM apps WHERE apps.family_id = @family AND rowid IN (SELECT a.rowid FROM apps a WHERE a.family_id = @family AND a.device_id = ? AND a.present = 0
+       AND NOT EXISTS (SELECT 1 FROM app_decisions d WHERE d.family_id = a.family_id AND d.device_id = a.device_id AND d.package = a.package)
+       AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.family_id = a.family_id AND r.device_id = a.device_id AND r.package = a.package)
        ORDER BY a.removed_at DESC, a.rowid DESC LIMIT -1 OFFSET ?)`,
   ).run(deviceId, APP_LIMITS.removed);
-  const lists = count(db, "snapshots WHERE device_id = ?", deviceId) - APP_LIMITS.lists;
+  const lists = count(db, "snapshots WHERE family_id = @family AND device_id = ?", deviceId) - APP_LIMITS.lists;
   if (lists > 0) {
-    db.prepare("DELETE FROM snapshots WHERE rowid IN (SELECT rowid FROM snapshots WHERE device_id = ? ORDER BY received_at, rowid LIMIT ?)").run(deviceId, lists);
+    db.prepare("DELETE FROM snapshots WHERE snapshots.family_id = @family AND rowid IN (SELECT rowid FROM snapshots WHERE snapshots.family_id = @family AND device_id = ? ORDER BY received_at, rowid LIMIT ?)").run(deviceId, lists);
   }
 }
 
@@ -303,9 +303,9 @@ export function applyEvents(db: DB, deviceId: string, events: Event[], now: numb
     let duplicates = 0;
     let kept = 0;
     const budget = opts.budget ?? Infinity;
-    let present = count(db, "apps WHERE device_id = ? AND present = 1", deviceId);
-    const known = db.prepare<[string, string], { id: string }>("SELECT id FROM app_events WHERE device_id = ? AND id = ?");
-    const onPhone = db.prepare<[string, string], { present: number }>("SELECT present FROM apps WHERE device_id = ? AND package = ?");
+    let present = count(db, "apps WHERE family_id = @family AND device_id = ? AND present = 1", deviceId);
+    const known = db.prepare<[string, string], { id: string }>("SELECT id FROM app_events WHERE app_events.family_id = @family AND device_id = ? AND id = ?");
+    const onPhone = db.prepare<[string, string], { present: number }>("SELECT present FROM apps WHERE apps.family_id = @family AND device_id = ? AND package = ?");
     for (const e of events) {
       if (known.get(deviceId, e.id)) {
         duplicates++;
@@ -317,7 +317,7 @@ export function applyEvents(db: DB, deviceId: string, events: Event[], now: numb
       if (backfill) {
         // The server already found this change in a snapshot, and applied it then: keep the
         // phone's account of it (when and how it noticed) in the backfill's place.
-        db.prepare("DELETE FROM app_events WHERE device_id = ? AND id = ?").run(deviceId, backfill.id);
+        db.prepare("DELETE FROM app_events WHERE app_events.family_id = @family AND device_id = ? AND id = ?").run(deviceId, backfill.id);
         insertEvent(db, deviceId, { ...e, backfilled: false }, now);
       } else {
         const was = onPhone.get(deviceId, e.package)?.present === 1;
@@ -351,13 +351,13 @@ export interface InventoryResult {
  */
 export function applyInventory(db: DB, deviceId: string, req: InventoryRequest, now: number, opts: { budget?: number } = {}): InventoryResult {
   return db.transaction(() => {
-    if (db.prepare("SELECT 1 FROM snapshots WHERE device_id = ? AND snapshot_id = ?").get(deviceId, req.snapshot_id)) {
+    if (db.prepare("SELECT 1 FROM snapshots WHERE snapshots.family_id = @family AND device_id = ? AND snapshot_id = ?").get(deviceId, req.snapshot_id)) {
       return { duplicate: true, backfilled: 0, dropped: 0 };
     }
-    const baseline = !db.prepare("SELECT 1 FROM snapshots WHERE device_id = ? LIMIT 1").get(deviceId);
+    const baseline = !db.prepare("SELECT 1 FROM snapshots WHERE snapshots.family_id = @family AND device_id = ? LIMIT 1").get(deviceId);
     const rows = new Map(
       db
-        .prepare<[string], AppRow>("SELECT * FROM apps WHERE device_id = ?")
+        .prepare<[string], AppRow>("SELECT * FROM apps WHERE apps.family_id = @family AND device_id = ?")
         .all(deviceId)
         .map((r) => [r.package, r]),
     );
@@ -411,10 +411,10 @@ export function applyInventory(db: DB, deviceId: string, req: InventoryRequest, 
     }
 
     db.prepare(
-      `INSERT INTO snapshots (device_id, snapshot_id, taken_at, boot_count, package_count, received_at, backfilled)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO snapshots (family_id, device_id, snapshot_id, taken_at, boot_count, package_count, received_at, backfilled)
+       VALUES (@family, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(deviceId, req.snapshot_id, req.taken_at, req.boot_count ?? null, seen.size, now, backfilled);
-    db.prepare("UPDATE devices SET last_inventory_at = ? WHERE id = ?").run(now, deviceId);
+    db.prepare("UPDATE devices SET last_inventory_at = ? WHERE devices.family_id = @family AND id = ?").run(now, deviceId);
     prune(db, deviceId);
     return { duplicate: false, backfilled, dropped };
   }).immediate();

@@ -16,12 +16,12 @@
  * /healthz?strict=1 answer 503. Nothing here names a phone, an app or anything the kid wrote.
  */
 import type { Context } from "hono";
-import type { DB } from "../db.js";
+import type { ServerDb } from "../db.js";
 import type { Deps } from "../deps.js";
 import type { Device } from "../device/schemas.js";
-import { getSettings } from "../settings.js";
 import { durations, formatDuration } from "../time.js";
 import { type BackupRecord, type CheckRecord, type DiskSpace, databaseBytes, diskSpace, formatBytes, latestBackup, latestCheck } from "./backups.js";
+import { serverTimezone } from "../tenancy.js";
 import { opsOptions } from "./options.js";
 import { drillCopy } from "./verify.js";
 import { dayAndTime, plural } from "./words.js";
@@ -205,14 +205,14 @@ export function serverProblems(f: HealthFacts): ServerProblem[] {
 // ── Gathering the facts ─────────────────────────────────────────────────
 
 /** Records the database's size, at most once an hour, keeping 8 days. */
-export function sampleDatabaseSize(db: DB, now: number): void {
+export function sampleDatabaseSize(db: ServerDb, now: number): void {
   const last = db.prepare<[], { at: number }>("SELECT at FROM db_sizes ORDER BY at DESC LIMIT 1").get();
   if (last && now - last.at < LIMITS.sampleEveryMs - 5 * MINUTE && now >= last.at) return;
   db.prepare("INSERT INTO db_sizes (at, bytes) VALUES (?, ?) ON CONFLICT (at) DO UPDATE SET bytes = excluded.bytes").run(now, databaseBytes(db));
   db.prepare("DELETE FROM db_sizes WHERE at < ?").run(now - LIMITS.samplesKeptMs);
 }
 
-function phoneSkews(db: DB, now: number): number[] {
+function phoneSkews(db: ServerDb, now: number): number[] {
   return db
     .prepare<[number], { facts: string; facts_at: number }>("SELECT facts, facts_at FROM devices WHERE revoked_at IS NULL AND facts IS NOT NULL AND facts_at >= ?")
     .all(now - DAY)
@@ -236,11 +236,11 @@ export function dataDirDisk(deps: Deps): DiskSpace | null {
 }
 
 export function healthFacts(deps: Deps): HealthFacts {
-  const { db } = deps;
+  const db = deps.server;
   const now = deps.now();
   return {
     now,
-    tz: getSettings(db).timezone,
+    tz: serverTimezone(db),
     disk: dataDirDisk(deps),
     db: {
       bytes: databaseBytes(db),
@@ -279,7 +279,7 @@ export interface ServerHealth {
 export function serverHealth(deps: Deps): ServerHealth {
   const facts = healthFacts(deps);
   const problems = serverProblems(facts);
-  const lastDrill = latestCheck(deps.db, "drill");
+  const lastDrill = latestCheck(deps.server, "drill");
   return {
     now: facts.now,
     tz: facts.tz,
@@ -293,7 +293,7 @@ export function serverHealth(deps: Deps): ServerHealth {
     disk: facts.disk,
     dbBytes: facts.db?.bytes ?? null,
     clock: clockOffset(facts.phoneSkews),
-    drillCopy: drillCopy(deps.db),
+    drillCopy: drillCopy(deps.server),
   };
 }
 

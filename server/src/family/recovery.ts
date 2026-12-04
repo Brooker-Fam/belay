@@ -65,13 +65,13 @@ export interface RecoveryState {
 export function recoveryState(db: DB, deviceId: string): RecoveryState {
   const current = db
     .prepare<[string], { version: number; created_at: number; created_by_name: string | null; used_at: number | null }>(
-      `SELECT k.version, k.created_at, p.name AS created_by_name, k.used_at FROM recovery_keys k LEFT JOIN parents p ON p.id = k.created_by
-       WHERE k.device_id = ? ORDER BY k.version DESC LIMIT 1`,
+      `SELECT k.version, k.created_at, p.name AS created_by_name, k.used_at FROM recovery_keys k LEFT JOIN parents p ON p.family_id = k.family_id AND p.id = k.created_by
+       WHERE k.family_id = @family AND k.device_id = ? ORDER BY k.version DESC LIMIT 1`,
     )
     .get(deviceId);
   const use = db
     .prepare<[string], { version: number; used_at: number; open_until: number; use_reported_at: number }>(
-      "SELECT version, used_at, open_until, use_reported_at FROM recovery_keys WHERE device_id = ? AND used_at IS NOT NULL ORDER BY use_reported_at DESC, version DESC LIMIT 1",
+      "SELECT version, used_at, open_until, use_reported_at FROM recovery_keys WHERE recovery_keys.family_id = @family AND device_id = ? AND used_at IS NOT NULL ORDER BY use_reported_at DESC, version DESC LIMIT 1",
     )
     .get(deviceId);
   return {
@@ -92,11 +92,11 @@ export const usableKey = (state: RecoveryState): boolean => state.current !== nu
 export function makePhoneRecoveryKey(ctx: PolicyContext, deviceId: string, who: Person): Changed<{ grouped: string; version: number; replaced: boolean }> {
   if ((who as { kind: string }).kind === "ai") throw new Error("Only a person makes a recovery key");
   return changePolicy(ctx, deviceId, who, (log) => {
-    const latest = ctx.db.prepare<[string], { version: number | null }>("SELECT MAX(version) AS version FROM recovery_keys WHERE device_id = ?").get(deviceId);
+    const latest = ctx.db.prepare<[string], { version: number | null }>("SELECT MAX(version) AS version FROM recovery_keys WHERE recovery_keys.family_id = @family AND device_id = ?").get(deviceId);
     const version = (latest?.version ?? 0) + 1;
     const made = makeRecoveryKey();
     ctx.db
-      .prepare("INSERT INTO recovery_keys (device_id, version, salt, hash, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?)")
+      .prepare("INSERT INTO recovery_keys (family_id, device_id, version, salt, hash, created_at, created_by) VALUES (@family, ?, ?, ?, ?, ?, ?)")
       .run(deviceId, version, made.salt, made.hash, ctx.now, who.kind === "parent" ? who.parentId : null);
     log("recovery.made", { key_version: version });
     return { grouped: made.grouped, version, replaced: version > 1 };

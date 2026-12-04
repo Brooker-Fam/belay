@@ -11,11 +11,13 @@ own server, new apps wait until a parent approves them, the web is filtered, and
 that undo Belay are locked when a parent turns protection on; screen time, location, calls,
 the kid's help button, self-updates and the recovery key, backups, Android's own Parental
 Controls reported and removed, the setup kit, the hand-over at the end, caregivers, and
-Wi-Fi-only apps with mobile data use are there too. Phase 5's texts aren't built (they wait on
-one Pixel test, which debug builds carry), nor is Phase 9 (more families). A parent manages it
-by asking Claude or on the parent page. Locking factory reset and USB debugging, and setting
-reset protection, is a separate step a parent takes when ready. What a determined kid can still
-do is in [docs/threat-model.md](docs/threat-model.md); the phase checklists, from
+Wi-Fi-only apps with mobile data use are there too, and one server can host more than one
+family, each walled off, when whoever runs it turns that on. Phase 5's texts aren't built (they
+wait on one Pixel test, which debug builds carry), nor is the rest of Phase 9 (each family's own
+build of Belay). A parent manages it by asking Claude or on the parent page. Locking factory
+reset and USB debugging, and setting reset protection, is a separate step a parent takes when
+ready. What a determined kid can still do is in [docs/threat-model.md](docs/threat-model.md);
+the phase checklists, from
 [docs/phase0-checklist.md](docs/phase0-checklist.md) on, are the real-phone checks still to do
 before it's safe to hand over, in the order [docs/pixel-day.md](docs/pixel-day.md) runs them, and
 [ROADMAP.md](ROADMAP.md) has what comes next.
@@ -39,7 +41,7 @@ OK?", with a web page as the fallback.
 ## What exists today (Phases 1 to 8 and 10 to 13, except Phase 5's texts)
 
 All of it is built, and runs end to end on the Android 17 emulator in CI; none of it has been
-checked on a real Pixel yet. Phase 9 (more families) isn't built either.
+checked on a real Pixel yet. Of Phase 9 (more families), only the server's part is built.
 
 - **`android/`: the device-owner agent.** Provisioned over adb, it becomes device owner and
   blocks its own uninstall. It always shows "This phone is managed by your parent", and its
@@ -121,7 +123,12 @@ checked on a real Pixel yet. Phase 9 (more families) isn't built either.
   timeline, adding a phone, settings, the activity log), and OAuth 2.1 plus MCP for Claude.
   Parents sign in with a password or, once the family makes a Google client, with their own
   Google account ([Sign in with Google](docs/server.md#sign-in-with-google)); caregivers always
-  with a password.
+  with a password. **Hosting families** (Phase 9's server part, off unless whoever runs the
+  server turns it on): one server for many families, each walled off from the others in the
+  code and the database, sign-up by invitation or open to anyone, with limits and a cap, and
+  who runs the server and holds the data said first; a parent can delete their family's Belay
+  in Settings, and the operator's commands list the families and turn one off or delete it,
+  never showing what a family wrote ([Hosting families](docs/server.md#hosting-families)).
   **Phase 2:** each phone's rules (protection in one step, new apps ask or allow, allow or
   block per app, pause, web filter and Chrome, locked settings, maintenance, hardening), the
   kid's requests, AI proposals, and end-to-end encrypted Web Push to parents' browsers, which

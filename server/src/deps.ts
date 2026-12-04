@@ -1,9 +1,10 @@
 import type { Config } from "./config.js";
-import type { DB } from "./db.js";
+import { type ServerDb, familyDb } from "./db.js";
 import { createFixWaiters, type FixWaiters } from "./device/fixwaiters.js";
 import { createWaiters, type Waiters } from "./device/waiters.js";
 import { policyVersion } from "./family/policy.js";
 import { createLimiters, type Limiters } from "./ratelimit.js";
+import { familyOf } from "./tenancy.js";
 
 /** How long a parent's "Check now" (a caregiver's check, and MCP's locate_now) waits for the phone's answer: its fix, or that it couldn't. */
 export const LOCATE_WAIT_MS = 60_000;
@@ -11,7 +12,11 @@ export const LOCATE_WAIT_MS = 60_000;
 /** What every part of the server is handed, so tests can swap the clock and the network. */
 export interface Deps {
   config: Config;
-  db: DB;
+  /**
+   * The whole database, every family's (docs/design/hosted-belay.md). A request gets its family's
+   * handle from the secret it carries (tenancy.ts); no data function takes this one.
+   */
+  server: ServerDb;
   now: () => number;
   limits: Limiters;
   /** Phones waiting for a new policy (the long-poll). */
@@ -31,14 +36,19 @@ export interface Deps {
   log: (message: string) => void;
 }
 
-export function makeDeps(config: Config, db: DB, overrides: Partial<Omit<Deps, "config" | "db">> = {}): Deps {
+export function makeDeps(config: Config, server: ServerDb, overrides: Partial<Omit<Deps, "config" | "server">> = {}): Deps {
   const now = overrides.now ?? Date.now;
+  // A phone's version, in its own family: the long-poll wakes a phone the server already knows.
+  const versionOf = (deviceId: string) => {
+    const family = familyOf.phoneId(server, deviceId);
+    return family ? policyVersion(familyDb(server, family.id), deviceId) : 0;
+  };
   return {
     config,
-    db,
+    server,
     now,
     limits: overrides.limits ?? createLimiters(now),
-    waiters: overrides.waiters ?? createWaiters((deviceId) => policyVersion(db, deviceId)),
+    waiters: overrides.waiters ?? createWaiters(versionOf),
     fixWaiters: overrides.fixWaiters ?? createFixWaiters(),
     locateWaitMs: overrides.locateWaitMs ?? LOCATE_WAIT_MS,
     fetch: overrides.fetch ?? ((input, init) => fetch(input, init)),

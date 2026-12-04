@@ -19,7 +19,7 @@ import { validDay } from "../family/screentime/days.js";
 import { phoneLabels } from "../family/screentime/rules.js";
 import { getSettings } from "../settings.js";
 import { MobileDataPage } from "./pages/mobiledata.js";
-import { first, render, type WebEnv } from "./routes.js";
+import { fam, first, render, type WebEnv } from "./routes.js";
 import type { View } from "./ui.js";
 
 type WebContext = Context<WebEnv>;
@@ -42,10 +42,9 @@ const SAVED: Record<string, string> = {
 const DAYS_SHOWN = 30;
 
 export function mobileDataWebRoutes(deps: Deps, h: MobileDataWebHelpers): Hono<WebEnv> {
-  const { db } = deps;
   const app = new Hono<WebEnv>();
-  const ctx = (): PolicyContext => ({
-    db,
+  const ctx = (c: WebContext): PolicyContext => ({
+    db: fam(c),
     now: deps.now(),
     changed: (id) => {
       deps.waiters.changed(id);
@@ -56,12 +55,16 @@ export function mobileDataWebRoutes(deps: Deps, h: MobileDataWebHelpers): Hono<W
     if (!session) throw new Error("no session");
     return { kind: "parent", parentId: session.parent.id } as const;
   };
-  const deviceOf = (c: WebContext) => getDevice(db, c.req.param("id") ?? "", getSettings(db), deps.now());
+  const deviceOf = (c: WebContext) => {
+    const db = fam(c);
+    return getDevice(db, c.req.param("id") ?? "", getSettings(db), deps.now());
+  };
   const noPhone = (c: WebContext) => h.message(c, "No such phone", "It may have been deleted.", 404, { href: "/", label: "Back to phones" });
   const disconnected = (c: WebContext, device: DeviceView) =>
     h.message(c, "Nothing changed", "This phone is disconnected.", 400, { href: `/devices/${device.id}/mobile-data`, label: device.name });
 
   app.get("/devices/:id/mobile-data", (c) => {
+    const db = fam(c);
     const device = deviceOf(c);
     if (!device) return noPhone(c);
     const now = deps.now();
@@ -106,7 +109,7 @@ export function mobileDataWebRoutes(deps: Deps, h: MobileDataWebHelpers): Hono<W
     if (!device) return noPhone(c);
     const on = first(await c.req.parseBody({ all: true }), "on");
     if (on !== "1" && on !== "0") return h.message(c, "Nothing changed", "Use the switch on the phone's Mobile data page.", 400, { href: `/devices/${device.id}/mobile-data`, label: device.name });
-    setMobileDataMeasure(ctx(), device.id, on === "1", asParent(c));
+    setMobileDataMeasure(ctx(c), device.id, on === "1", asParent(c));
     return c.redirect(`/devices/${device.id}/mobile-data?saved=${on === "1" ? "measure_on" : "measure_off"}#measuring`);
   });
 
@@ -118,7 +121,7 @@ export function mobileDataWebRoutes(deps: Deps, h: MobileDataWebHelpers): Hono<W
     const body = await c.req.parseBody({ all: true });
     const pkg = first(body, "package").trim();
     if (!packageName.safeParse(pkg).success) throw new RuleRefused("Give the app's package name, like com.example.app.");
-    const done = changeWifiOnly(ctx(), device.id, { add: [pkg], remove: [] }, asParent(c));
+    const done = changeWifiOnly(ctx(c), device.id, { add: [pkg], remove: [] }, asParent(c));
     const back = first(body, "back");
     const day = validDay(back) ? `&day=${back}` : "";
     return c.redirect(`/devices/${device.id}/mobile-data?saved=${done.result.added.length ? "wifi_only" : "wifi_only_already"}${day}#wifi-only`);
@@ -131,7 +134,7 @@ export function mobileDataWebRoutes(deps: Deps, h: MobileDataWebHelpers): Hono<W
     if (device.revokedAt !== null) return disconnected(c, device);
     const pkg = first(await c.req.parseBody({ all: true }), "package").trim();
     if (!packageName.safeParse(pkg).success) throw new RuleRefused("That isn't an app's package name.");
-    changeWifiOnly(ctx(), device.id, { add: [], remove: [pkg] }, asParent(c));
+    changeWifiOnly(ctx(c), device.id, { add: [], remove: [pkg] }, asParent(c));
     return c.redirect(`/devices/${device.id}/mobile-data?saved=wifi_only_removed#wifi-only`);
   });
 

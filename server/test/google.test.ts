@@ -14,12 +14,16 @@ import { describe, expect, it, vi } from "vitest";
 import { listAudit } from "../src/audit.js";
 import { checkIdToken, googleAccountOf, usernameFor } from "../src/auth/google.js";
 import { createInvite, createParent, hasPassword, inviteValid, listSessions, newSetupToken } from "../src/auth/parents.js";
-import { parseGoogle } from "../src/config.js";
+import { newSignupLink } from "../src/auth/signup.js";
+import { type Config, parseGoogle } from "../src/config.js";
 import { pkceChallenge, sha256 } from "../src/crypto.js";
+import { familyDb } from "../src/db.js";
+import { createEnrollmentCode } from "../src/device/enroll.js";
 import { setHardening } from "../src/family/policy.js";
 import { cleanUp } from "../src/maintenance.js";
 import { getSettings } from "../src/settings.js";
-import { browserFor, enrollPhone, get, ORIGIN, PASSWORD, postForm, signIn, testServer, type TestServer } from "./helpers.js";
+import { getFamily, listFamilies } from "../src/tenancy.js";
+import { browserFor, device, enrollPhone, get, ORIGIN, PASSWORD, post, postForm, signIn, testServer, type TestServer } from "./helpers.js";
 
 const CLIENT_ID = "100000000001-madeupbelaytest.apps.googleusercontent.com";
 const CLIENT_SECRET = "GOCSPX-made-up-secret-for-tests";
@@ -170,11 +174,11 @@ async function throughGoogle(google: FakeGoogle, b: Browser, started: Response, 
 /** Sam sets up Belay with Google, the first parent: their browser, and their id. */
 async function setUpAsSam(t: TestServer, google: FakeGoogle) {
   const b = browser(t);
-  const token = newSetupToken(t.deps.db, t.now());
+  const token = newSetupToken(t.deps.server, t.now());
   const done = await throughGoogle(google, b, await b.post("/setup/google", { token, name: "Sam", timezone: "America/New_York" }), SAM);
   expect(done.status).toBe(302);
   expect(done.headers.get("location")).toBe("/");
-  const id = t.deps.db.prepare<[], { id: string }>("SELECT id FROM parents").get()?.id ?? "";
+  const id = t.deps.server.prepare<[], { id: string }>("SELECT id FROM parents").get()?.id ?? "";
   return { b, id };
 }
 
@@ -182,8 +186,8 @@ const csrfOf = (html: string) => /name="_csrf" value="([^"]+)"/.exec(html)?.[1] 
 /** A page's HTML with Hono's entities read back ("didn&#39;t" is "didn't"), to look for its words. */
 const words = async (res: Response) =>
   (await res.text()).replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-const entries = (t: TestServer) => listAudit(t.deps.db, { limit: 50, includeReads: false });
-const linkOf = (t: TestServer, sub: string) => t.deps.db.prepare("SELECT parent_id, sub, email FROM google_accounts WHERE sub = ?").get(sub);
+const entries = (t: TestServer) => listAudit(t.db, { limit: 50, includeReads: false });
+const linkOf = (t: TestServer, sub: string) => t.deps.server.prepare("SELECT parent_id, sub, email FROM google_accounts WHERE sub = ?").get(sub);
 const sessionCookie = (b: Browser) => b.cookies.get("__Host-belay");
 
 /** Nothing the server logged has a code, a token, the client secret, or an account's address or id. */
@@ -196,7 +200,7 @@ describe("setting Belay up with Google", () => {
   it("makes the first parent with the Google account and no password, with the name and timezone carried through Google", async () => {
     const { t, google } = family();
     const b = browser(t);
-    const token = newSetupToken(t.deps.db, t.now());
+    const token = newSetupToken(t.deps.server, t.now());
     const setup = await b.get(`/setup?token=${token}`);
     const html = await words(setup);
     expect(html).toContain("Sign up with Google");
@@ -228,7 +232,7 @@ describe("setting Belay up with Google", () => {
     expect(set).toMatch(/; SameSite=Lax/);
     expect(started.headers.get("referrer-policy")).toBe("no-referrer");
     // The server keeps hashes only: never the state, the nonce or the verifier.
-    const kept = JSON.stringify(t.deps.db.prepare("SELECT * FROM google_flows").all());
+    const kept = JSON.stringify(t.deps.server.prepare("SELECT * FROM google_flows").all());
     expect(kept).toContain(sha256(p.get("state") ?? ""));
     expect(kept).not.toContain(p.get("state"));
     expect(kept).not.toContain(p.get("nonce"));
@@ -249,13 +253,13 @@ describe("setting Belay up with Google", () => {
     expect(sessionCookie(b)).toBeTruthy();
     expect((await b.get("/")).status).toBe(200);
 
-    const db = t.deps.db;
+    const db = t.deps.server;
     const parent = db.prepare<[], { id: string; name: string; username: string; has_password: number }>("SELECT id, name, username, has_password FROM parents").get();
     expect(parent).toMatchObject({ name: "Sam", username: "sam.parent", has_password: 0 });
     expect(linkOf(t, SAM.sub)).toEqual({ parent_id: parent?.id, sub: SAM.sub, email: SAM.email });
     expect(db.prepare("SELECT value FROM settings WHERE key = 'setup_token'").get()).toBeUndefined();
     expect(db.prepare("SELECT COUNT(*) AS n FROM google_flows").get()).toEqual({ n: 0 });
-    expect(getSettings(db).timezone).toBe("America/New_York");
+    expect(getSettings(t.db).timezone).toBe("America/New_York");
     // No password signs in as Sam: the hash is of random bytes nobody kept.
     expect((await postForm(t, "/login", { username: "sam.parent", password: PASSWORD })).status).toBe(401);
     expect((await postForm(t, "/login", { username: "sam.parent", password: "" })).status).toBe(401);
@@ -274,7 +278,7 @@ describe("setting Belay up with Google", () => {
   it("checks the name and timezone before leaving for Google, and needs a setup link that works", async () => {
     const { t, google } = family();
     const b = browser(t);
-    const token = newSetupToken(t.deps.db, t.now());
+    const token = newSetupToken(t.deps.server, t.now());
     const noName = await b.post("/setup/google", { token, name: "", timezone: "America/New_York" });
     expect(noName.status).toBe(400);
     expect(await words(noName)).toContain("Enter your name.");
@@ -282,15 +286,15 @@ describe("setting Belay up with Google", () => {
     expect(noZone.status).toBe(400);
     expect(await words(noZone)).toContain("Pick a timezone from the list");
     expect((await b.post("/setup/google", { token: "not-the-token", name: "Sam", timezone: "UTC" })).status).toBe(400);
-    expect(t.deps.db.prepare("SELECT COUNT(*) AS n FROM google_flows").get()).toEqual({ n: 0 });
+    expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM google_flows").get()).toEqual({ n: 0 });
     // The link stops working while the browser is at Google: nothing is made.
     const started = await b.post("/setup/google", { token, name: "Sam", timezone: "UTC" });
-    newSetupToken(t.deps.db, t.now());
+    newSetupToken(t.deps.server, t.now());
     const late = await throughGoogle(google, b, started, SAM);
     expect(late.status).toBe(400);
     expect(await words(late)).toContain("This setup link doesn't work");
-    expect(t.deps.db.prepare("SELECT COUNT(*) AS n FROM parents").get()).toEqual({ n: 0 });
-    expect(t.deps.db.prepare("SELECT COUNT(*) AS n FROM google_accounts").get()).toEqual({ n: 0 });
+    expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM parents").get()).toEqual({ n: 0 });
+    expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM google_accounts").get()).toEqual({ n: 0 });
   });
 });
 
@@ -299,7 +303,7 @@ describe("joining with Google, with an invite", () => {
     const { t, google } = family();
     const sam = await setUpAsSam(t, google);
     const samBrowser = browserFor(t, sam.id, () => google.fetch.mock.calls);
-    const invite = createInvite(t.deps.db, t.now(), sam.id);
+    const invite = createInvite(t.db, t.now(), sam.id);
     const robin = browser(t, SAFARI_IPHONE, "203.0.113.41");
     const page = await robin.get(`/invite/${invite}`);
     expect(await words(page)).toContain(`action="/invite/${invite}/google"`);
@@ -307,8 +311,8 @@ describe("joining with Google, with an invite", () => {
     const done = await throughGoogle(google, robin, await robin.post(`/invite/${invite}/google`, { name: "Robin" }), ROBIN);
     expect(done.status).toBe(302);
     expect(done.headers.get("location")).toBe("/");
-    expect(inviteValid(t.deps.db, invite, t.now())).toBe(false);
-    const made = t.deps.db.prepare<[], { id: string; name: string; username: string; has_password: number }>("SELECT id, name, username, has_password FROM parents WHERE name = 'Robin'").get();
+    expect(inviteValid(t.db, invite, t.now())).toBe(false);
+    const made = t.deps.server.prepare<[], { id: string; name: string; username: string; has_password: number }>("SELECT id, name, username, has_password FROM parents WHERE name = 'Robin'").get();
     // The username is the address's part before the @, without its +tag.
     expect(made).toMatchObject({ name: "Robin", username: "robin", has_password: 0 });
     expect(linkOf(t, ROBIN.sub)).toMatchObject({ parent_id: made?.id, email: ROBIN.email });
@@ -329,13 +333,13 @@ describe("joining with Google, with an invite", () => {
   it("refuses a Google account that's a parent's already, and leaves the invite working", async () => {
     const { t, google } = family();
     const sam = await setUpAsSam(t, google);
-    const invite = createInvite(t.deps.db, t.now(), sam.id);
+    const invite = createInvite(t.db, t.now(), sam.id);
     const robin = browser(t, SAFARI_IPHONE, "203.0.113.41");
     const refused = await throughGoogle(google, robin, await robin.post(`/invite/${invite}/google`, { name: "Robin" }), SAM);
     expect(refused.status).toBe(409);
     expect(await words(refused)).toContain("That Google account is connected already");
-    expect(inviteValid(t.deps.db, invite, t.now())).toBe(true);
-    expect(t.deps.db.prepare("SELECT COUNT(*) AS n FROM parents").get()).toEqual({ n: 1 });
+    expect(inviteValid(t.db, invite, t.now())).toBe(true);
+    expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM parents").get()).toEqual({ n: 1 });
     expect(sessionCookie(robin)).toBeUndefined();
   });
 });
@@ -344,7 +348,7 @@ describe("signing in with Google", () => {
   it("signs in a linked account, to where it was going, and tells every parent at once, with Google", async () => {
     const { t, google } = family();
     const sam = await setUpAsSam(t, google);
-    const alex = await createParent(t.deps.db, t.now(), { name: "Alex", username: "alex", password: PASSWORD });
+    const alex = await createParent(t.db, t.now(), { name: "Alex", username: "alex", password: PASSWORD });
     const samBrowser = browserFor(t, sam.id, () => google.fetch.mock.calls);
     const alexBrowser = browserFor(t, alex.id, () => google.fetch.mock.calls);
     const b = browser(t, CHROME_ANDROID, "203.0.113.42");
@@ -359,7 +363,7 @@ describe("signing in with Google", () => {
     expect(done.headers.get("location")).toBe("/settings");
     expect((await b.get("/settings")).status).toBe(200);
     expect(linkOf(t, SAM.sub)).toMatchObject({ parent_id: sam.id, email: "sam.new.address@example.com" });
-    const session = listSessions(t.deps.db, sam.id, t.now())[0];
+    const session = listSessions(t.db, sam.id, t.now())[0];
     expect(session?.browser).toBe("Chrome on Android");
     await vi.waitFor(() => {
       expect(samBrowser.notices()).toHaveLength(1);
@@ -407,7 +411,7 @@ describe("signing in with Google", () => {
     expect(html).not.toContain(STRANGER.email);
     expect(sessionCookie(b)).toBeUndefined();
     expect(entries(t)).toHaveLength(before);
-    expect(t.deps.db.prepare("SELECT COUNT(*) AS n FROM parents").get()).toEqual({ n: 1 });
+    expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM parents").get()).toEqual({ n: 1 });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(samBrowser.notices()).toEqual([]);
     expect(t.logs.at(-1)).toBe("A sign-in with Google was refused: that Google account isn't a parent's here.");
@@ -421,7 +425,7 @@ describe("signing in with Google", () => {
     const phone = await enrollPhone(t, "Kid's phone");
     // Against the guide, Sam's own account is on the kid's phone, with the phone's own (Gmail ignores dots, and so does Belay).
     const onPhone = { sub: "105432109876543210987", email: "kid.phone.madeup@gmail.com" };
-    setHardening({ db: t.deps.db, now: t.now() }, phone.deviceId, { factoryReset: false, debugging: false, frpAccounts: [], playAccounts: ["Sam.Parent@example.com", "kidphonemadeup@gmail.com"] }, { kind: "parent", parentId: sam.id });
+    setHardening({ db: t.db, now: t.now() }, phone.deviceId, { factoryReset: false, debugging: false, frpAccounts: [], playAccounts: ["Sam.Parent@example.com", "kidphonemadeup@gmail.com"] }, { kind: "parent", parentId: sam.id });
     const b = browser(t, CHROME_ANDROID, "203.0.113.48");
     const refused = await throughGoogle(google, b, await b.post("/login/google", { next: "/" }), SAM);
     expect(refused.status).toBe(403);
@@ -532,7 +536,7 @@ describe("Settings: Connect Google and Disconnect Google", () => {
     const signedIn = await throughGoogle(google, other, await other.post("/login/google", { next: "/" }), ALEX);
     expect(signedIn.status).toBe(302);
     expect(sessionCookie(other)).toBeTruthy();
-    expect(listSessions(t.deps.db, alex.parent.id, t.now()).map((s) => s.browser)).toContain("Safari on iPhone");
+    expect(listSessions(t.db, alex.parent.id, t.now()).map((s) => s.browser)).toContain("Safari on iPhone");
   });
 
   it("refuses another parent's Google account, a second one, and a way back to a browser that isn't the parent's", async () => {
@@ -543,7 +547,7 @@ describe("Settings: Connect Google and Disconnect Google", () => {
     expect(theirs.status).toBe(409);
     expect(await words(theirs)).toContain("That Google account is another parent's");
     expect(linkOf(t, SAM.sub)).toMatchObject({ parent_id: sam.id });
-    expect(googleAccountOf(t.deps.db, alex.parent.id)).toBeNull();
+    expect(googleAccountOf(t.db, alex.parent.id)).toBeNull();
 
     await throughGoogle(google, alex.b, await alex.b.post("/settings/google/connect", { _csrf: alex.csrf }), ALEX);
     const second = await throughGoogle(google, alex.b, await alex.b.post("/settings/google/connect", { _csrf: alex.csrf }), STRANGER);
@@ -554,7 +558,7 @@ describe("Settings: Connect Google and Disconnect Google", () => {
     // Signed out while at Google: the way back links nothing.
     const started = await alex.b.post("/settings/google/connect", { _csrf: alex.csrf });
     alex.b.cookies.delete("__Host-belay");
-    t.deps.db.prepare("DELETE FROM google_accounts WHERE parent_id = ?").run(alex.parent.id);
+    t.deps.server.prepare("DELETE FROM google_accounts WHERE parent_id = ?").run(alex.parent.id);
     const signedOut = await throughGoogle(google, alex.b, started, STRANGER);
     expect(signedOut.status).toBe(403);
     expect(linkOf(t, STRANGER.sub)).toBeUndefined();
@@ -584,7 +588,7 @@ describe("Settings: Connect Google and Disconnect Google", () => {
     const chosen = await sam.b.post("/settings/password", { _csrf: csrf, password: PASSWORD, repeat: PASSWORD });
     expect(chosen.status).toBe(302);
     expect(chosen.headers.get("location")).toBe("/settings?saved=password_set#your-password");
-    expect(hasPassword(t.deps.db, sam.id)).toBe(true);
+    expect(hasPassword(t.db, sam.id)).toBe(true);
     expect(entries(t)[0]).toMatchObject({ action: "parent.password_set", parentId: sam.id });
     expect((await sam.b.get("/settings")).status).toBe(200);
     expect((await postForm(t, "/login", { username: "sam.parent", password: PASSWORD })).status).toBe(302);
@@ -641,13 +645,13 @@ describe("what a sign-in with Google refuses", () => {
     const cookie = b.cookies.get("__Host-belay_google") ?? "";
     const code = google.choose(request, SAM);
     expect((await callback(code)).status).toBe(302);
-    const sessions = listSessions(t.deps.db, t.deps.db.prepare<[], { id: string }>("SELECT id FROM parents").get()?.id ?? "", t.now()).length;
+    const sessions = listSessions(t.db, t.deps.server.prepare<[], { id: string }>("SELECT id FROM parents").get()?.id ?? "", t.now()).length;
     // The same way back again, cookie and all.
     const again = browser(t, CHROME_ANDROID, "203.0.113.50");
     again.cookies.set("__Host-belay_google", cookie);
     await refusedWith(await again.get(`/auth/google/callback?${new URLSearchParams({ state, code }).toString()}`), 400, "used already", again);
     expect(google.tokenRequests).toHaveLength(1);
-    expect(listSessions(t.deps.db, t.deps.db.prepare<[], { id: string }>("SELECT id FROM parents").get()?.id ?? "", t.now())).toHaveLength(sessions);
+    expect(listSessions(t.db, t.deps.server.prepare<[], { id: string }>("SELECT id FROM parents").get()?.id ?? "", t.now())).toHaveLength(sessions);
   });
 
   it("an ID token with another sign-in's nonce", async () => {
@@ -729,8 +733,8 @@ describe("what a sign-in with Google refuses", () => {
     // The hourly clean-up deletes what never came back.
     googlePage(await b.post("/login/google", { next: "/" }));
     t.advance(10 * 60_000 + 1);
-    cleanUp(t.deps.db, t.now());
-    expect(t.deps.db.prepare("SELECT COUNT(*) AS n FROM google_flows").get()).toEqual({ n: 0 });
+    cleanUp(t.deps.server, t.now());
+    expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM google_flows").get()).toEqual({ n: 0 });
   });
 
   it("too many ways back that fail, like a password's sign-ins; and too many starts", async () => {
@@ -749,11 +753,11 @@ describe("what a sign-in with Google refuses", () => {
 
   it("only from one of Belay's own pages: a form posted from elsewhere doesn't go to Google", async () => {
     const { t } = family();
-    newSetupToken(t.deps.db, t.now());
-    await createParent(t.deps.db, t.now(), { name: "Sam", username: "sam", password: PASSWORD });
+    newSetupToken(t.deps.server, t.now());
+    await createParent(t.db, t.now(), { name: "Sam", username: "sam", password: PASSWORD });
     const res = await postForm(t, "/login/google", { next: "/" }, { origin: "https://evil.example" });
     expect(res.status).toBe(403);
-    expect(t.deps.db.prepare("SELECT COUNT(*) AS n FROM google_flows").get()).toEqual({ n: 0 });
+    expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM google_flows").get()).toEqual({ n: 0 });
   });
 });
 
@@ -778,12 +782,12 @@ describe("the ID token's audience", () => {
 describe("a new parent's username, from their address", () => {
   it("is the part before the @, in a username's letters, and unique", async () => {
     const t = testServer();
-    expect(usernameFor(t.deps.db, "Sam.Parent+belay@example.com")).toBe("sam.parent");
-    expect(usernameFor(t.deps.db, "ünïcode@example.com")).toBe("ncode");
-    expect(usernameFor(t.deps.db, "+@example.com")).toBe("parent");
-    await createParent(t.deps.db, t.now(), { name: "Sam", username: "sam", password: PASSWORD });
-    await createParent(t.deps.db, t.now(), { name: "Sam too", username: "sam-2", password: PASSWORD });
-    expect(usernameFor(t.deps.db, "sam@example.org")).toBe("sam-3");
+    expect(usernameFor(t.deps.server, "Sam.Parent+belay@example.com")).toBe("sam.parent");
+    expect(usernameFor(t.deps.server, "ünïcode@example.com")).toBe("ncode");
+    expect(usernameFor(t.deps.server, "+@example.com")).toBe("parent");
+    await createParent(t.db, t.now(), { name: "Sam", username: "sam", password: PASSWORD });
+    await createParent(t.db, t.now(), { name: "Sam too", username: "sam-2", password: PASSWORD });
+    expect(usernameFor(t.deps.server, "sam@example.org")).toBe("sam-3");
   });
 });
 
@@ -791,7 +795,7 @@ describe("without a Google client", () => {
   it("nothing changes: no button, no paths, no request to Google", async () => {
     const fetch = vi.fn(() => Promise.reject(new Error("no network")));
     const t = testServer({ fetch: fetch as unknown as typeof globalThis.fetch });
-    const token = newSetupToken(t.deps.db, t.now());
+    const token = newSetupToken(t.deps.server, t.now());
     const setup = await get(t, `/setup?token=${token}`);
     expect(await words(setup)).not.toContain("Google");
     expect(setup.headers.get("content-security-policy")).toContain("form-action 'self';");
@@ -799,7 +803,7 @@ describe("without a Google client", () => {
     const login = await get(t, "/login");
     expect(await words(login)).not.toContain("Google");
     expect(login.headers.get("content-security-policy")).toContain("form-action 'self';");
-    expect(await words(await get(t, `/invite/${createInvite(t.deps.db, t.now(), sam.parent.id)}`))).not.toContain("Google");
+    expect(await words(await get(t, `/invite/${createInvite(t.db, t.now(), sam.parent.id)}`))).not.toContain("Google");
     const settings = await get(t, "/settings", sam.cookie);
     expect(await words(settings)).not.toContain("Sign in with Google");
     expect(settings.headers.get("content-security-policy")).toContain("form-action 'self';");
@@ -809,7 +813,7 @@ describe("without a Google client", () => {
     expect((await postForm(t, "/settings/google/connect", { _csrf: sam.csrf }, { cookie: sam.cookie })).status).toBe(404);
     expect((await postForm(t, "/oauth/authorize/google", { client_id: "x", redirect_uri: "http://localhost:6274/cb" })).status).toBe(401);
     expect(fetch).not.toHaveBeenCalled();
-    expect(t.deps.db.prepare("SELECT COUNT(*) AS n FROM google_flows").get()).toEqual({ n: 0 });
+    expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM google_flows").get()).toEqual({ n: 0 });
   });
 
   it("a parent who signs in only with Google is told why it's off, with the way back", async () => {
@@ -869,7 +873,7 @@ describe("the settings", () => {
 
   it("on plain http, for testing, the cookie isn't Secure and has no __Host- prefix", async () => {
     const { t } = family({ publicUrl: "http://localhost:8080" });
-    await createParent(t.deps.db, t.now(), { name: "Sam", username: "sam", password: PASSWORD });
+    await createParent(t.db, t.now(), { name: "Sam", username: "sam", password: PASSWORD });
     const res = await t.app.request("/login/google", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded", origin: "http://localhost:8080", "x-forwarded-for": "203.0.113.60" },
@@ -879,5 +883,128 @@ describe("the settings", () => {
     const set = res.headers.getSetCookie().find((c) => c.startsWith("belay_google="));
     expect(set).toMatch(/; HttpOnly/);
     expect(set).not.toMatch(/; Secure/);
+  });
+});
+
+/** A server that hosts families (docs/design/hosted-belay.md), with a Google client and Google, its operator's family set up with Wren as its parent. */
+async function hostedFamilies(signup: "open" | "invite" = "open", more: Partial<Config> = {}) {
+  let clock = (): number => 0;
+  const google = fakeGoogle(() => clock());
+  const t = testServer({
+    config: { google: GOOGLE, signup, operator: "the Quill family", privacyUrl: "https://example.org/belay/privacy", termsUrl: "https://example.org/belay/terms", ...more },
+    fetch: google.fetch as unknown as typeof fetch,
+  });
+  clock = () => t.now();
+  const wren = await signIn(t, "wren", "Wren");
+  return { t, google, wren };
+}
+
+/** Robin signs up with Google from `b`: the new family's id. */
+async function signUpWithGoogle(t: TestServer, google: FakeGoogle, b: Browser, account: Account = ROBIN) {
+  const before = new Set(listFamilies(t.deps.server).map((f) => f.id));
+  const done = await throughGoogle(google, b, await b.post("/signup/google", { name: "Robin", timezone: "America/Chicago" }), account);
+  expect(done.status).toBe(302);
+  expect(done.headers.get("location")).toBe("/");
+  return listFamilies(t.deps.server).find((f) => !before.has(f.id))?.id ?? null;
+}
+
+describe("signing up with Google, where sign-up is open", () => {
+  it("starts a family whose first parent has the Google account and no password, with the name and timezone carried through Google", async () => {
+    const { t, google } = await hostedFamilies();
+    const b = browser(t, CHROME_ANDROID, "203.0.113.70");
+    const landing = await b.get("/");
+    const html = await words(landing);
+    expect(html).toContain('<form class="stack card" method="post" action="/signup/google">');
+    expect(html).toContain("Sign up with Google");
+    // Beside the password's form, not instead of it.
+    expect(html).toContain('<form class="stack card" method="post" action="/signup">');
+    expect(landing.headers.get("content-security-policy")).toContain("form-action 'self' https://accounts.google.com;");
+    const started = await b.post("/signup/google", { name: "Robin", timezone: "America/Chicago" });
+    googlePage(started);
+    expect(t.deps.server.prepare("SELECT purpose, detail FROM google_flows").all()).toEqual([{ purpose: "signup", detail: JSON.stringify({ purpose: "signup", name: "Robin", timezone: "America/Chicago" }) }]);
+    const done = await throughGoogle(google, b, started, ROBIN);
+    expect(done.status).toBe(302);
+    expect(done.headers.get("location")).toBe("/");
+    const robinFamily = listFamilies(t.deps.server).find((f) => f.how === "signup");
+    expect(robinFamily).toMatchObject({ operator: false, disabledAt: null });
+    const db = familyDb(t.deps.server, robinFamily?.id ?? "");
+    const parent = db.prepare<[], { id: string; name: string; username: string; has_password: number }>("SELECT id, name, username, has_password FROM parents WHERE parents.family_id = @family").get();
+    expect(parent).toMatchObject({ name: "Robin", username: "robin", has_password: 0 });
+    expect(linkOf(t, ROBIN.sub)).toEqual({ parent_id: parent?.id, sub: ROBIN.sub, email: ROBIN.email });
+    expect(getSettings(db).timezone).toBe("America/Chicago");
+    expect(await words(await b.get("/"))).toContain("Getting started");
+    expect(listAudit(db, { limit: 5, includeReads: false }).map((e) => [e.action, e.detail])).toEqual([
+      ["parent.setup", { browser: "Chrome on Android", with: "google" }],
+      ["parent.google_linked", { email: ROBIN.email }],
+    ]);
+    expect(t.logs).toContain("A family signed up, with Google: 2 families now.");
+    cleanLogs(t, ROBIN.email);
+  });
+
+  it("signs in a Google account that's a parent's already instead: one family per Google account, and never the phone's", async () => {
+    const { t, google } = await hostedFamilies();
+    const robinFamily = await signUpWithGoogle(t, google, browser(t, CHROME_ANDROID, "203.0.113.71"));
+    const again = browser(t, SAFARI_IPHONE, "203.0.113.72");
+    expect(await signUpWithGoogle(t, google, again)).toBeNull();
+    expect(listFamilies(t.deps.server)).toHaveLength(2);
+    const db = familyDb(t.deps.server, robinFamily ?? "");
+    expect(listAudit(db, { limit: 1, includeReads: false })[0]).toMatchObject({ action: "parent.signed_in", detail: { browser: "Safari on iPhone", with: "google" } });
+    expect(await words(await again.get("/"))).toContain("Sign out Robin");
+    // Robin's account on the family's phone, for its Play Store: it signs no one in, this way either.
+    const robinId = db.prepare<[], { id: string }>("SELECT id FROM parents WHERE parents.family_id = @family").get()?.id ?? "";
+    const { code } = createEnrollmentCode(db, t.now(), { deviceName: "Sky's phone", createdBy: robinId });
+    const enrolled = (await (await post(t, "/api/v1/enroll", { code, device: device() })).json()) as { device_id: string };
+    setHardening({ db, now: t.now() }, enrolled.device_id, { factoryReset: false, debugging: false, frpAccounts: [], playAccounts: [ROBIN.email] }, { kind: "parent", parentId: robinId });
+    const third = browser(t, CHROME_ANDROID, "203.0.113.73");
+    const refused = await throughGoogle(google, third, await third.post("/signup/google", { name: "Robin", timezone: "UTC" }), ROBIN);
+    expect(refused.status).toBe(403);
+    expect(await words(refused)).toContain("That Google account is on your kid's phone");
+    expect(sessionCookie(third)).toBeUndefined();
+    expect(listFamilies(t.deps.server)).toHaveLength(2);
+  });
+
+  it("counts against the sign-up limits and stops at the cap: asked before Google, checked again when Google sends the browser back", async () => {
+    const { t, google } = await hostedFamilies("open", { maxFamilies: 2 });
+    const b = browser(t, CHROME_ANDROID, "203.0.113.74");
+    t.deps.limits.signupsPerClient.hit("203.0.113.74", 3);
+    const limited = await b.post("/signup/google", { name: "Robin", timezone: "America/Chicago" });
+    expect(limited.status).toBe(429);
+    expect(await words(limited)).toContain("Too many families signed up from here");
+    expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM google_flows").get()).toEqual({ n: 0 });
+    // Another address leaves for Google; meanwhile the last place goes to a family with a password.
+    const c = browser(t, CHROME_ANDROID, "203.0.113.75");
+    const started = await c.post("/signup/google", { name: "Robin", timezone: "America/Chicago" });
+    const jules = await postForm(t, "/signup", { name: "Jules", username: "jules", password: PASSWORD, repeat: PASSWORD, timezone: "UTC" });
+    expect(jules.status).toBe(302);
+    const full = await throughGoogle(google, c, started, ROBIN);
+    expect(full.status).toBe(503);
+    expect(await words(full)).toContain("This server has as many families as the Quill family can take right now");
+    expect(listFamilies(t.deps.server)).toHaveLength(2);
+    expect(linkOf(t, ROBIN.sub)).toBeUndefined();
+    expect(sessionCookie(c)).toBeUndefined();
+  });
+
+  it("isn't there where sign-up is by invitation or closed: Google never starts an account by itself there", async () => {
+    const { t, google } = await hostedFamilies("invite");
+    const landing = await words(await get(t, "/"));
+    expect(landing).not.toContain("Sign up with Google");
+    const link = newSignupLink(t.deps.server, t.now());
+    const linked = await words(await get(t, `/signup/${link}`));
+    expect(linked).toContain(`action="/signup/${link}"`);
+    expect(linked).not.toContain("Google");
+    const b = browser(t, CHROME_ANDROID, "203.0.113.76");
+    expect((await b.post("/signup/google", { name: "Robin", timezone: "UTC" })).status).toBe(400);
+    // A Google account no parent connected still signs no one in, and makes nothing.
+    const stranger = await throughGoogle(google, b, await b.post("/login/google", { next: "/" }), STRANGER);
+    expect(stranger.status).toBe(403);
+    expect(listFamilies(t.deps.server)).toHaveLength(1);
+    expect(google.tokenRequests).toHaveLength(1);
+
+    const closed = family();
+    await signIn(closed.t, "sam", "Sam");
+    expect((await browser(closed.t).post("/signup/google", { name: "Robin", timezone: "UTC" })).status).toBe(401);
+    expect(closed.t.deps.server.prepare("SELECT COUNT(*) AS n FROM google_flows").get()).toEqual({ n: 0 });
+    expect(getFamily(closed.t.deps.server, closed.t.db.familyId)).toMatchObject({ operator: true });
+    expect(listFamilies(closed.t.deps.server)).toHaveLength(1);
   });
 });
