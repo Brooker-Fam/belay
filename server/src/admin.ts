@@ -7,6 +7,9 @@
  *
  *   setup-link                                    a one-time link to create the first parent
  *   signup-link                                   a one-time link that starts one new family (BELAY_SIGNUP invite or open)
+ *   families [--json]                             each family's id, when and how it began, and counts: never a name or anything a family wrote
+ *   disable-family <id>, enable-family <id>       turns a family off (no one signs in; its phones wait, keeping their rules), or on again
+ *   delete-family <id> [--yes]                    deletes a family and everything it owns; asks for the id again without --yes
  *   create-code <phone name>                      an enrollment code for a phone
  *   reset-password <username>                     a new password, read from the terminal (usernames are the whole server's)
  *   backup <file> [--encrypt]                     a consistent copy of the database, while it runs (ops/cli.ts)
@@ -87,7 +90,7 @@ import { createEnrollmentCode } from "./device/enroll.js";
 import { packageName, sha256Hex } from "./device/schemas.js";
 import { addCaregiver, endCaregiver, endProblem, renewCaregiver } from "./family/caregivers/changes.js";
 import { CAREGIVER_CAN, type Caregiver, type CaregiverCan, DEFAULT_CAN, LINK_TTL_MS, SUGGESTED_ACCESS_MS, accessCurrent, listCaregivers } from "./family/caregivers/store.js";
-import { AgentFileError, type Offer, addAgentFile, currentOffer, offerAgent, versionWords } from "./family/agent.js";
+import { AgentFileError, type Offer, addAgentFile, currentOffer, offerAgent, removeFamilyAgentFiles, versionWords } from "./family/agent.js";
 import { type RecoveryState, makePhoneRecoveryKey, recoveryState, usableKey } from "./family/recovery.js";
 import { issueCommand, listCommands } from "./family/commands.js";
 import { appCounts, listChanges } from "./family/apps.js";
@@ -116,9 +119,23 @@ import { newRuleId, phoneLabels, phoneRules, screenTimeFor } from "./family/scre
 import { usageDays } from "./family/screentime/usage.js";
 import { duration } from "./family/screentime/words.js";
 import { oneLine, sameName } from "./text.js";
+import { BACKUPS_KEPT } from "./ops/backups.js";
 import { runOpsCommand } from "./ops/cli.js";
 import { aiReads, getSettings } from "./settings.js";
-import { createFamily, familyCount, familyOf, getFamily, needsSetup, onlyFamily } from "./tenancy.js";
+import {
+  type Family,
+  type FamilyHow,
+  createFamily,
+  deleteFamily,
+  familyCount,
+  familyCounts,
+  familyOf,
+  getFamily,
+  listFamilies,
+  needsSetup,
+  onlyFamily,
+  setFamilyDisabled,
+} from "./tenancy.js";
 import { formatAgo, isoInZone, parseWhen } from "./time.js";
 
 export interface CliIO {
@@ -132,6 +149,8 @@ export interface CliIO {
   readSecret: (prompt: string) => Promise<string>;
   /** Whether stdin is a terminal (reset-password asks twice there). */
   interactive: boolean;
+  /** Reads one line, shown as it's typed: delete-family's id, typed again. Without it, delete-family needs --yes. */
+  readLine?: (prompt: string) => Promise<string>;
   /** For agent-add -: the APK, piped in. */
   stdin?: NodeJS.ReadableStream;
 }
@@ -176,6 +195,10 @@ function askAgainWords(r: { grandfathered: number; stillWaiting: number }): stri
 const USAGE = `Commands (a family's commands take --family <id> on a server with more than one family):
   setup-link
   signup-link
+  families [--json]
+  disable-family <id>
+  enable-family <id>
+  delete-family <id> [--yes]
   create-code <phone name>
   reset-password <username>
   backup <file> [--encrypt]
@@ -286,6 +309,19 @@ function familyFor(io: CliIO, named: string | undefined): DB {
   throw new CliError(`This server has ${count} families. Name one with --family <id>.`);
 }
 
+/** How a family began, in the families command's words. */
+const HOW_WORDS: Record<FamilyHow, string> = { before_families: "from before families", setup: "the setup link", signup: "sign-up" };
+
+/** The family an operator's family command names: by its id, given once (positional or --family). */
+function namedFamily(io: CliIO, positional: string | undefined, named: string | undefined, command: string): Family {
+  const id = (positional ?? named ?? "").trim();
+  if (!id) throw new CliError(`Usage: ${command} <family id> (the families command lists them)`);
+  if (positional !== undefined && named !== undefined && named.trim() !== id) throw new CliError("Name the family once.");
+  const family = getFamily(io.server, id);
+  if (!family) throw new CliError(`No family has the id ${id}.`);
+  return family;
+}
+
 /** Positional arguments, and --name value (or --name=value, or a bare --name) flags. */
 function parseArgs(args: string[]): { positional: string[]; flags: Map<string, string | true> } {
   const positional: string[] = [];
@@ -348,6 +384,70 @@ async function run(argv: string[], io: CliIO): Promise<void> {
       if (needsSetup(io.server)) throw new CliError("Set up the server's own family first, with setup-link: sign-up waits for it.");
       io.out(`${config.publicUrl}/signup/${newSignupLink(io.server, now)}`);
       io.out("It works once, for 7 days, to start one new family.");
+      return;
+    }
+    case "families": {
+      if (named !== undefined) throw new CliError("families lists every family, so it takes no --family.");
+      const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
+      const families = listFamilies(io.server).map((f) => ({ ...f, counts: familyCounts(io.server, f.id) }));
+      if (flags.has("json")) {
+        const list = families.map((f) => ({
+          id: f.id,
+          created_at: iso(f.createdAt),
+          how: f.how,
+          operator: f.operator,
+          disabled_at: iso(f.disabledAt),
+          parents: f.counts.parents,
+          phones: f.counts.phones,
+          caregivers: f.counts.caregivers,
+          ai_connections: f.counts.aiConnections,
+          rows: f.counts.rows,
+        }));
+        io.out(JSON.stringify({ families: list, signup: config.signup, max_families: config.maxFamilies }, null, 2));
+        return;
+      }
+      if (!families.length) io.out("No families yet.");
+      const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+      for (const f of families) {
+        const marks = [f.operator ? "the operator's" : null, f.disabledAt !== null ? `turned off ${iso(f.disabledAt) ?? ""}` : null].filter((m) => m !== null);
+        const c = f.counts;
+        io.out(`${f.id}  began ${iso(f.createdAt) ?? ""} (${HOW_WORDS[f.how]})${marks.length ? `  ${marks.join(", ")}` : ""}`);
+        io.out(`  ${n(c.parents, "parent")}, ${n(c.phones, "phone")}, ${n(c.caregivers, "caregiver")}, ${n(c.aiConnections, "AI connection")}, ${n(c.rows, "row")}`);
+      }
+      io.out(`Sign-up: ${config.signup}${config.maxFamilies === null ? "" : `, at most ${config.maxFamilies} families`}.`);
+      return;
+    }
+    case "disable-family":
+    case "enable-family": {
+      const off = command === "disable-family";
+      const family = namedFamily(io, positional[0], named, command);
+      if (off === (family.disabledAt !== null)) {
+        io.out(off ? "That family is turned off already." : "That family is on already.");
+        return;
+      }
+      setFamilyDisabled(io.server, family.id, off, now);
+      // In the family's own activity log, as the server's: its parents see it once they can sign in again.
+      audit(familyDb(io.server, family.id), now, server, off ? "family.disabled" : "family.enabled");
+      io.out(
+        off
+          ? "Turned off. No one in that family can sign in, and its phones wait, keeping their rules. enable-family turns it back on."
+          : "Turned back on. Its parents can sign in again, and its phones reconnect the next time they try (they were told to wait an hour).",
+      );
+      return;
+    }
+    case "delete-family": {
+      // --yes before the id reads the id as its value: either way round works.
+      const yes = flags.get("yes");
+      const family = namedFamily(io, positional[0] ?? (typeof yes === "string" ? yes : undefined), named, command);
+      if (!flags.has("yes")) {
+        if (!io.interactive || !io.readLine) throw new CliError("Deleting a family can't be undone: run it again with --yes, or in a terminal to type its id again.");
+        const again = await io.readLine(`This deletes the family ${family.id} and everything it owns, at once. Type its id again to delete it: `);
+        if (again.trim() !== family.id) throw new CliError("That isn't the same id, so nothing was deleted.");
+      }
+      if (!deleteFamily(io.server, family.id)) throw new CliError(`No family has the id ${family.id}.`);
+      removeFamilyAgentFiles(config.agentsDir, family.id);
+      io.out(`Deleted, with everything it owned; its phones' tokens stopped working. Backups keep it until they age out (${BACKUPS_KEPT} days).`);
+      if (family.operator) io.out("It was the operator's own family: the server's notices go to no family until setup-link sets one up again.");
       return;
     }
     case "reset-password": {

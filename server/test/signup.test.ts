@@ -1,8 +1,8 @@
 /**
  * Hosting families (docs/design/hosted-belay.md): the settings, open sign-up and sign-up by
  * invitation with the operator's links, their limits and the cap, a server for one family left as
- * it was, and a parent deleting their family's Belay. Made-up families, people, addresses and
- * phones only (sign-up with Google is in google.test.ts).
+ * it was, a parent deleting their family's Belay, and the operator's family commands. Made-up
+ * families, people, addresses and phones only (sign-up with Google is in google.test.ts).
  */
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -85,7 +85,7 @@ function rowsOf(t: TestServer, familyId: string): Record<string, number> {
   return Object.fromEntries(tables.map(({ name }) => [name, (t.deps.server.prepare(`SELECT COUNT(*) AS n FROM "${name}" WHERE family_id = ?`).get(familyId) as { n: number }).n]));
 }
 
-async function cli(t: TestServer, argv: string[]) {
+async function cli(t: TestServer, argv: string[], io: { interactive?: boolean; readLine?: (prompt: string) => Promise<string> } = {}) {
   const out: string[] = [];
   const err: string[] = [];
   const code = await runCommand(argv, {
@@ -95,7 +95,8 @@ async function cli(t: TestServer, argv: string[]) {
     out: (line) => out.push(line),
     err: (line) => err.push(line),
     readSecret: () => Promise.resolve(""),
-    interactive: false,
+    interactive: io.interactive ?? false,
+    ...(io.readLine ? { readLine: io.readLine } : {}),
   });
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
@@ -494,6 +495,91 @@ describe("Delete our family's Belay", () => {
     const setup = await postForm(t, "/setup", { token, name: "Sam", username: "sam", password: PASSWORD, repeat: PASSWORD, timezone: "UTC" });
     expect(setup.status).toBe(302);
     expect(operatorFamily(t.deps.server)).toMatchObject({ how: "setup", operator: true });
+  });
+});
+
+describe("the operator's family commands", () => {
+  it("families lists each family's id, how it began and counts: never a name, a username or a phone's name", async () => {
+    const { t } = await hosted();
+    await enrollPhone(t, "Quill phone");
+    const robinFamily = await signUpRobin(t, visitor(t));
+    const text = await cli(t, ["families"]);
+    expect(text.code).toBe(0);
+    expect(text.out).toContain(`${t.db.familyId}  began 2026-11-16T15:00:00.000Z (the setup link)  the operator's`);
+    expect(text.out).toContain("  1 parent, 1 phone, 0 caregivers, 0 AI connections,");
+    expect(text.out).toContain(`${robinFamily}  began 2026-11-16T15:00:00.000Z (sign-up)`);
+    expect(text.out).toContain("Sign-up: open.");
+    const json = await cli(t, ["families", "--json"]);
+    const listed = JSON.parse(json.out) as { families: Record<string, unknown>[]; signup: string; max_families: number | null };
+    expect(listed).toMatchObject({ signup: "open", max_families: null });
+    expect(listed.families).toEqual([
+      expect.objectContaining({ id: t.db.familyId, how: "setup", operator: true, disabled_at: null, parents: 1, phones: 1, caregivers: 0, ai_connections: 0 }),
+      expect.objectContaining({ id: robinFamily, how: "signup", operator: false, disabled_at: null, parents: 1, phones: 0 }),
+    ]);
+    for (const secret of ["Wren", "wren", "Robin", "robin", "Quill phone", "America/Chicago"]) {
+      expect(text.out).not.toContain(secret);
+      expect(json.out).not.toContain(secret);
+    }
+  });
+
+  it("disable-family turns a family off and enable-family back on, each in that family's activity log", async () => {
+    const { t } = await hosted();
+    const b = visitor(t);
+    const robinFamily = await signUpRobin(t, b);
+    const off = await cli(t, ["disable-family", robinFamily]);
+    expect(off).toMatchObject({ code: 0, err: "" });
+    expect(off.out).toContain("Turned off.");
+    expect(getFamily(t.deps.server, robinFamily)?.disabledAt).toBe(t.now());
+    // Its session doesn't work, and its password says why.
+    expect((await b.get("/settings")).headers.get("location")).toBe("/login?next=%2Fsettings");
+    expect((await postForm(t, "/login", { username: "robin", password: PASSWORD })).status).toBe(403);
+    expect((await cli(t, ["disable-family", robinFamily])).out).toBe("That family is turned off already.");
+    expect((await cli(t, ["enable-family", "--family", robinFamily])).out).toContain("Turned back on.");
+    expect((await postForm(t, "/login", { username: "robin", password: PASSWORD })).status).toBe(302);
+    const log = listAudit(familyDb(t.deps.server, robinFamily), { limit: 10, includeReads: false }).filter((e) => e.actor === "server");
+    expect(log.map((e) => e.action)).toEqual(["family.enabled", "family.disabled"]);
+    // Its parents read it once they're back.
+    const activity = await words(await b.get("/activity"));
+    expect(activity).toContain("turned this family's Belay off (from the command line): no one could sign in, and the phones waited, keeping their rules");
+    expect(activity).toContain("turned this family's Belay back on (from the command line)");
+    const nobody = await cli(t, ["disable-family", "no-such-family"]);
+    expect(nobody).toMatchObject({ code: 1, err: "No family has the id no-such-family." });
+    expect((await cli(t, ["disable-family"])).err).toContain("Usage: disable-family <family id>");
+  });
+
+  it("delete-family asks for the id again, or --yes, and deletes every row of that family only", async () => {
+    const { t } = await hosted();
+    const robinFamily = await signUpRobin(t, visitor(t));
+    const quillRows = rowsOf(t, t.db.familyId);
+    const piped = await cli(t, ["delete-family", robinFamily]);
+    expect(piped.code).toBe(1);
+    expect(piped.err).toContain("run it again with --yes");
+    const typo = await cli(t, ["delete-family", robinFamily], { interactive: true, readLine: () => Promise.resolve("not-the-id") });
+    expect(typo).toMatchObject({ code: 1, err: "That isn't the same id, so nothing was deleted." });
+    expect(getFamily(t.deps.server, robinFamily)).not.toBeNull();
+    const prompts: string[] = [];
+    const typed = await cli(t, ["delete-family", robinFamily], {
+      interactive: true,
+      readLine: (prompt) => {
+        prompts.push(prompt);
+        return Promise.resolve(` ${robinFamily} `);
+      },
+    });
+    expect(typed.code).toBe(0);
+    expect(prompts[0]).toContain(`This deletes the family ${robinFamily} and everything it owns, at once.`);
+    expect(typed.out).toContain("Deleted, with everything it owned");
+    expect(getFamily(t.deps.server, robinFamily)).toBeNull();
+    expect(Object.values(rowsOf(t, robinFamily)).every((n) => n === 0)).toBe(true);
+    expect(rowsOf(t, t.db.familyId)).toEqual(quillRows);
+    // --yes, either side of the id.
+    const jules = await signUpRobin(t, visitor(t, "203.0.113.69"), { ...ROBIN, username: "jules", name: "Jules" });
+    expect((await cli(t, ["delete-family", "--yes", jules])).code).toBe(0);
+    expect(getFamily(t.deps.server, jules)).toBeNull();
+    // The operator's own: deleted only when asked, and then setup-link sets one up again.
+    const own = await cli(t, ["delete-family", t.db.familyId, "--yes"]);
+    expect(own.out).toContain("It was the operator's own family");
+    expect(listFamilies(t.deps.server)).toEqual([]);
+    expect((await cli(t, ["setup-link"])).code).toBe(0);
   });
 });
 
