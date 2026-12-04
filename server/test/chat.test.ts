@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { listAudit } from "../src/audit.js";
 import { createParent, createSession } from "../src/auth/parents.js";
-import { CHAT_DAILY_MESSAGES, CHAT_MAX_STEPS, CHAT_NO_ANSWER, CHAT_OFF, CHAT_FAILED, CHAT_CUT, CHAT_REFUSED, CHAT_BUSY, LIMIT_MESSAGE, MONTH_MESSAGE, capsVerdict } from "../src/chat/budget.js";
+import { CHAT_DAILY_MESSAGES, CHAT_MAX_STEPS, CHAT_NO_ANSWER, CHAT_OFF, CHAT_FAILED, CHAT_CUT, CHAT_REFUSED, CHAT_BUSY, LIMIT_MESSAGE, MONTH_MESSAGE, capsVerdict, heldNow } from "../src/chat/budget.js";
 import { kidNames, mentionsCrisis } from "../src/chat/crisis.js";
 import { withoutDashes } from "../src/chat/dashes.js";
 import { GATEWAY_HOST, GATEWAY_MESSAGES_URL, GatewayError, streamStep, type StepRequest } from "../src/chat/gateway.js";
@@ -815,6 +815,58 @@ describe("budgets", () => {
     expect(capsVerdict({ mine: 0, familyDay: 0n, familyMonth: 0n, serverMonth: 0n }, budgets, { newMessage: true, reserve: 10n })).toBeNull();
     expect(capsVerdict({ mine: 0, familyDay: 0n, familyMonth: 0n, serverMonth: 0n }, budgets, { newMessage: true, reserve: 11n })).toBe(MONTH_MESSAGE);
     expect(capsVerdict({ mine: 0, familyDay: 0n, familyMonth: 0n, serverMonth: 0n }, { ...budgets, serverMonthly: 99n, familyMonthly: 99n }, { newMessage: true, reserve: 11n })).toBe(LIMIT_MESSAGE);
+  });
+
+  it("count a model call under way as spent until its cost is known, so answers at once can't pass a budget together", async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // This test's own budgets, to change as it goes.
+    const budgets: ChatConfig["budgets"] = { ...CHAT_BUDGET_DEFAULTS };
+    const robinsAnswer = { text: "Robin's answer.", usage: { input: 10, cacheRead: 0, cacheWrite: 0, output: 5 } };
+    const { t, gateway, me } = await family({ chat: { budgets }, steps: [{ until: held, then: robinsAnswer }, { text: "Ash's answer." }] });
+    const ash = await signIn(t, "ash", "Ash Alder");
+    giveConsent(t.db, t.now(), ash.parent.id);
+    const kestrel = await secondFamily(t, "Kestrel");
+
+    const first = await send(t, me, "Look at the apps", { stream: "1" });
+    await vi.waitFor(() => {
+      expect(gateway.sent).toHaveLength(1);
+    });
+    // The most Robin's call could cost is held for it, for the family and the server.
+    const hold = heldNow(t.deps.server, t.db.familyId);
+    expect(hold.family).toBeGreaterThan(0n);
+    expect(hold.server).toBe(hold.family);
+    expect(heldNow(t.deps.server, kestrel.db.familyId).family).toBe(0n);
+
+    // Room under a budget for one such call, not two: without the hold, each of these would pass.
+    budgets.familyDaily = (hold.family * 3n) / 2n;
+    expect((await streamed(t, ash, "Hello")).answer).toBe(LIMIT_MESSAGE);
+    budgets.familyDaily = CHAT_BUDGET_DEFAULTS.familyDaily;
+    budgets.serverMonthly = (hold.server * 3n) / 2n;
+    expect((await streamed(t, kestrel.me, "Hello")).answer).toBe(MONTH_MESSAGE);
+    expect(gateway.sent).toHaveLength(1);
+
+    // Robin's answer ends: its real cost is recorded, and the hold goes.
+    release();
+    expect(await first.text()).toContain('"t":"done"');
+    expect(heldNow(t.deps.server, t.db.familyId)).toEqual({ family: 0n, server: 0n });
+    // Far less than the most it could have cost, so Ash's call fits now.
+    budgets.serverMonthly = CHAT_BUDGET_DEFAULTS.serverMonthly;
+    budgets.familyDaily = (hold.family * 3n) / 2n;
+    expect((await streamed(t, ash, "Hello again")).answer).toBe("Ash's answer.");
+    expect(heldNow(t.deps.server, t.db.familyId)).toEqual({ family: 0n, server: 0n });
+  });
+
+  it("let go of a call's hold however it ends: one turned away and asked again, one cut off", async () => {
+    const { t, gateway, me } = await family({
+      steps: [{ status: 529, code: "overloaded_error" }, { broken: "Half an ans" }],
+    });
+    const { answer } = await streamed(t, me, "Hello");
+    expect(gateway.sent).toHaveLength(2);
+    expect(answer).toBe(`Half an ans\n\n${CHAT_NO_ANSWER}`);
+    expect(heldNow(t.deps.server, t.db.familyId)).toEqual({ family: 0n, server: 0n });
   });
 });
 

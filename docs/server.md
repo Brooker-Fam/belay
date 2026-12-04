@@ -406,8 +406,9 @@ Belay works as usual.
 - **Budgets,** counted from the Gateway's own token counts and Belay's price table: each family's
   day and month, and the whole server's month ([Settings](#settings): $0.50, $5 and $10 by
   default). A call to the model runs only when the most it could cost still fits every budget, so
-  the chat stops before a budget, not after; calls for several parents at the same moment can
-  together pass it, by under a cent each at the default model. At a limit the chat says "That's
+  the chat stops before a budget, not after; until a call's real cost is known, the most it could
+  cost counts as spent, so answers for several parents or families at the same moment can't pass
+  a budget together either. At a limit the chat says "That's
   the chat's limit for today. Everything else works as usual." (or "for this month"). Deleting
   conversations, or a family, takes nothing off what was spent.
 - **Each parent:** 50 messages a day, one answer at a time, each message at most 2,000

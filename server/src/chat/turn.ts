@@ -6,7 +6,8 @@
  * An answer never ends in silence. A model call that fails before it showed or ran anything is
  * asked once more, if there's time; when that can't help, the answer's last line says it stopped,
  * and whether anything may have changed. Before each model call, the budgets must hold the most it
- * could cost (budget.ts); a call that fails mid-way is counted as the most it could have cost,
+ * could cost (budget.ts), and that much is held for it until its real cost is recorded, so other
+ * answers running at once count it; a call that fails mid-way is counted as the most it could have cost,
  * unless the Gateway turned it away (a 4xx) before the model ran. Logs hold a status and a code,
  * never what anyone said.
  */
@@ -27,8 +28,10 @@ import {
   STEP_PROMPT_LIMIT,
   TURN_TOKEN_LIMIT,
   capsVerdict,
+  holdFor,
   readUsage,
   roughTokens,
+  withHeld,
   worstStep,
 } from "./budget.js";
 import { dashFilter } from "./dashes.js";
@@ -149,6 +152,8 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
 
   let tools: ChatTools | null = null;
   let turnId: string | null = null;
+  // Lets go of what's held for the model call under way (budget.ts); called again at the end, in case.
+  let letGo: () => void = () => undefined;
   try {
     const price = priceFor(chat.model);
     if (!price) throw new Error("unpriced model");
@@ -188,9 +193,10 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
         line = CHAT_CUT;
         break;
       }
+      const reserve = worstStep(price, prompt);
       let verdict: string | null;
       try {
-        verdict = capsVerdict(readUsage(deps.server, db, o.parent.id, deps.now(), o.tz), chat.budgets, { newMessage: turnId === null, reserve: worstStep(price, prompt) });
+        verdict = capsVerdict(withHeld(deps.server, db.familyId, readUsage(deps.server, db, o.parent.id, deps.now(), o.tz)), chat.budgets, { newMessage: turnId === null, reserve });
       } catch {
         verdict = CHAT_OFF;
       }
@@ -204,6 +210,8 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
         line = wrote ? CHAT_FAILED : CHAT_NO_ANSWER;
         break;
       }
+      // From the check to here, nothing waited: no other answer came between them.
+      letGo = holdFor(deps.server, db.familyId, reserve);
       const dashes = dashFilter();
       // Whether this step showed any words yet (set from inside the stream's callback).
       const step = { showed: false };
@@ -232,6 +240,7 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
         // A 4xx was turned away before the model ran, and a request too large was never sent: nothing to count.
         const notRun = (e.status !== null && e.status >= 400 && e.status < 500) || e.code === "request_too_large";
         if (!notRun) record(unfinished(prompt));
+        letGo();
         used += prompt + CHAT_MAX_OUTPUT_TOKENS;
         if (!step.showed && tries < 1 && retryable(e) && deadline - Date.now() >= limits.retryMinMs) {
           tries++;
@@ -242,6 +251,7 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
       }
       show(dashes.end());
       record(result.tokens);
+      letGo();
       used += result.tokens.prompt + result.tokens.output;
       steps++;
       tries = 0;
@@ -282,6 +292,7 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
     deps.log(`chat: the answer stopped (${error instanceof Error ? error.name : "error"})`);
     line ??= wrote ? CHAT_FAILED : CHAT_NO_ANSWER;
   } finally {
+    letGo();
     await tools?.close();
   }
 
