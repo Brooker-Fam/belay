@@ -140,8 +140,10 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   **Phase 2:** each phone's rules (protection in one step, new apps ask or allow, allow or
   block per app, pause, web filter and Chrome, locked settings, maintenance, hardening), the
   kid's requests, AI proposals, and end-to-end encrypted Web Push to parents' browsers, which
-  also tells every parent at once of every sign-in, a caregiver's too, with the kind of browser
-  it was on (Settings lists each parent's signed-in browsers, with Sign out for each). Over
+  also tells every parent at once of every sign-in, a caregiver's too, and of each lasting way
+  in a signed-in browser adds (a Google account, a password, an AI app or token, notifications
+  on a browser), with the kind of browser it was on (Settings lists each parent's signed-in
+  browsers, with Sign out for each). Over
   MCP, an AI client can block an app or pause the phone; anything that loosens is only a
   proposal a parent approves on the parent page. **Phase 3:** each phone's screen-time rules
   (limits, schedules, exempt apps, self-serve, and measuring, which only a parent turns on),

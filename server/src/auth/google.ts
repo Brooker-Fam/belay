@@ -344,9 +344,9 @@ export function onAPhone(db: DB, email: string): boolean {
 }
 
 /** Links a Google account to a parent, in the activity log as theirs. Inside the caller's transaction. */
-function link(db: DB, now: number, parentId: string, account: GoogleIdentity): void {
+function link(db: DB, now: number, parentId: string, account: GoogleIdentity, browser?: string): number {
   db.prepare("INSERT INTO google_accounts (family_id, parent_id, sub, email, linked_at) VALUES (@family, ?, ?, ?, ?)").run(parentId, account.sub, account.email, now);
-  audit(db, now, { kind: "parent", parentId }, "parent.google_linked", { detail: { email: account.email } });
+  return audit(db, now, { kind: "parent", parentId }, "parent.google_linked", { detail: { email: account.email, ...(browser ? { browser } : {}) } });
 }
 
 /** After a sign-in: the account's address as Google says it now, for Settings. */
@@ -453,32 +453,32 @@ export async function joinWithGoogle(
 }
 
 /**
- * Connect Google, from a signed-in parent's Settings: "linked", or why not: the account is linked
- * to this parent already ("already") or to another, in any family ("theirs"), or this parent has
- * one ("has_one").
+ * Connect Google, from a signed-in parent's Settings, on `browser` (auth/browsers.ts): the activity
+ * log's entry once it's linked (every parent hears of it, auth/signins.ts), or why not: the account
+ * is linked to this parent already ("already") or to another, in any family ("theirs"), or this
+ * parent has one ("has_one").
  */
-export function connectGoogle(server: ServerDb, db: DB, now: number, parentId: string, account: GoogleIdentity): "linked" | "already" | "theirs" | "has_one" {
+export function connectGoogle(server: ServerDb, db: DB, now: number, parentId: string, account: GoogleIdentity, browser: string): { entryId: number } | "already" | "theirs" | "has_one" {
   return db.transaction(() => {
     const family = familyOf.googleAccount(server, account.sub);
     if (family) return family.id === db.familyId && parentWithGoogle(db, account.sub)?.id === parentId ? "already" : "theirs";
     if (googleAccountOf(db, parentId)) return "has_one";
-    link(db, now, parentId, account);
-    return "linked";
+    return { entryId: link(db, now, parentId, account, browser) };
   }).immediate();
 }
 
 /**
- * Disconnect Google, from a parent's Settings: the account it was, in the activity log, or null
- * when there was none. Refused ("no_password") for a parent with no password of their own, who
- * would have no way to sign in.
+ * Disconnect Google, from a parent's Settings, on `browser`: the account it was and its line in the
+ * activity log, or null when there was none. Refused ("no_password") for a parent with no password
+ * of their own, who would have no way to sign in.
  */
-export function disconnectGoogle(db: DB, now: number, parentId: string): GoogleAccount | "no_password" | null {
+export function disconnectGoogle(db: DB, now: number, parentId: string, browser: string): { account: GoogleAccount; entryId: number } | "no_password" | null {
   return db.transaction(() => {
     const account = googleAccountOf(db, parentId);
     if (!account) return null;
     if (!hasPassword(db, parentId)) return "no_password";
     db.prepare("DELETE FROM google_accounts WHERE family_id = @family AND parent_id = ?").run(parentId);
-    audit(db, now, { kind: "parent", parentId }, "parent.google_unlinked", { detail: { email: account.email } });
-    return account;
+    const entryId = audit(db, now, { kind: "parent", parentId }, "parent.google_unlinked", { detail: { email: account.email, browser } });
+    return { account, entryId };
   }).immediate();
 }

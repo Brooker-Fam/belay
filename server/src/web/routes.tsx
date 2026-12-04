@@ -35,7 +35,7 @@ import {
   usernameTaken,
 } from "../auth/parents.js";
 import { browserKind } from "../auth/browsers.js";
-import { signedIn } from "../auth/signins.js";
+import { signedIn, wayInChanged } from "../auth/signins.js";
 import { familiesNow, logFull, signUp, signupLinkValid, signupPath, signupState, signupWait, signupWaitWords } from "../auth/signup.js";
 import { newId } from "../crypto.js";
 import { type DB, familyDb } from "../db.js";
@@ -1481,12 +1481,16 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     const problem = passwordProblem(password, repeat);
     if (problem) return settingsPage(c, { error: problem }, 400);
     await setPassword(db, session.parent.id, password);
+    // A way in that outlasts this session: every parent hears of it (auth/signins.ts).
+    const browser = browserKind(c.req.header("user-agent"));
     if (!changing) {
-      audit(db, deps.now(), { kind: "parent", parentId: session.parent.id }, "parent.password_set");
+      const entryId = audit(db, deps.now(), { kind: "parent", parentId: session.parent.id }, "parent.password_set", { detail: { browser } });
+      wayInChanged(deps, db, { kind: "password_set", browser }, session.parent, entryId);
       return c.redirect("/settings?saved=password_set#your-password");
     }
     endAllSessions(db, session.parent.id, session.idHash);
-    audit(db, deps.now(), { kind: "parent", parentId: session.parent.id }, "parent.password_changed");
+    const entryId = audit(db, deps.now(), { kind: "parent", parentId: session.parent.id }, "parent.password_changed", { detail: { browser } });
+    wayInChanged(deps, db, { kind: "password_changed", browser }, session.parent, entryId);
     return c.redirect("/settings?saved=password");
   });
 
@@ -1587,7 +1591,9 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     const now = deps.now();
     const parentId = me(c).parent.id;
     const { token } = createPersonalToken(db, now, parentId, name, `${config.publicUrl}/mcp`);
-    audit(db, now, { kind: "parent", parentId }, "token.created", { detail: { name } });
+    const browser = browserKind(c.req.header("user-agent"));
+    const entryId = audit(db, now, { kind: "parent", parentId }, "token.created", { detail: { name, browser } });
+    wayInChanged(deps, db, { kind: "token_made", token: name, browser }, me(c).parent, entryId);
     return render(
       c,
       <ShownOncePage
@@ -1611,8 +1617,11 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     if (problem) return settingsPage(c, { error: problem }, 400);
     const now = deps.now();
     const parentId = me(c).parent.id;
+    // The same browser again (its button pressed twice) is no new way in; one another parent had moves to this one.
+    const again = listSubscriptions(db, parentId).some((b) => b.endpoint === input.endpoint);
     const saved = saveSubscription(db, now, parentId, input, browserName(c.req.header("user-agent"), input.endpoint));
-    audit(db, now, { kind: "parent", parentId }, "push.subscribed", { detail: { browser: saved.name } });
+    const entryId = audit(db, now, { kind: "parent", parentId }, "push.subscribed", { detail: { browser: saved.name } });
+    if (!again) wayInChanged(deps, db, { kind: "notifications_on", browser: saved.name }, me(c).parent, entryId);
     return c.redirect("/settings?saved=push_on#notifications");
   });
 

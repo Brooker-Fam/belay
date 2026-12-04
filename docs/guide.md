@@ -228,7 +228,11 @@ their own requests, unblock apps, end a pause. Let the password manager fill it 
 typing it where they can see, and don't sign in on their phone. Belay tells every parent at once
 about each new sign-in, on the browsers with notifications on (Settings → Notifications), saying
 when and on what kind of browser: one you didn't make means someone has your password. Sign that
-browser out in Settings → Your account, and change your password.
+browser out in Settings → Your account, and change your password. It tells you the same way when
+a browser you're signed in on adds a way in that would outlast it: a Google account connected, a
+password chosen or changed, an AI app or a personal access token, or notifications on another
+browser. One you didn't make means someone used a browser you're signed in on: undo it where the
+notice opens, and sign out any browser you don't know.
 
 ### Signing in with Google, if you'd like
 

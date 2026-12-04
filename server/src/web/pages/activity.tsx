@@ -72,14 +72,15 @@ function what(e: AuditEntry, tz: string): string {
       return `signed out one of their browsers: ${str(d.browser) || "one from before Belay noted which"}`;
     case "parent.signed_out_everywhere":
       return "signed out on every browser";
+    // These four, a personal access token's and a browser's notifications told every parent too (auth/signins.ts's wayInChanged).
     case "parent.password_changed":
-      return "changed their password";
+      return `changed their password${on}`;
     case "parent.password_set":
-      return "chose a password (until then they signed in only with Google)";
+      return `chose a password${on} (until then they signed in only with Google)`;
     case "parent.google_linked":
-      return `connected the Google account ${str(d.email) || "(no address)"}, to sign in with`;
+      return `connected the Google account ${str(d.email) || "(no address)"}${on}, to sign in with`;
     case "parent.google_unlinked":
-      return `disconnected the Google account ${str(d.email) || "(no address)"}: it no longer signs in`;
+      return `disconnected the Google account ${str(d.email) || "(no address)"}${on}: it no longer signs in`;
     case "parent.password_reset":
       return `reset the password of ${str(d.username) || "a parent"} (from the command line)`;
     case "family.disabled":
@@ -157,7 +158,7 @@ function what(e: AuditEntry, tz: string): string {
     case "caregiver.limited":
       return `was refused: they tried to ${d.what === "checks" ? "check where the phone is" : "pause or lock the phone"} more than ${str(d.limit)} times in an hour${device}`;
     case "token.created":
-      return `made a personal access token, "${str(d.name)}"`;
+      return `made a personal access token, "${str(d.name)}"${on}`;
     case "token.revoked":
       return `revoked the personal access token "${str(d.name)}"`;
     case "chat.consented":

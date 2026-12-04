@@ -32,7 +32,7 @@ import {
   takeFlow,
 } from "../auth/google.js";
 import { createSession, inviteValid, setupTokenValid } from "../auth/parents.js";
-import { signedIn } from "../auth/signins.js";
+import { signedIn, wayInChanged } from "../auth/signins.js";
 import { familiesNow, signupPath, signupState, signupWait, signupWaitWords } from "../auth/signup.js";
 import { safeEqual, sha256 } from "../crypto.js";
 import { type DB, familyDb } from "../db.js";
@@ -336,8 +336,13 @@ export function googleWebRoutes(deps: Deps, h: GoogleWebHelpers): Hono<WebEnv> {
         }
         const refused = onThePhone(db);
         if (refused) return refused;
-        const result = connectGoogle(deps.server, db, now, me.parent.id, account);
-        if (result === "linked") return c.redirect("/settings?saved=google_connected#google");
+        const browser = browserKind(c.req.header("user-agent"));
+        const result = connectGoogle(deps.server, db, now, me.parent.id, account, browser);
+        if (typeof result === "object") {
+          // A way in that outlasts the session it was made from: every parent hears of it (auth/signins.ts).
+          wayInChanged(deps, db, { kind: "google_linked", browser }, me.parent, result.entryId);
+          return c.redirect("/settings?saved=google_connected#google");
+        }
         if (result === "already") return c.redirect("/settings?saved=google_already#google");
         return h.message(
           c,
@@ -423,9 +428,14 @@ export function googleAccountRoutes(deps: Deps, problem: (c: WebContext, error: 
   }
 
   app.post("/settings/google/disconnect", (c) => {
-    const result = disconnectGoogle(fam(c), deps.now(), me(c).parent.id);
+    const db = fam(c);
+    const parent = me(c).parent;
+    const browser = browserKind(c.req.header("user-agent"));
+    const result = disconnectGoogle(db, deps.now(), parent.id, browser);
     if (result === "no_password") return problem(c, "Choose a password first (below), so you can still sign in without Google. Then disconnect it.");
-    return c.redirect(result ? "/settings?saved=google_disconnected#google" : "/settings#account");
+    if (!result) return c.redirect("/settings#account");
+    wayInChanged(deps, db, { kind: "google_unlinked", browser }, parent, result.entryId);
+    return c.redirect("/settings?saved=google_disconnected#google");
   });
 
   return app;

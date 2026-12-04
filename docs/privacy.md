@@ -365,7 +365,9 @@ server turned the chat on, and makes only four kinds of outbound request:
   last backup failed"): no phone's or app's name, and nothing the kid wrote. A help request's
   notice carries the kid's words, and an arrival's the place's name, encrypted like the rest;
   never coordinates. A sign-in's notice carries who signed in, the kind of browser and the time,
-  never the address it came from;
+  never the address it came from; so does a new way in's (a Google account connected, a
+  password, an AI app's name, a personal access token's name, notifications on a browser), never
+  a Google account's address;
 - only if the family turned on [Sign in with Google](server.md#sign-in-with-google), and only
   when a parent signs in with it: a request to Google's token endpoint to confirm the sign-in,
   carrying the one-time code Google gave the parent's browser, the family's own Google client and
@@ -405,7 +407,9 @@ sends outside the family's server, and the parent page says so where you choose 
   caregiver's, is in the activity log with the kind of browser it was on, as the browser says
   ("Chrome on Android": a few of Belay's own words from its User-Agent, never the User-Agent
   itself), and goes to every parent's browsers at once, as a notice with who, that kind of
-  browser and the time. A parent's sessions keep that kind too, for the list of where they're
+  browser and the time; so does each lasting way in a signed-in browser adds (a Google account,
+  a password, an AI app, a personal access token, notifications on a browser). A parent's
+  sessions keep that kind too, for the list of where they're
   signed in in Settings. The address a request comes from (its IP address) is used only for the
   server's rate limits (sign-in attempts, enrollment codes, AI apps' registrations and tokens), in
   its memory, and is never kept: not in the activity log, not in a session, not in a notice (the

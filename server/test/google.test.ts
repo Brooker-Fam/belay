@@ -494,13 +494,15 @@ describe("connecting an AI app, signed in with Google", () => {
     });
     expect(token.status).toBe(200);
     expect(((await token.json()) as { access_token: string }).access_token).toMatch(/^belay_at_/);
-    // The sign-in was to connect an AI app, with Google: the notice and the activity log say so.
+    // The sign-in was to connect an AI app, with Google: the notice and the activity log say so;
+    // then the connection itself, made (auth/signins.ts's wayInChanged).
     await vi.waitFor(() => {
-      expect(samBrowser.notices()).toHaveLength(1);
+      expect(samBrowser.notices()).toHaveLength(2);
     });
-    expect(samBrowser.notices()[0]?.body).toBe(
+    expect(samBrowser.notices().map((n) => n.body)).toEqual([
       `Sam signed in with Google on Chrome on Android to connect an AI app (${AT}). If that wasn't you, sign that browser out in Settings, disconnect any AI app you don't know, and change your Google account's password.`,
-    );
+      `You connected the AI app “Inspector” to Belay (${AT}). If that wasn't you, disconnect it and sign out any browser you don't know, in Settings.`,
+    ]);
     expect(entries(t).find((e) => e.action === "parent.signed_in")).toMatchObject({ detail: { browser: "Chrome on Android", with: "google", to: "connect_ai" } });
     expect(await words(await b.get("/activity"))).toContain("signed in with Google on Chrome on Android, to connect an AI app");
   });
@@ -567,6 +569,84 @@ describe("Settings: Connect Google and Disconnect Google", () => {
     expect(forged.status).not.toBe(303);
   });
 
+  it("tells every parent at once: Connect Google and a first password urgently, Disconnect Google not, never the account's address", async () => {
+    const { t, google } = family();
+    const sam = await setUpAsSam(t, google);
+    const alex = await alexSignedIn(t);
+    const samBrowser = browserFor(t, sam.id, () => google.fetch.mock.calls);
+    const alexBrowser = browserFor(t, alex.parent.id, () => google.fetch.mock.calls);
+    const pushed = () => [...samBrowser.notices(), ...alexBrowser.notices()];
+
+    // Alex connects their Google account: a way in that outlasts the session it was made from.
+    expect((await throughGoogle(google, alex.b, await alex.b.post("/settings/google/connect", { _csrf: alex.csrf }), ALEX)).status).toBe(302);
+    const linked = entries(t)[0];
+    expect(linked).toMatchObject({ action: "parent.google_linked", detail: { email: ALEX.email, browser: "Chrome on Android" } });
+    await vi.waitFor(() => {
+      expect(pushed()).toHaveLength(2);
+    });
+    expect(alexBrowser.notices()).toEqual([
+      {
+        title: "Belay: Google connected",
+        body: `You connected a Google account to sign in to Belay, on Chrome on Android (${AT}). If that wasn't you, disconnect it and sign out any browser you don't know, in Settings.`,
+        url: "/settings#google",
+        urgent: true,
+        urgency: "high",
+      },
+    ]);
+    expect(samBrowser.notices()).toEqual([
+      {
+        title: "Belay: Google connected",
+        body: `Alex connected a Google account to sign in to Belay, on Chrome on Android (${AT}). If that wasn't Alex, tell them: they can disconnect it in their Settings.`,
+        url: `/activity#entry-${linked?.id}`,
+        urgent: true,
+        urgency: "high",
+      },
+    ]);
+
+    // Sam, who signs in only with Google, chooses a password: one someone else chose, Sam couldn't change.
+    const csrf = csrfOf(await words(await sam.b.get("/settings")));
+    expect((await sam.b.post("/settings/password", { _csrf: csrf, password: PASSWORD, repeat: PASSWORD })).status).toBe(302);
+    const set = entries(t)[0];
+    expect(set).toMatchObject({ action: "parent.password_set", detail: { browser: "Chrome on Android" } });
+    await vi.waitFor(() => {
+      expect(pushed()).toHaveLength(4);
+    });
+    expect(samBrowser.notices()[1]).toEqual({
+      title: "Belay: a new password",
+      body: `You chose a password for Belay, on Chrome on Android (${AT}): it signs you in, as Google does. If that wasn't you, sign out any browser you don't know in Settings, and ask whoever runs this server to reset your password.`,
+      url: "/settings#your-password",
+      urgent: true,
+      urgency: "high",
+    });
+    expect(alexBrowser.notices()[1]).toEqual({
+      title: "Belay: a new password",
+      body: `Sam chose a password for Belay, on Chrome on Android (${AT}). If that wasn't Sam, tell them: someone else can sign in as them.`,
+      url: `/activity#entry-${set?.id}`,
+      urgent: true,
+      urgency: "high",
+    });
+
+    // Then disconnects Google: it ends a way in, so it's told too, not urgently.
+    expect((await sam.b.post("/settings/google/disconnect", { _csrf: csrf })).status).toBe(302);
+    const unlinked = entries(t)[0];
+    expect(unlinked).toMatchObject({ action: "parent.google_unlinked", detail: { email: SAM.email, browser: "Chrome on Android" } });
+    await vi.waitFor(() => {
+      expect(pushed()).toHaveLength(6);
+    });
+    expect(samBrowser.notices()[2]).toMatchObject({ title: "Belay: Google disconnected", url: "/settings#google", urgent: false, urgency: "normal" });
+    expect(alexBrowser.notices()[2]).toEqual({
+      title: "Belay: Google disconnected",
+      body: `Sam disconnected their Google account from Belay, on Chrome on Android (${AT}). If that wasn't Sam, tell them: someone else is signed in as them.`,
+      url: `/activity#entry-${unlinked?.id}`,
+      urgent: false,
+      urgency: "normal",
+    });
+    // No account's address in a notice (a lock screen shows it): the activity line has it, behind a sign-in.
+    expect(JSON.stringify(pushed())).not.toContain("@example");
+    expect(await words(await sam.b.get("/activity"))).toContain(`connected the Google account ${ALEX.email} on Chrome on Android, to sign in with`);
+    cleanLogs(t, ALEX.email);
+  });
+
   it("won't disconnect a parent's only way in: they choose a password first, then it disconnects", async () => {
     const { t, google } = family();
     const sam = await setUpAsSam(t, google);
@@ -602,7 +682,7 @@ describe("Settings: Connect Google and Disconnect Google", () => {
     expect(disconnected.headers.get("location")).toBe("/settings?saved=google_disconnected#google");
     expect(linkOf(t, SAM.sub)).toBeUndefined();
     expect(entries(t)[0]).toMatchObject({ action: "parent.google_unlinked", parentId: sam.id, detail: { email: SAM.email } });
-    expect(await words(await sam.b.get("/activity"))).toContain(`disconnected the Google account ${SAM.email}: it no longer signs in`);
+    expect(await words(await sam.b.get("/activity"))).toContain(`disconnected the Google account ${SAM.email} on Chrome on Android: it no longer signs in`);
     // The account no longer signs anyone in.
     const b = browser(t, CHROME_ANDROID, "203.0.113.48");
     expect((await throughGoogle(google, b, await b.post("/login/google", { next: "/" }), SAM)).status).toBe(403);

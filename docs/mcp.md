@@ -34,7 +34,8 @@ AI app's provider.
    in on Chrome on a Mac to connect an AI app"), so a connection made with your password by
    someone else shows up ([server.md](server.md#notifications)).
 3. The consent screen names the app (Claude, at claude.ai) and what it may read. Choose
-   Connect.
+   Connect. Once Claude has its token, every parent gets a notice that you connected it, as for
+   every lasting way in: a connection made in a browser you'd left signed in shows up too.
 
 The connector then works in Claude on the web, the desktop app and the phone app. Each
 parent connects with their own account, and the activity log shows which parent's

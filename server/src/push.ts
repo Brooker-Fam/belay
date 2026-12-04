@@ -247,7 +247,8 @@ export function browserName(userAgent: string | undefined, endpoint: string): st
  * screen until the parent acts on it. The service worker shows one notice per page, the newest
  * (`sw.js`'s tag: the page, a request's own card counted as the Requests page), so a notice that
  * must never be replaced by a later one opens a page of its own: a sign-in's opens its own browser
- * in Settings, or its own line on the Activity page (auth/signins.ts).
+ * in Settings, or its own line on the Activity page (auth/signins.ts). A change to a parent's ways
+ * in opens that line too, or for the parent themself the place in Settings that undoes it.
  */
 export interface Notice {
   title: string;
@@ -261,6 +262,10 @@ export interface Notice {
     | "/proposals"
     | "/settings"
     | `/settings#browser-${string}`
+    | "/settings#google"
+    | "/settings#your-password"
+    | "/settings#ai"
+    | "/settings#notifications"
     | `/activity#entry-${number}`
     | `/devices/${string}`
     | "/care"

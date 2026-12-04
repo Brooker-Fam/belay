@@ -12,8 +12,8 @@ import type { FC } from "hono/jsx";
 import { audit } from "../audit.js";
 import { browserKind } from "../auth/browsers.js";
 import { GOOGLE_ORIGIN } from "../auth/google.js";
-import { checkPassword, createSession, loadSession } from "../auth/parents.js";
-import { signedIn } from "../auth/signins.js";
+import { checkPassword, createSession, getParent, loadSession } from "../auth/parents.js";
+import { signedIn, wayInChanged } from "../auth/signins.js";
 import { pkceChallenge, randomToken, safeEqual, sha256 } from "../crypto.js";
 import { type DB, familyDb } from "../db.js";
 import { FAMILY_OFF, familyOf, serverTimezone } from "../tenancy.js";
@@ -434,7 +434,9 @@ export function oauthRoutes(deps: Deps, assets: Assets): Hono<{ Bindings: Bindin
     if (family.disabled) return fail("invalid_grant", FAMILY_OFF);
     const db = familyDb(deps.server, family.id);
 
-    return db.transaction(() => {
+    // An AI app connected: every parent hears of it once the connection is made (auth/signins.ts).
+    let connected = null as { parentId: string; app: string; entryId: number } | null;
+    const answer = db.transaction(() => {
       const row = db
         .prepare<
           [string],
@@ -476,9 +478,14 @@ export function oauthRoutes(deps: Deps, assets: Assets): Hono<{ Bindings: Bindin
         refreshAllowed,
       });
       db.prepare("UPDATE oauth_codes SET used_at = ?, grant_id = ? WHERE oauth_codes.family_id = @family AND code_hash = ?").run(now, grantId, sha256(code));
-      audit(db, now, { kind: "parent", parentId: row.parent_id }, "ai.connected", { detail: { client: row.client_name } });
-      return c.json(issueTokens(db, now, { id: grantId, refreshAllowed, scope: SCOPE }));
+      const entryId = audit(db, now, { kind: "parent", parentId: row.parent_id }, "ai.connected", { detail: { client: row.client_name } });
+      const tokens = issueTokens(db, now, { id: grantId, refreshAllowed, scope: SCOPE });
+      connected = { parentId: row.parent_id, app: row.client_name, entryId };
+      return c.json(tokens);
     }).immediate();
+    const parent = connected ? getParent(db, connected.parentId) : null;
+    if (connected && parent) wayInChanged(deps, db, { kind: "ai_connected", app: connected.app }, parent, connected.entryId);
+    return answer;
   });
 
   return app;

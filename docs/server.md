@@ -647,6 +647,15 @@ Settings, or its line on the Activity page), so a later notice never takes its p
 screen. Never the address it came from (the second bypass audit's B1). Settings → Your account
 lists the browsers you're signed in on, with the kind of each and Sign out for each.
 
+**A new way in**, made from a browser that's signed in already, goes to every parent's browsers
+the same way, since signing that browser out wouldn't end it: a Google account connected
+(Connect Google), a password chosen or changed, an AI app connected (once it has its token, not
+when it refreshes one), a personal access token made, and notifications turned on in a browser
+(not the same browser again). Like `Sam changed their Belay password on Chrome on Android (…)`,
+with what to do if it wasn't them: your own opens the place in Settings that undoes it, the
+other parents' its line on the Activity page. Disconnect Google goes too, not urgently. No Google
+account's address, which a lock screen would show: the activity line has it.
+
 **Arrivals and departures** (Phase 4), for a place a parent asked to hear about:
 `Sam's phone arrived at School`, with the time when the phone sent it late, at most one per
 place and direction every 10 minutes. It opens the phone's Location page.
