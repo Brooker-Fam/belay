@@ -181,6 +181,10 @@ From then on the fly.dev and `www` names send visitors on to it (`BELAY_REDIRECT
 workflow again by hand once the records are in. If you sign in with Google, add
 `https://<your domain>/auth/google/callback` to the OAuth client's redirect URIs too.
 
+**The page about Belay:** `LANDING` in `.github/workflows/fly.yml` is `1` for belaykids.com, so
+visitors who aren't signed in get the page about Belay at `/` (`BELAY_LANDING`,
+[Settings](#settings)). Empty it for your own family's server, and `/` goes to sign-in.
+
 **Staying free:** after each deploy the workflow checks there's one Machine of that size, one
 1 GB volume, no dedicated IPv4 address ($2 a month) and no more than 10 certificates: it scales
 extra Machines back to one and releases a dedicated address, and fails if anything else would
@@ -232,6 +236,7 @@ HTTPS ends at Fly's proxy, so Fly can see the traffic as well as the disk.
 | `BELAY_CHAT_FAMILY_DAILY_BUDGET_MICRO` | `500000` ($0.50) | The most each family's chat may cost in a day (the family's day, in its timezone), in micro-dollars: millionths of a dollar. Then the chat says "That's the chat's limit for today." until the next day. `0` stops the chat without removing the key. Anything but a whole number counts as `0`, never as no limit, and the log says which. |
 | `BELAY_CHAT_FAMILY_MONTHLY_BUDGET_MICRO` | `5000000` ($5) | The same for each family's calendar month. |
 | `BELAY_CHAT_SERVER_MONTHLY_BUDGET_MICRO` | `10000000` ($10) | The most the chat may cost on the whole server in a calendar month (UTC), every family's together: about the most Vercel bills you for it. |
+| `BELAY_LANDING` | off | `1` shows a page about Belay at `/` to anyone not signed in, as belaykids.com does: what Belay is, how it works, what the kid's phone shows, what it keeps, questions, and a small belay game, all from the server's own files, with no cookies and nothing from other sites. A parent signed in still gets the Phones page at `/`. Where [sign-up](#signing-up) is on, its page moves to `/signup`, and the page's buttons lead there while a family can sign up; otherwise (closed, full, or before you've set up your own family) they lead to sign-in. A family's own server leaves it off. |
 | `BELAY_DEMO_BANNER` | off | Only `npm run demo` sets it ([demo.md](demo.md)): `1` puts "Demo: a made-up family. Nothing here is real." on every page, and only on a database the demo made (its own mark in the settings), so set on a real family's server by mistake it shows nothing. It changes nothing else. |
 
 The family's timezone, the silent threshold, what AI apps and the chat may read, how long screen time,
@@ -535,6 +540,10 @@ invitation, the page says to ask you for a link, and `signup-link` makes one:
 ```bash
 docker compose exec belay node dist/cli.js signup-link    # a link that starts one family, once, for 7 days
 ```
+
+With `BELAY_LANDING=1`, the server's address is the page about Belay instead, and the sign-up
+page, the same in every other way, is at `/signup`: the page's **Sign up** buttons lead there,
+as does "New here?" on the sign-in page.
 
 A new family's parent lands on their Phones page, with Getting started, and goes on as any
 family does ([guide.md](guide.md#on-a-server-someone-else-runs)): a second parent joins with an

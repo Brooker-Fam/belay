@@ -33,7 +33,7 @@ import {
 } from "../auth/google.js";
 import { createSession, inviteValid, setupTokenValid } from "../auth/parents.js";
 import { signedIn } from "../auth/signins.js";
-import { familiesNow, signupState, signupWait, signupWaitWords } from "../auth/signup.js";
+import { familiesNow, signupPath, signupState, signupWait, signupWaitWords } from "../auth/signup.js";
 import { safeEqual, sha256 } from "../crypto.js";
 import { type DB, familyDb } from "../db.js";
 import type { Deps } from "../deps.js";
@@ -204,7 +204,7 @@ export function googleWebRoutes(deps: Deps, h: GoogleWebHelpers): Hono<WebEnv> {
       case "invite":
         return { href: "/login", label: "Open your invite link again, or sign in" };
       case "signup":
-        return { href: "/", label: "Back to sign-up" };
+        return { href: signupPath(config), label: "Back to sign-up" };
       case "connect":
         return { href: "/settings#google", label: "Back to Settings" };
     }

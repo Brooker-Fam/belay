@@ -11,6 +11,9 @@ name: Fly.io
 # https://<DOMAIN> answers as this server; until then the fly.dev address stays the one in use.
 # Once moved, the fly.dev and www names send visitors on to it (BELAY_REDIRECT_FROM).
 #
+# With LANDING set to 1, visitors who aren't signed in get the page about Belay at / (BELAY_LANDING),
+# as belaykids.com shows it. Empty it for your own family's server: / then goes to sign-in.
+#
 # This repository's Actions logs are public: the server's own log (with its one-time setup link)
 # is never printed here, and any setup link in flyctl's output is hidden.
 #
@@ -44,6 +47,9 @@ jobs:
       # The family's domain, with its DNS pointing at the app (docs/server.md, Option 4). Empty:
       # the fly.dev address only.
       DOMAIN: belaykids.com
+      # "1": the page about Belay at / for visitors who aren't signed in (BELAY_LANDING; docs/server.md,
+      # Settings). Empty: / goes to sign-in, as on any family's server.
+      LANDING: "1"
       REGION: iad
       FLYCTL_VERSION: 0.5.26
     steps:
@@ -175,10 +181,13 @@ jobs:
           set -euo pipefail
           # One Machine only (--ha=false: Fly would start two, past the free $5). Any setup link
           # in flyctl's output (it can show the server's log when a deploy fails) is hidden.
-          # BELAY_REDIRECT_FROM is set for this release only, so it goes when the domain does.
+          # BELAY_REDIRECT_FROM is set for this release only, so it goes when the domain does, and
+          # BELAY_LANDING likewise, so emptying LANDING takes the page about Belay away.
           redirect=()
           if [ -n "$REDIRECT" ]; then redirect=(--env "BELAY_REDIRECT_FROM=$REDIRECT"); fi
-          flyctl deploy --app "$APP" --ha=false --local-only --yes "${redirect[@]}" 2>&1 |
+          landing=()
+          if [ -n "$LANDING" ]; then landing=(--env "BELAY_LANDING=$LANDING"); fi
+          flyctl deploy --app "$APP" --ha=false --local-only --yes "${redirect[@]}" "${landing[@]}" 2>&1 |
             sed -E 's#(/setup\?token=)[A-Za-z0-9_-]+#\1[hidden: see the log in Fly'"'"'s dashboard]#g'
 
       - name: Stay inside Fly's free $5 a month

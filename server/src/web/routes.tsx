@@ -36,7 +36,7 @@ import {
 } from "../auth/parents.js";
 import { browserKind } from "../auth/browsers.js";
 import { signedIn } from "../auth/signins.js";
-import { familiesNow, logFull, signUp, signupLinkValid, signupState, signupWait, signupWaitWords } from "../auth/signup.js";
+import { familiesNow, logFull, signUp, signupLinkValid, signupPath, signupState, signupWait, signupWaitWords } from "../auth/signup.js";
 import { newId } from "../crypto.js";
 import { type DB, familyDb } from "../db.js";
 import type { Deps } from "../deps.js";
@@ -434,11 +434,13 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
 
   /** Whether the landing page has sign-up (BELAY_SIGNUP open or invite): the sign-in page links it. */
   const hosting = config.signup !== "closed";
+  /** The sign-in page's link to sign-up, where there is one. */
+  const signupLink = hosting ? signupPath(config) : null;
 
   app.get("/login", (c) => {
     if (c.var.session) return c.redirect(safeNext(c.req.query("next")));
     if (serverParentCount(deps.server) === 0) return message(c, "Belay isn't set up yet", "Open the setup link from the server's log to create the first parent account.");
-    return render(googlePage(c), <LoginPage view={view(c)} next={safeNext(c.req.query("next"))} google={google} signup={hosting} />);
+    return render(googlePage(c), <LoginPage view={view(c)} next={safeNext(c.req.query("next"))} google={google} signup={signupLink} />);
   });
 
   app.post("/login", async (c) => {
@@ -452,7 +454,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     );
     if (limited) {
       c.header("Retry-After", String(limited.retryAfterSeconds));
-      return render(googlePage(c), <LoginPage view={view(c)} username={username} next={next} google={google} signup={hosting} error="Too many tries. Wait 15 minutes, then try again." />, 429);
+      return render(googlePage(c), <LoginPage view={view(c)} username={username} next={next} google={google} signup={signupLink} error="Too many tries. Wait 15 minutes, then try again." />, 429);
     }
     // The username's family (usernames are the whole server's, tenancy.ts), and the password
     // checked within it. An unknown username takes as long as a wrong password.
@@ -462,7 +464,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     if (!parent || !db) {
       deps.limits.loginPerClient.hit(client);
       deps.limits.loginPerUser.hit(username.toLowerCase());
-      return render(googlePage(c), <LoginPage view={view(c)} username={username} next={next} google={google} signup={hosting} error="That username and password don't match." />, 401);
+      return render(googlePage(c), <LoginPage view={view(c)} username={username} next={next} google={google} signup={signupLink} error="That username and password don't match." />, 401);
     }
     // Only someone who knows the password learns that the operator turned the family off.
     if (family?.disabled) return message(c, "Belay is turned off", FAMILY_OFF, 403);
@@ -544,7 +546,11 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   // On a server for one family (closed, the default) none of these paths exist, as before. After
   // Google's routes, so /signup/google is theirs, not a sign-up link's.
 
-  if (hosting) {
+  if (hosting && config.landing) {
+    // The page about Belay has `/` (BELAY_LANDING, web/landing.tsx), so sign-up is a page of its
+    // own, where that page's buttons lead; a parent signed in goes to their Phones page.
+    app.get("/signup", (c) => (c.var.session ? c.redirect("/") : signupPage(c)));
+  } else if (hosting) {
     // The landing page is `/` for someone not signed in; a parent signed in gets their Phones page.
     app.get(
       "/",
@@ -557,7 +563,9 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
       }),
     );
     app.get("/signup", (c) => c.redirect("/"));
+  }
 
+  if (hosting) {
     const linkGone = (c: WebContext) =>
       message(c, "This sign-up link doesn't work", "It was used already, or it expired. Ask whoever runs this server for a new one.", 400, { href: "/login", label: "Sign in" });
 

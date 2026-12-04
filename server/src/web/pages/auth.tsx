@@ -132,14 +132,14 @@ export const SetupPage: FC<{ view: View; token: string; error?: string; values?:
   );
 };
 
-/** `signup`: the server hosts families (BELAY_SIGNUP open or invite), so its landing page has sign-up. */
-export const LoginPage: FC<{ view: View; error?: string; username?: string; next?: string; google?: boolean; signup?: boolean }> = ({
+/** `signup`: where sign-up is (auth/signup.ts's signupPath), on a server that hosts families (BELAY_SIGNUP open or invite). */
+export const LoginPage: FC<{ view: View; error?: string; username?: string; next?: string; google?: boolean; signup?: string | null }> = ({
   view,
   error,
   username,
   next,
   google = false,
-  signup = false,
+  signup = null,
 }) => (
   <Layout view={view} title="Sign in" narrow>
     <h1>Sign in to Belay</h1>
@@ -163,7 +163,7 @@ export const LoginPage: FC<{ view: View; error?: string; username?: string; next
     </form>
     {signup && (
       <p class="small">
-        New here? <a href="/">Start your family's Belay</a>.
+        New here? <a href={signup}>Start your family's Belay</a>.
       </p>
     )}
     <p class="muted small">Forgot your password? Whoever runs the server can reset it (see docs/server.md).</p>
