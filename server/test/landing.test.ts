@@ -7,7 +7,8 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { type Config, loadConfig } from "../src/config.js";
+import { CHAT_BUDGET_DEFAULTS, type Config, loadConfig } from "../src/config.js";
+import { DEFAULT_CHAT_MODEL } from "../src/chat/prices.js";
 import { KID_NAMES, newRoute } from "../src/web/landing/route.js";
 import { PITCHES, REPO } from "../src/web/landing/page.js";
 import { ROBOTS } from "../src/web/landing.js";
@@ -42,6 +43,20 @@ describe("BELAY_LANDING", () => {
 });
 
 describe("the page about Belay", () => {
+  it("says what Belay's chat sends only on a server that has it, and otherwise that the server calls no AI", async () => {
+    const without = await words(await get(on(), "/"));
+    expect(without).toContain("Belay's server never calls an AI itself.");
+    expect(without).toContain("The server never calls an AI and never sends your family's data anywhere in readable form.");
+    expect(without).not.toContain("AI Gateway");
+    const chat = { apiKey: "made-up-key", model: DEFAULT_CHAT_MODEL, budgets: { ...CHAT_BUDGET_DEFAULTS } };
+    const withChat = await words(await get(on({ chat }), "/"));
+    expect(withChat).toContain("Ask Belay's chat, your own AI app, or neither");
+    expect(withChat).toContain("goes to its AI model through Vercel's AI Gateway, which must keep none of it and train on none of it.");
+    expect(withChat).toContain("except to the chat's AI model once a parent turns the chat on.");
+    expect(withChat).not.toContain("never calls an AI");
+    expect(withChat).not.toContain("made-up-key");
+  });
+
   it("is / for GET and HEAD without a session cookie", async () => {
     const t = on();
     const res = await get(t, "/");

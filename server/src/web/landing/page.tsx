@@ -22,6 +22,8 @@ export interface LandingView {
   signup: { state: SignupState; operator: string | null };
   /** The operator's privacy policy and terms (BELAY_PRIVACY_URL, BELAY_TERMS_URL), when they're set. */
   legal: { privacy: string | null; terms: string | null };
+  /** Whether this server has Belay's chat (an AI Gateway key, config.ts): the page says what it sends only then. */
+  chat: boolean;
 }
 
 /**
@@ -352,18 +354,22 @@ const Help: FC = () => (
   </section>
 );
 
-const Ai: FC<{ kid: string }> = ({ kid }) => (
+const Ai: FC<{ kid: string; chat: boolean }> = ({ kid, chat }) => (
   <section class="ld-pitch ld-split" id="ai" aria-labelledby="ai-title">
     <div class="ld-split-text">
       <PitchLabel id="ai" tape="orange" />
-      <h2 id="ai-title">Works with your own AI app, like Claude, or none</h2>
+      <h2 id="ai-title">{chat ? "Ask Belay's chat, your own AI app, or neither" : "Works with your own AI app, like Claude, or none"}</h2>
       <p class="bl-lede">
-        Everything is on your parent page. If you like, connect your own AI app, like Claude, and ask it things like “what did they install this week, and
-        is it OK?”
+        {chat
+          ? "Everything is on your parent page. If you like, turn on Belay's chat there, or connect your own AI app, like Claude, and ask things like “what did they install this week, and is it OK?”"
+          : "Everything is on your parent page. If you like, connect your own AI app, like Claude, and ask it things like “what did they install this week, and is it OK?”"}
       </p>
       <p>
         It reads only the kinds of data you allow. It can tighten a rule, like blocking an app or pausing the phone, but anything that loosens a rule waits
-        until a parent taps Approve. Belay's server never calls an AI itself.
+        until a parent taps Approve.{" "}
+        {chat
+          ? "The chat is off until a parent turns it on: then what you type, and what it reads for you, goes to its AI model through Vercel's AI Gateway, which must keep none of it and train on none of it. It has a small budget a day and a month, and stops there."
+          : "Belay's server never calls an AI itself."}
       </p>
       <p class="ld-aside">In climbing, beta is advice about a route. Your AI app can spray all the beta it likes. It never holds the rope.</p>
     </div>
@@ -451,7 +457,7 @@ const Kid: FC<{ kid: string }> = ({ kid }) => (
   </section>
 );
 
-const Privacy: FC = () => (
+const Privacy: FC<{ chat: boolean }> = ({ chat }) => (
   <section class="ld-pitch" id="privacy" aria-labelledby="privacy-title">
     <div class="ld-split ld-split-tight">
       <div class="ld-split-text">
@@ -470,16 +476,17 @@ const Privacy: FC = () => (
       <li class="bl-card">
         <h3>Nothing goes out readable</h3>
         <p>
-          The server never calls an AI and never sends your family's data anywhere in readable form. It only reaches out for an AI app's public details,
-          when you connect one; for end-to-end encrypted notifications to your own browser; and, if you sign in with Google, to Google, to confirm each
-          sign-in.
+          {chat
+            ? "The server never sends your family's data anywhere in readable form, except to the chat's AI model once a parent turns the chat on. Otherwise it only reaches out for an AI app's public details, when you connect one; for end-to-end encrypted notifications to your own browser; and, if you sign in with Google, to Google, to confirm each sign-in."
+            : "The server never calls an AI and never sends your family's data anywhere in readable form. It only reaches out for an AI app's public details, when you connect one; for end-to-end encrypted notifications to your own browser; and, if you sign in with Google, to Google, to confirm each sign-in."}
         </p>
       </li>
       <li class="bl-card">
         <h3>You choose what AI reads</h3>
         <p>
-          Settings decide which kinds of data an AI app may read. What it reads goes to its maker (Anthropic, for Claude), for those kinds only. Without
-          one, nothing does.
+          {chat
+            ? "Settings decide which kinds of data an AI app, or the chat, may read. What it reads goes to its model's maker (Anthropic, for Claude), for those kinds only. Without either, nothing does."
+            : "Settings decide which kinds of data an AI app may read. What it reads goes to its maker (Anthropic, for Claude), for those kinds only. Without one, nothing does."}
         </p>
       </li>
       <li class="bl-card">
@@ -657,10 +664,10 @@ export const LandingPage: FC<{ view: LandingView }> = ({ view }) => {
             <Time kid={kid} />
             <Stages />
             <Help />
-            <Ai kid={kid} />
+            <Ai kid={kid} chat={view.chat} />
             <Rack />
             <Kid kid={kid} />
-            <Privacy />
+            <Privacy chat={view.chat} />
             <Faq view={view} />
           </div>
         </main>
