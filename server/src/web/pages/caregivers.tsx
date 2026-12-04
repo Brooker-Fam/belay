@@ -8,6 +8,7 @@ import type { FC } from "hono/jsx";
 import { CAN_WORDS, CAREGIVER_CAN, type Caregiver, DEFAULT_CAN, NAME_MAX, accessCurrent } from "../../family/caregivers/store.js";
 import type { DeviceView } from "../../family/devices.js";
 import { formatAgo, isoInZone } from "../../time.js";
+import { Icon } from "../icons.js";
 import { Csrf, Layout, Notice, PostButton, Time, type View } from "../ui.js";
 
 /** A time for a datetime-local field, in the family's zone: "2026-11-21T18:00". */
@@ -65,8 +66,19 @@ const ChoiceFields: FC<{ phones: DeviceView[]; caregiver?: Caregiver; prefix: st
 const UntilField: FC<{ view: View; id: string; value: number; label: string }> = ({ view, id, value, label }) => (
   <>
     <label for={id}>{label}</label>
-    <input id={id} type="datetime-local" name="until" required value={localInput(value, view.tz)} min={localInput(view.now, view.tz)} max={localInput(view.now + 30 * 86_400_000, view.tz)} />
-    <p class="muted small">In {view.tz}. At most 30 days from now; you can renew it before then. Their access stops at that moment by itself.</p>
+    <input
+      id={id}
+      type="datetime-local"
+      name="until"
+      required
+      value={localInput(value, view.tz)}
+      min={localInput(view.now, view.tz)}
+      max={localInput(view.now + 30 * 86_400_000, view.tz)}
+      aria-describedby={`${id}-hint`}
+    />
+    <p class="muted small hint" id={`${id}-hint`}>
+      In {view.tz}. At most 30 days from now; you can renew it before then. Their access stops at that moment by itself.
+    </p>
   </>
 );
 
@@ -83,12 +95,18 @@ export const CaregiversPage: FC<{ view: View; caregivers: Caregiver[]; phones: D
   const names = new Map(phones.map((p) => [p.id, p.name]));
   const Card: FC<{ c: Caregiver }> = ({ c }) => (
     <div class="card">
-      <div class="row spread">
-        <strong>{c.name}</strong>
+      <div class="ask-head">
+        <span class="list-icon">
+          <Icon name="people" />
+        </span>
+        <div>
+          <strong>{c.name}</strong>
+          <p class="small muted">{c.phones.map((id) => names.get(id) ?? "a phone").join(", ") || "No phone"}</p>
+        </div>
         <State view={view} caregiver={c} />
       </div>
       <p class="small">
-        {c.phones.map((id) => names.get(id) ?? "a phone").join(", ") || "No phone"} · <What caregiver={c} />
+        <What caregiver={c} />
       </p>
       <p class="small muted">
         {c.joined ? (
@@ -107,11 +125,17 @@ export const CaregiversPage: FC<{ view: View; caregivers: Caregiver[]; phones: D
   return (
     <Layout view={view} title="Caregivers">
       <h1>Caregivers</h1>
-      <p>
-        Someone looking after your kid for a while (a grandparent for a weekend, a babysitter, a coach on a trip, the other household) can have their own
-        sign-in, to see and do only what you choose here, on the phones you choose, until a time you choose. Nothing they can do loosens a rule. Your kid's
-        phone lists each one, with what they can see and do and until when.
+      <p class="muted">
+        Someone looking after your kid for a while can have their own sign-in, to see and do only what you choose here, on the phones you choose, until a
+        time you choose. Nothing they can do loosens a rule.
       </p>
+      <details class="about">
+        <summary>Who it's for, and what your kid sees</summary>
+        <ul>
+          <li>A grandparent for a weekend, a babysitter, a coach on a trip, the other household.</li>
+          <li>Your kid's phone lists each one, with what they can see and do and until when.</li>
+        </ul>
+      </details>
       {message && <Notice>{message}</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
       <h2>With access now</h2>
@@ -155,6 +179,9 @@ export const CaregiverPage: FC<{ view: View; caregiver: Caregiver; phones: Devic
   const current = accessCurrent(c, view.now);
   return (
     <Layout view={view} title={c.name}>
+      <p class="small">
+        <a href="/caregivers">Caregivers</a>
+      </p>
       <h1>{c.name}</h1>
       <p>
         <State view={view} caregiver={c} /> {c.createdBy && <span class="small muted">Added by {c.createdBy}.</span>}{" "}
