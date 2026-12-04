@@ -112,6 +112,13 @@ const PATHS = {
     </>
   ),
   moon: () => <path d="M19.5 14.6A8 8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1z" />,
+  /* Where the phone is, and the family's places. */
+  pin: () => (
+    <>
+      <path d="M12 21.25s-6.75-5.9-6.75-11.25a6.75 6.75 0 0 1 13.5 0c0 5.35-6.75 11.25-6.75 11.25z" />
+      <circle cx="12" cy="10" r="2.4" />
+    </>
+  ),
   calendar: () => (
     <>
       <rect x="4" y="5.5" width="16" height="14.5" rx="2.5" />

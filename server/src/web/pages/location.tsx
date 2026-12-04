@@ -14,8 +14,9 @@ import type { Check, CheckOutcome, PlaceEventView } from "../../family/location/
 import { LOCATION_LIMITS, LOST_MESSAGE, type FixView, type LocationSettings, type Place } from "../../family/location/store.js";
 import type { HelpView } from "../../family/requests.js";
 import { MAX_PARENT_NUMBERS, type ParentNumber } from "../../settings.js";
-import { Csrf, Layout, Notice, OnThisPage, PostButton, Time, type View } from "../ui.js";
-import { FixLine, HelpCard, type Where } from "./help.js";
+import { Icon } from "../icons.js";
+import { Csrf, EditRow, Layout, Notice, OnThisPage, PostButton, Time, type View } from "../ui.js";
+import { FixLine, HelpCard, NumberRows, type Where } from "./help.js";
 import { PhoneTabs } from "./screentime.js";
 
 export interface LocationPageData {
@@ -141,8 +142,11 @@ const SharingForm: FC<{ view: View; device: DeviceView; settings: LocationSettin
           <input type="radio" name="mode" value="periodic" checked={mode === "periodic"} /> Periodic: on a schedule, with arrivals and departures
         </label>
       </fieldset>
-      <div class="row">
-        <label for="every">Periodic: every</label>
+      <fieldset>
+        <legend>
+          <strong>Periodic</strong>
+        </legend>
+        <label for="every">Every</label>
         <select id="every" name="every">
           {EVERY.map((m) => (
             <option value={String(m)} selected={(s?.everyMinutes ?? LOCATION_LIMITS.defaultEvery) === m}>
@@ -150,23 +154,29 @@ const SharingForm: FC<{ view: View; device: DeviceView; settings: LocationSettin
             </option>
           ))}
         </select>
-        <label for="hours-start">from</label>
-        <input id="hours-start" type="time" name="hours_start" value={s?.hours?.start ?? ""} />
-        <label for="hours-end">to</label>
-        <input id="hours-end" type="time" name="hours_end" value={s?.hours?.end ?? ""} />
-      </div>
-      <p class="muted small">Leave the hours empty for all day. They're in the phone's own time; an end before the start ends the next day.</p>
+        <div class="pair">
+          <label>
+            From <input id="hours-start" type="time" name="hours_start" value={s?.hours?.start ?? ""} aria-describedby="hours-hint" />
+          </label>
+          <label>
+            To <input id="hours-end" type="time" name="hours_end" value={s?.hours?.end ?? ""} aria-describedby="hours-hint" />
+          </label>
+        </div>
+        <p class="muted small hint" id="hours-hint">
+          Leave the hours empty for all day. They're in the phone's own time; an end before the start ends the next day.
+        </p>
+      </fieldset>
       <fieldset>
         <legend>
           <strong>How the phone finds where it is</strong>
         </legend>
-        <label class="check">
-          <input type="radio" name="provider" value="gps" checked={(s?.provider ?? "gps") === "gps"} /> GPS only: the phone's own satellite receiver.
-          Private: nobody else handles the request. Slower indoors, and uses more battery for each fix.
+        <label class="check option">
+          <input type="radio" name="provider" value="gps" checked={(s?.provider ?? "gps") === "gps"} /> GPS only
+          <span class="small muted">The phone's own satellite receiver. Private: nobody else handles the request. Slower indoors, and uses more battery for each fix.</span>
         </label>
-        <label class="check">
-          <input type="radio" name="provider" value="fused" checked={s?.provider === "fused"} /> Android's combined provider ("fused"): faster, and works
-          indoors, but on a Pixel it's Google's location service that answers, under Google's own location settings.
+        <label class="check option">
+          <input type="radio" name="provider" value="fused" checked={s?.provider === "fused"} /> Android's combined provider ("fused")
+          <span class="small muted">Faster, and works indoors, but on a Pixel it's Google's location service that answers, under Google's own location settings.</span>
         </label>
         <label class="check">
           <input type="checkbox" name="fallback_fused" value="1" checked={s?.fallbackFused === true} /> When GPS finds nothing in a minute, try the
@@ -174,8 +184,11 @@ const SharingForm: FC<{ view: View; device: DeviceView; settings: LocationSettin
         </label>
       </fieldset>
       <label class="check">
-        <input type="checkbox" name="keep_on" value="1" checked={s?.keepOn === true} /> Keep location on: the kid can't turn it off in Settings
+        <input type="checkbox" name="keep_on" value="1" checked={s?.keepOn === true} aria-describedby="keep-on-hint" /> Keep location on
       </label>
+      <p class="muted small hint" id="keep-on-hint">
+        The kid can't turn it off in Settings.
+      </p>
       <p class="muted small">
         The kid always sees what's shared, how often, and every check, on Belay's screen; Android shows "Your organization allows Belay to access your
         location". Only a parent changes any of this: AI apps can't, and can't propose it.
@@ -193,22 +206,28 @@ const PlaceForm: FC<{ view: View; device: DeviceView; place?: Place; canUseFix: 
     <form class="stack" method="post" action={`/devices/${device.id}/location/places`}>
       <Csrf view={view} />
       {place && <input type="hidden" name="id" value={place.id} />}
-      <div class="row">
-        <label for={`name-${key}`}>Name</label>
-        <input id={`name-${key}`} type="text" name="name" maxlength={LOCATION_LIMITS.placeName} required value={place?.name ?? ""} placeholder="School" />
-        <label for={`radius-${key}`}>Radius (m)</label>
-        <input
-          id={`radius-${key}`}
-          type="number"
-          name="radius"
-          min={LOCATION_LIMITS.minRadius}
-          max={LOCATION_LIMITS.maxRadius}
-          step={10}
-          required
-          value={String(place?.radiusM ?? 150)}
-        />
+      <div class="pair">
+        <label>
+          Name <input id={`name-${key}`} type="text" name="name" maxlength={LOCATION_LIMITS.placeName} required value={place?.name ?? ""} placeholder="School" />
+        </label>
+        <label>
+          Radius (meters)
+          <input
+            id={`radius-${key}`}
+            type="number"
+            name="radius"
+            min={LOCATION_LIMITS.minRadius}
+            max={LOCATION_LIMITS.maxRadius}
+            step={10}
+            required
+            value={String(place?.radiusM ?? 150)}
+          />
+        </label>
       </div>
-      <label for={`center-${key}`}>Center: latitude, longitude (paste them from a map)</label>
+      <label for={`center-${key}`}>Center</label>
+      <p class="muted small hint" id={`center-${key}-hint`}>
+        Latitude, longitude: paste them from a map.
+      </p>
       <input
         id={`center-${key}`}
         type="text"
@@ -218,6 +237,7 @@ const PlaceForm: FC<{ view: View; device: DeviceView; place?: Place; canUseFix: 
         autocapitalize="off"
         autocorrect="off"
         spellcheck={false}
+        aria-describedby={`center-${key}-hint`}
       />
       {canUseFix && (
         <label class="check">
@@ -247,28 +267,27 @@ const NumbersCard: FC<{ view: View; device: DeviceView; help: PhoneHelp; familyN
   const rows = Array.from({ length: MAX_PARENT_NUMBERS }, (_, i) => shown[i] ?? { name: "", number: "" });
   return (
     <div class="card numbers" id="numbers">
-      <form class="row" method="post" action={`/devices/${device.id}/numbers/kid`}>
+      <form class="stack" method="post" action={`/devices/${device.id}/numbers/kid`}>
         <Csrf view={view} />
-        <label for="kid-number">The kid's own number, for "Call" when they need help</label>
-        <input id="kid-number" type="text" name="number" value={help.kidNumber ?? ""} placeholder="+15555550123" inputmode="tel" />
-        <button type="submit" class="quiet">
-          Save
-        </button>
+        <label for="kid-number">The kid's own number</label>
+        <p class="muted small hint" id="kid-number-hint">
+          For "Call" when they need help. It stays on this server, for the Call button: the phone never gets it, and AI apps never see it.
+        </p>
+        <div class="row">
+          <input id="kid-number" type="text" name="number" value={help.kidNumber ?? ""} placeholder="+15555550123" inputmode="tel" aria-describedby="kid-number-hint" />
+          <button type="submit" class="quiet">
+            Save
+          </button>
+        </div>
       </form>
-      <p class="muted small">It stays on this server, for the Call button: the phone never gets it, and AI apps never see it.</p>
       <h3>The emergency card</h3>
       <p class="small">
         The kid's emergency card always has 911 and 988, call or text, and Android's own emergency information. It also lists these numbers.{" "}
         {own === null ? "This phone uses the family's numbers, from Settings." : "This phone has its own."}
       </p>
-      <form class="stack" method="post" action={`/devices/${device.id}/numbers/parents`}>
+      <form class="stack numbers" method="post" action={`/devices/${device.id}/numbers/parents`}>
         <Csrf view={view} />
-        {rows.map((p, i) => (
-          <div class="row">
-            <input type="text" name="name" maxlength={40} value={p.name} placeholder={i === 0 ? "Mom" : "Name"} aria-label={`Name ${i + 1}`} />
-            <input type="text" name="number" value={p.number} placeholder="+15555550100" inputmode="tel" aria-label={`Number ${i + 1}`} />
-          </div>
-        ))}
+        <NumberRows rows={rows} />
         <p class="muted small">Up to {MAX_PARENT_NUMBERS}, in international form: + and the country code, like +15555550100.</p>
         <div class="row">
           <button type="submit">Save for this phone</button>
@@ -310,7 +329,14 @@ export const LocationPage: FC<{ view: View; data: LocationPageData; message?: st
 
       <h2 id="where">Where the phone is</h2>
       <div class="card">
-        <ModeLine settings={s} />
+        <div class="ask-head">
+          <span class="list-icon">
+            <Icon name="pin" />
+          </span>
+          <div>
+            <ModeLine settings={s} />
+          </div>
+        </div>
         {s?.lost && (
           <Notice kind="warn">
             Lost mode is on, since <Time ms={s.lost.since} tz={view.tz} />: the phone shares where it is every 5 minutes.
@@ -387,34 +413,37 @@ export const LocationPage: FC<{ view: View; data: LocationPageData; message?: st
 
       <h2 id="places">Places</h2>
       <div class="card">
-        <p class="muted small">
-          The family's places, by name: the kid sees the names. They work only while the phone shares where it is periodically. A place's center comes from
-          coordinates pasted from a map, or from where the phone is now; Belay doesn't search addresses, since that would need another company's service.
-        </p>
+        <p class="small">The family's places, by name: the kid sees the names.</p>
+        <details class="about">
+          <summary>How places work</summary>
+          <p class="small">
+            They work only while the phone shares where it is periodically. A place's center comes from coordinates pasted from a map, or from where the
+            phone is now; Belay doesn't search addresses, since that would need another company's service.
+          </p>
+        </details>
+        {/* Each place's form folded away, as a contact's is on the Calls tab: open, each was a screenful on a phone. */}
         {data.places.map((p) => (
-          <div class="rule">
-            <div class="row spread">
-              <span>
-                <strong>{p.name}</strong>
-                <br />
-                <span class="small muted">
-                  within {p.radiusM} m of <span class="coords">{`${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`}</span>
-                  {p.notify.length > 0 &&
-                    ` · tells you when the phone ${p.notify.includes("arrive") && p.notify.includes("leave") ? "arrives and leaves" : p.notify.includes("arrive") ? "arrives" : "leaves"}`}
-                </span>
-              </span>
-              <PostButton view={view} action={`/devices/${device.id}/location/places/${p.id}/remove`} kind="danger" confirm={`Remove ${p.name}?`}>
-                Remove<span class="sr-only"> {p.name}</span>
-              </PostButton>
-            </div>
-            {/* Folded away, as a contact's form is on the Calls tab: open, each place was a screenful on a phone. */}
-            <details>
-              <summary>
-                Change<span class="sr-only"> {p.name}</span>
-              </summary>
-              <PlaceForm view={view} device={device} place={p} canUseFix={data.latest !== null} />
-            </details>
-          </div>
+          <EditRow
+            view={view}
+            icon="pin"
+            name={p.name}
+            about={
+              <>
+                <p class="small">
+                  Within {p.radiusM} m of <span class="coords">{`${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`}</span>
+                </p>
+                {p.notify.length > 0 && (
+                  <p class="small muted">
+                    Tells you when the phone{" "}
+                    {p.notify.includes("arrive") && p.notify.includes("leave") ? "arrives and leaves" : p.notify.includes("arrive") ? "arrives" : "leaves"}.
+                  </p>
+                )}
+              </>
+            }
+            remove={{ action: `/devices/${device.id}/location/places/${p.id}/remove`, confirm: `Remove ${p.name}?` }}
+          >
+            <PlaceForm view={view} device={device} place={p} canUseFix={data.latest !== null} />
+          </EditRow>
         ))}
         {data.places.length < LOCATION_LIMITS.maxPlaces && (
           <>

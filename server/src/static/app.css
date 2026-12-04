@@ -379,7 +379,7 @@ legend { float: left; width: 100%; padding: 0; margin: 0 0 2px; font-weight: 650
 .num label { font-weight: 500; }
 fieldset > .num + .num, .stack > .num + .num { margin-top: 2px; }
 /* The emergency card's numbers: each name beside its number. */
-form.numbers > .row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; }
+form.numbers > .number-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; }
 /* A card's first heading sits at its top: the card's padding is room enough (a form's hidden
    token before it doesn't count). */
 .card > :is(h2, h3):first-child, .card > input[type=hidden]:first-child + :is(h2, h3) { margin-top: 0; }
@@ -492,6 +492,14 @@ input[type=time], input[type=date], input[type=datetime-local] { font: inherit; 
 .pair > label { display: grid; gap: 6px; align-content: start; }
 .pair input { width: 100%; min-width: 0; }
 fieldset > .hint { margin: 0; }
+/* A box's longer words, under its own and in line with them, 8px below. */
+label.check + .hint { padding-left: calc(1.25em + 10px); }
+.stack > label.check + .hint { margin-top: -12px; }
+fieldset > label.check + .hint { margin-top: -8px; }
+/* A choice with its longer words under its name, in the same label. */
+label.check.option > .small { display: block; margin-top: 2px; }
+/* The emergency card's numbers: the two columns' names over them. */
+form.numbers > .numbers-head { font-weight: 600; font-size: 0.9375rem; margin-bottom: -4px; }
 .chip.stage { background: var(--chip); color: var(--muted); }
 .chip.changed { background: var(--tint-warn); }
 /* Screen time's Today: a row for each limit, its icon, its name with its state in a chip, and the

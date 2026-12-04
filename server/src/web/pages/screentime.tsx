@@ -17,7 +17,7 @@ import { type Labels, clock, days as daysWords, duration } from "../../family/sc
 import type { Enforcement } from "../../device/schemas.js";
 import { isValidTimeZone } from "../../time.js";
 import { Icon, type IconName } from "../icons.js";
-import { Csrf, Layout, Notice, OnThisPage, PostButton, Time, type View } from "../ui.js";
+import { Csrf, EditRow, Layout, Notice, OnThisPage, PostButton, Time, type View } from "../ui.js";
 import { OpenMoreTime } from "./requests.js";
 
 const DAY_SHORT: Record<Weekday, string> = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
@@ -595,37 +595,29 @@ const ORIGIN_CHIP: Record<Origin, Child> = {
 
 const KIND_ICONS: Record<Schedule["kind"], IconName> = { school: "school", bedtime: "moon", custom: "calendar" };
 
-/**
- * A limit or a schedule in its card: its icon, its name with its chips, and what it does in a
- * line, with "Put back the stage's" under them when this phone changed it. Its form folds under
- * "Change or remove it", with Remove after Save, out of the way of a tap meant for something else.
- */
+/** A limit or a schedule in its card (EditRow): what it does in a line, and "Put back the stage's" under it when this phone changed it. */
 const RuleRow: FC<
   PropsWithChildren<{ view: View; icon: IconName; name: string; chips: Child; words: string; reset: string | null; remove: { action: string; confirm: string } }>
 > = ({ view, icon, name, chips, words, reset, remove, children }) => (
-  <div class="rule">
-    <div class="ask-head">
-      <span class="list-icon">
-        <Icon name={icon} />
-      </span>
-      <div>
-        <strong>{name}</strong> {chips}
+  <EditRow
+    view={view}
+    icon={icon}
+    name={name}
+    chips={chips}
+    about={
+      <>
         <p class="small">{words}</p>
         {reset && (
           <PostButton view={view} action={reset} kind="link">
             Put back the stage's
           </PostButton>
         )}
-      </div>
-    </div>
-    <details class="rule-edit">
-      <summary>Change or remove it</summary>
-      {children}
-      <PostButton view={view} action={remove.action} kind="danger" confirm={remove.confirm}>
-        Remove
-      </PostButton>
-    </details>
-  </div>
+      </>
+    }
+    remove={remove}
+  >
+    {children}
+  </EditRow>
 );
 
 /** "1 h a day; 2 h on Saturday and Sunday". */
