@@ -199,6 +199,19 @@ describe("the Requests page", () => {
     expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", action: "request.answered", detail: { kind: "more_time", limit: "Games", minutes: 30 } });
   });
 
+  it("shows the same card on the phone's Screen time tab, and an answer there comes back to it", async () => {
+    const { t, sam, phone, policy } = await family();
+    await moreTime(t, phone.token, "request-0001", { reason: "One more level" });
+    const page = await (await get(t, `/devices/${phone.deviceId}/screen-time`, sam.cookie)).text();
+    expect(page).toContain('<div class="card" id="request-request-0001">');
+    expect(page).toContain("More time for Games");
+    expect(page).toContain('<input type="hidden" name="back" value="screen-time"/>');
+    for (const m of ["15", "30", "60"]) expect(page).toContain(`name="give" value="${m}"`);
+    const res = await postForm(t, `/devices/${phone.deviceId}/requests/request-0001/answer`, { _csrf: sam.csrf, give: "15", back: "screen-time" }, { cookie: sam.cookie });
+    expect(res.headers.get("location")).toBe(`/devices/${phone.deviceId}/screen-time?saved=answer_more_time`);
+    expect(policy().requests[0]).toMatchObject({ id: "request-0001", status: "approved", minutes: 15 });
+  });
+
   it("answers the kid who wants to talk about the agreement", async () => {
     const { t, sam, phone, ctx, parent } = await family();
     saveAgreement(ctx(), phone.deviceId, [{ title: "Phones at dinner", text: "In the basket." }], parent);

@@ -16,6 +16,10 @@
   --accent-text: var(--bl-on-accent);
   --accent-soft: var(--bl-accent-soft);
   --link: var(--bl-accent-fg);
+  /* Screen time's chart: bars in the brand's teal, and a hatch for times Belay couldn't count, each 3:1
+     against the card (WCAG 1.4.11). */
+  --bar: var(--bl-accent);
+  --gap: var(--bl-field);
   --ok: var(--bl-ok);
   --warn: var(--bl-warn);
   --bad: var(--bl-danger);
@@ -419,10 +423,8 @@ section.folds > .fold-body { padding-top: 14px; }
 @media (min-width: 22.5em) and (max-width: 560px) {
   .change.event { grid-template-columns: 4.75rem minmax(0, 1fr); gap: 2px 8px; }
 }
-/* Phase 3: screen time. One hue for the bars (checked for contrast on both surfaces), a hatch
-   for times Belay couldn't count, and widths as classes, since the CSP allows no inline style. */
-:root { --bar: #168a6a; --gap: #8a948f; }
-@media (prefers-color-scheme: dark) { :root { --bar: #34a385; --gap: #6f7a75; } }
+/* Phase 3: screen time. One hue for the bars and a hatch for times Belay couldn't count (--bar and
+   --gap, with the colours above), and widths as classes, since the CSP allows no inline style. */
 /* A phone's pages: pills, each 44px tall, the one it's on filled in ink. */
 nav.tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; }
 nav.tabs a {
@@ -455,7 +457,9 @@ nav.tabs a[aria-current="page"] { background: var(--text); border-color: var(--t
 .barrow + .note { margin: -4px 0 2px; }
 /* Only the chart's bars: the header's inner box is a .bar too, and a height here squeezed it. */
 .barrow > .bar { grid-area: bar; display: block; height: 12px; }
-.bar > i { display: block; height: 12px; background: var(--bar); border-radius: 0 4px 4px 0; min-width: 2px; }
+/* Each bar on a soft track as long as the busiest one's, both rounded. */
+.barrow > .bar:not(.unknown) { background: var(--chip); border-radius: 999px; overflow: hidden; }
+.barrow > .bar > i { display: block; height: 12px; background: var(--bar); border-radius: 999px; min-width: 2px; }
 .bar > i.w0 { min-width: 0; }
 .barrow > .bar.unknown { height: auto; color: var(--muted); font-size: 0.85rem; }
 figure.chart { margin: 0 0 8px; }
@@ -480,6 +484,13 @@ input[type=time], input[type=date], input[type=datetime-local] { font: inherit; 
 .rule:last-child { border-bottom: none; }
 .chip.stage { background: var(--chip); color: var(--muted); }
 .chip.changed { background: var(--tint-warn); }
+/* Screen time's Today: a row for each limit, its icon, its name with its state in a chip, and the
+   time used under them. */
+ul.now-limits { list-style: none; margin: 0 0 8px; padding: 0; }
+ul.now-limits:last-child { margin-bottom: 0; }
+.now-limits > li { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+.now-limits > li + li { border-top: 1px solid var(--line); }
+.now-limits .chip { margin: 0 0 0 2px; white-space: nowrap; }
 @media (max-width: 560px) {
   /* Halves: with an auto value column, a large text size squeezed the day's name to a letter a line. */
   .barrow { grid-template-columns: 1fr 1fr; grid-template-areas: "label value" "bar bar"; }

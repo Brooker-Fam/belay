@@ -580,9 +580,9 @@ describe("the stylesheet", () => {
   });
 
   it("keeps the screen-time chart's bar height off the header's inner .bar", () => {
-    // A bare `.bar { … height … }` squeezed the header on every page.
-    for (const rule of css.matchAll(/(^|\})\s*([^{}]*\.bar\b[^{}]*)\{([^}]*)\}/g)) {
-      if (/height/.test(rule[3] ?? "")) expect(rule[2]?.trim(), "a .bar rule with a height").toMatch(/\.barrow > \.bar/);
+    // A bare `.bar { … height … }` squeezed the header on every page. Every rule, one after another.
+    for (const rule of styleRules(css)) {
+      if (/\.bar\b/.test(rule.selector) && /height/.test(rule.body)) expect(rule.selector, "a .bar rule with a height").toMatch(/\.barrow > \.bar/);
     }
   });
 
@@ -626,6 +626,9 @@ describe("the stylesheet", () => {
       // A field's border, and a focus ring, against what's around them (WCAG 1.4.11).
       need("--field", bg, 3);
       need("--focus", bg, 3);
+      // Screen time's chart: its bars, and the hatch for times Belay couldn't count.
+      need("--bar", bg, 3);
+      need("--gap", bg, 3);
     }
     need("--text", "--chip", 4.5);
     need("--muted", "--chip", 4.5);

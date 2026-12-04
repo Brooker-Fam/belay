@@ -15,9 +15,10 @@ import type { ExtraView, Limit, Origin, PhoneRules, RuleSet, Schedule, StageView
 import { GAP_WORDS, type UsageDayView } from "../../family/screentime/usage.js";
 import { type Labels, clock, days as daysWords, duration } from "../../family/screentime/words.js";
 import type { Enforcement } from "../../device/schemas.js";
-import { STATUS_WORDS } from "../../family/requests.js";
 import { isValidTimeZone } from "../../time.js";
+import { Icon } from "../icons.js";
 import { Csrf, Layout, Notice, OnThisPage, PostButton, Time, type View } from "../ui.js";
+import { OpenMoreTime } from "./requests.js";
 
 const DAY_SHORT: Record<Weekday, string> = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
 const DAY_LONG: Record<Weekday, string> = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" };
@@ -246,9 +247,13 @@ export const AppBars: FC<{ deviceId: string; day: UsageDayView; labels: Labels; 
 
 // ── The Screen time tab ──────────────────────────────────────────────
 
-const STATE_WORDS = { open: "time left", used_up: "used up", extra: "used up; on extra time now" } as const;
+/** A limit's state in its chip: the time left while there's some, or that it's used up. */
+const STATE_WORDS = { open: "time left", used_up: "used up", extra: "used up" } as const;
 
-/** What the phone said about today: each limit's time, the schedule on now. */
+/**
+ * What the phone said about today: the schedule on now, and each limit in a row of its own, with
+ * its icon, its state in a chip, and the time used under its name.
+ */
 const TodayState: FC<{ view: View; report: NonNullable<Enforcement["screen_time"]>; names: (id: string) => string; schedules: (id: string) => string }> = ({
   view,
   report,
@@ -265,13 +270,24 @@ const TodayState: FC<{ view: View; report: NonNullable<Enforcement["screen_time"
       </p>
     )}
     {report.limits.length > 0 && (
-      <ul>
-        {report.limits.map((l) => (
-          <li>
-            {names(l.id)}: {l.left != null && l.state === "open" ? `${duration(l.left)} left` : STATE_WORDS[l.state]}
-            {l.used != null && <span class="muted small"> ({duration(l.used)} used)</span>}
-          </li>
-        ))}
+      <ul class="now-limits" role="list">
+        {report.limits.map((l) => {
+          const under = [l.state === "extra" ? "on extra time now" : null, l.used != null ? `${duration(l.used)} used` : null].filter((w) => w !== null);
+          return (
+            <li>
+              <span class="list-icon">
+                <Icon name="time" />
+              </span>
+              <span class="list-words">
+                <span>
+                  <strong>{names(l.id)}</strong>{" "}
+                  <span class={l.state === "open" ? "chip allowed" : "chip warn"}>{l.left != null && l.state === "open" ? `${duration(l.left)} left` : STATE_WORDS[l.state]}</span>
+                </span>
+                {under.length > 0 && <span class="small muted">{under.join(" · ")}</span>}
+              </span>
+            </li>
+          );
+        })}
       </ul>
     )}
     {(report.self_serve ?? []).length > 0 && (
@@ -280,38 +296,6 @@ const TodayState: FC<{ view: View; report: NonNullable<Enforcement["screen_time"
       </p>
     )}
   </>
-);
-
-/** A "more time" request, answered right here. */
-export const MoreTimeAnswer: FC<{ view: View; request: MoreTimeView; limitName: string; back: string }> = ({ view, request, limitName, back }) => (
-  <form class="stack request" method="post" action={`/devices/${request.deviceId}/requests/${request.id}/answer`}>
-    <Csrf view={view} />
-    <input type="hidden" name="back" value={back} />
-    <p class="small">
-      <strong>{request.limitId === "*" ? "More screen time" : `More time for ${limitName}`}</strong>: {request.minutes} minutes, asked{" "}
-      <Time ms={Math.min(request.askedAt, request.receivedAt)} tz={view.tz} /> · {STATUS_WORDS[request.status]}
-    </p>
-    {request.reason ? <blockquote class="kid">{request.reason}</blockquote> : <p class="muted small">They didn't say why.</p>}
-    <label for={`note-${request.id}`} class="small">
-      Your answer, shown on the phone (optional)
-    </label>
-    <textarea id={`note-${request.id}`} name="note" maxlength={LIMITS.answerNote}>
-      {request.note ?? ""}
-    </textarea>
-    <div class="row">
-      {MORE_TIME_CHOICES.map((m) => (
-        <button type="submit" name="give" value={String(m)}>
-          {m} minutes
-        </button>
-      ))}
-      <button type="submit" name="answer" value="talk" class="quiet">
-        Let's talk
-      </button>
-      <button type="submit" name="answer" value="declined" class="quiet">
-        No
-      </button>
-    </div>
-  </form>
 );
 
 export interface UsagePageData {
@@ -350,6 +334,11 @@ const LOCK_WORDS: Record<Command["state"], string> = {
   replaced: "a newer one took its place",
 };
 
+/** What still works, and when the screen locks: over the form, as the Pause card has it. */
+const LockNote: FC = () => (
+  <p class="small muted">Calls, texts, 911 and 988 still work. The screen locks if the phone gets this within 10 minutes; during a call, about 2 minutes after the call ends.</p>
+);
+
 /** Lock the phone now: a pause, and the screen locked once. The last one and how it went, in the phone's own words. */
 const LockCard: FC<{ view: View; device: DeviceView; lastLock: Command | null }> = ({ view, device, lastLock }) => (
   <div class="card" id="lock">
@@ -366,9 +355,11 @@ const LockCard: FC<{ view: View; device: DeviceView; lastLock: Command | null }>
         )}
       </>
     )}
+    {device.revokedAt !== null && <LockNote />}
     {device.revokedAt === null && (
-      <form class="row" method="post" action={`/devices/${device.id}/lock`}>
+      <form class="stack" method="post" action={`/devices/${device.id}/lock`}>
         <Csrf view={view} />
+        <LockNote />
         <label for="lock-minutes">Pause the phone and lock its screen now, for</label>
         <select id="lock-minutes" name="minutes">
           {[15, 30, 60, 120, 240].map((m) => (
@@ -377,13 +368,13 @@ const LockCard: FC<{ view: View; device: DeviceView; lastLock: Command | null }>
             </option>
           ))}
         </select>
-        <input type="text" name="note" maxlength={LIMITS.pauseNote} placeholder="A note for the phone (optional)" aria-label="A note for the phone" />
-        <button type="submit" class="quiet">
-          Lock now
-        </button>
+        <label for="lock-note">A note shown on the phone (optional)</label>
+        <input id="lock-note" type="text" name="note" maxlength={LIMITS.pauseNote} placeholder="Dinner time" />
+        <div>
+          <button type="submit">Lock now</button>
+        </div>
       </form>
     )}
-    <p class="small muted">Calls, texts, 911 and 988 still work. The screen locks if the phone gets this within 10 minutes; during a call, about 2 minutes after the call ends.</p>
   </div>
 );
 
@@ -412,11 +403,9 @@ export const ScreenTimePage: FC<{ view: View; data: UsagePageData; message?: str
       {data.requests.length > 0 && (
         <>
           <h2>Asking for more time</h2>
-          <div class="card">
-            {data.requests.map((r) => (
-              <MoreTimeAnswer view={view} request={r} limitName={limitName(r.limitId)} back="screen-time" />
-            ))}
-          </div>
+          {data.requests.map((r) => (
+            <OpenMoreTime view={view} request={r} showDevice={false} limitName={(_, id) => limitName(id)} back="screen-time" />
+          ))}
         </>
       )}
       <h2>Today on the phone ({shortDay(data.today)})</h2>
