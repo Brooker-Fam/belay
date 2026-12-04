@@ -1,8 +1,9 @@
 /**
  * Sign in with Google's routes (auth/google.ts has the flow and docs/server.md the setup): the
- * buttons on the sign-in, setup and invite pages, Google's way back, and Settings' Connect Google
- * and Disconnect Google. Mounted only when the server has a Google client (config.ts), but for
- * Disconnect, so a parent can still let go of an account after Google sign-in is turned off.
+ * buttons on the sign-in, setup and invite pages, and on the landing page where sign-up is open,
+ * Google's way back, and Settings' Connect Google and Disconnect Google. Mounted only when the
+ * server has a Google client (config.ts), but for Disconnect, so a parent can still let go of an
+ * account after Google sign-in is turned off.
  */
 import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -26,17 +27,19 @@ import {
   parentWithGoogle,
   readFlowCookie,
   setUpWithGoogle,
+  signUpWithGoogle,
   startFlow,
   takeFlow,
 } from "../auth/google.js";
 import { createSession, inviteValid, setupTokenValid } from "../auth/parents.js";
 import { signedIn } from "../auth/signins.js";
+import { familiesNow, signupState, signupWait, signupWaitWords } from "../auth/signup.js";
 import { safeEqual, sha256 } from "../crypto.js";
 import { type DB, familyDb } from "../db.js";
 import type { Deps } from "../deps.js";
 import { type Bindings, clientAddress } from "../http.js";
 import { updateSettings } from "../settings.js";
-import { FAMILY_OFF, familyOf, operatorFamily, serverParentCount } from "../tenancy.js";
+import { FAMILY_OFF, familyOf, needsSetup, operatorFamily } from "../tenancy.js";
 import { isValidTimeZone } from "../time.js";
 import { InvitePage, SetupPage } from "./pages/auth.js";
 import { fam, first, pageHeaders, render, safeNext, sessionCookie, type WebEnv } from "./routes.js";
@@ -117,6 +120,8 @@ export function beginGoogle<E extends { Bindings: Bindings }>(
 export interface GoogleWebHelpers {
   view: (c: WebContext) => View;
   message: (c: WebContext, title: string, text: string, status?: ContentfulStatusCode, link?: Link) => Promise<Response>;
+  /** The landing page, where sign-up is open (web/routes.tsx): as it stands now, or again with a problem. */
+  signup: (c: WebContext, opts?: { error?: string; values?: Record<string, string>; status?: ContentfulStatusCode }) => Promise<Response>;
 }
 
 /** The setup link's and an invite's own checks on the name and timezone, as their password forms make them. */
@@ -142,7 +147,7 @@ export function googleWebRoutes(deps: Deps, h: GoogleWebHelpers): Hono<WebEnv> {
   });
 
   app.post("/setup/google", async (c) => {
-    if (serverParentCount(deps.server) > 0) return c.redirect("/login");
+    if (!needsSetup(deps.server)) return c.redirect("/login");
     const form = await c.req.parseBody({ all: true });
     const token = first(form, "token");
     const values = { name: first(form, "name"), timezone: first(form, "timezone") };
@@ -168,6 +173,25 @@ export function googleWebRoutes(deps: Deps, h: GoogleWebHelpers): Hono<WebEnv> {
     return beginGoogle(deps, c, { purpose: "invite", tokenHash: sha256(token), name: values.name }, refuse(c));
   });
 
+  // Signing up with Google, only where sign-up is open (BELAY_SIGNUP=open): the one way Google
+  // starts an account by itself, a new family's first parent's (auth/google.ts's signUpWithGoogle).
+  if (config.signup === "open") {
+    app.post("/signup/google", async (c) => {
+      if (signupState(deps.server, config) !== "open") return h.signup(c, { status: 503 });
+      const form = await c.req.parseBody({ all: true });
+      const values = { name: first(form, "name"), timezone: first(form, "timezone") };
+      const problem = nameProblem(values.name) ?? (isValidTimeZone(values.timezone) ? null : "Pick a timezone from the list, like America/New_York.");
+      if (problem) return h.signup(c, { error: problem, values, status: 400 });
+      // Asked, not counted: the family is counted when it's made, after Google.
+      const wait = signupWait(deps.limits, clientAddress(c, config.trustProxy), false);
+      if (wait !== null) {
+        c.header("Retry-After", String(wait));
+        return h.signup(c, { error: signupWaitWords(wait), values, status: 429 });
+      }
+      return beginGoogle(deps, c, { purpose: "signup", name: values.name, timezone: values.timezone }, refuse(c));
+    });
+  }
+
   /** Where to start again after a sign-in that didn't work, by what it was for. */
   const startAgain = (flow: FlowStart): Link => {
     switch (flow.purpose) {
@@ -179,6 +203,8 @@ export function googleWebRoutes(deps: Deps, h: GoogleWebHelpers): Hono<WebEnv> {
         return { href: "/login", label: "Open the setup link again, or sign in" };
       case "invite":
         return { href: "/login", label: "Open your invite link again, or sign in" };
+      case "signup":
+        return { href: "/", label: "Back to sign-up" };
       case "connect":
         return { href: "/settings#google", label: "Back to Settings" };
     }
@@ -264,6 +290,41 @@ export function googleWebRoutes(deps: Deps, h: GoogleWebHelpers): Hono<WebEnv> {
             : h.message(c, "This invite doesn't work", "It was used already or expired. Ask for a new one.", 400);
         }
         signIn(c, db, joined.parent, "invite");
+        return c.redirect("/");
+      }
+      case "signup": {
+        // A Google account that's a parent's already signs that parent in instead, as Sign in with
+        // Google would: one family per Google account.
+        const family = familyOf.googleAccount(deps.server, account.sub);
+        const db = family ? familyDb(deps.server, family.id) : null;
+        const parent = db ? parentWithGoogle(db, account.sub) : null;
+        if (db && parent) {
+          const refused = onThePhone(db);
+          if (refused) return refused;
+          if (family?.disabled) return h.message(c, "Belay is turned off", FAMILY_OFF, 403);
+          noteEmail(db, account);
+          signIn(c, db, parent, "password");
+          return c.redirect("/");
+        }
+        // A new family, only while sign-up is open and has room, within the limits, counted now.
+        const state = signupState(deps.server, config);
+        if (state === "closed" || state === "invite") {
+          return fail("sign-up isn't open any more", "Sign-up with Google is off", "This server doesn't take new families with Google now.", 403, { href: "/login", label: "Sign in" });
+        }
+        if (state !== "open") return h.signup(c, { status: 503 });
+        const values = { name: flow.name, timezone: flow.timezone };
+        const wait = signupWait(deps.limits, clientAddress(c, config.trustProxy), true);
+        if (wait !== null) {
+          c.header("Retry-After", String(wait));
+          return h.signup(c, { error: signupWaitWords(wait), values, status: 429 });
+        }
+        const made = await signUpWithGoogle(deps.server, now, flow, account, config.maxFamilies);
+        if (made === "full") return h.signup(c, { status: 503 });
+        if (made === "linked") {
+          return h.message(c, "That Google account is connected already", "It's a parent's on this server already: sign in with it instead.", 409, { href: "/login", label: "Sign in" });
+        }
+        signIn(c, made.db, made.parent, "setup");
+        deps.log(`A family signed up, with Google: ${familiesNow(deps.server)}.`);
         return c.redirect("/");
       }
       case "connect": {

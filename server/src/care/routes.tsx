@@ -133,6 +133,7 @@ export function careRoutes(deps: Deps, assets: Assets): Hono<CareEnv> {
       path: c.req.path,
       assets: assets.urls,
       demo: config.demoBanner && isDemoDatabase(deps.server),
+      legal: { privacy: config.privacyUrl, terms: config.termsUrl },
     };
   };
   const message = (c: CareContext, title: string, text: string, status: ContentfulStatusCode = 200, link?: { href: string; label: string }) =>

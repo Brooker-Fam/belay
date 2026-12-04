@@ -2,6 +2,7 @@
  * Admin commands, run where the server runs (same BELAY_DATA_DIR and BELAY_PUBLIC_URL):
  *
  *   node dist/cli.js setup-link                  a one-time link to create the first parent
+ *   node dist/cli.js signup-link                 a one-time link that starts one new family (BELAY_SIGNUP invite or open)
  *   node dist/cli.js create-code <phone name>    an enrollment code for a phone
  *   node dist/cli.js reset-password <username>   a new password, read from the terminal
  *   node dist/cli.js backup <file> [--encrypt]   a consistent copy of the database, while it runs

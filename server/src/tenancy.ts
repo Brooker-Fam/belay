@@ -179,9 +179,20 @@ export function caregiverUsernameTaken(server: ServerDb, username: string, excep
   return !!server.prepare("SELECT 1 FROM caregivers WHERE username = ? COLLATE NOCASE AND id != ?").get(username.trim(), exceptId);
 }
 
-/** How many parents the server has, in every family: the setup link works while there are none. */
+/** How many parents the server has, in every family. */
 export function serverParentCount(server: ServerDb): number {
   return (server.prepare("SELECT COUNT(*) AS n FROM parents").get() as { n: number }).n;
+}
+
+/**
+ * Whether the setup link is for now: until the operator's own family has a parent. On a server for
+ * one family that's until anyone has signed in (a server from before families has its family, and
+ * a new one none yet); on a hosted server, sign-up waits for it too, since the server's own notices
+ * (its backups, its health) go to its operator's family.
+ */
+export function needsSetup(server: ServerDb): boolean {
+  const family = operatorFamily(server);
+  return !family || !server.prepare("SELECT 1 FROM parents WHERE family_id = ? LIMIT 1").get(family.id);
 }
 
 /** How many parents, in every family, sign in only with Google (no password of their own): for the operator's warning when Google is off. */

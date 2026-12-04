@@ -161,7 +161,16 @@ export function oauthRoutes(deps: Deps, assets: Assets): Hono<{ Bindings: Bindin
   // ── Authorize: sign in, then consent ───────────────────────────────
 
   // Before sign-in there's no family yet: the server's own timezone.
-  const view = (c: Context, csrf = ""): View => ({ parentName: null, csrf, tz: serverTimezone(deps.server), now: deps.now(), path: c.req.path, assets: assets.urls, demo: config.demoBanner && isDemoDatabase(deps.server) });
+  const view = (c: Context, csrf = ""): View => ({
+    parentName: null,
+    csrf,
+    tz: serverTimezone(deps.server),
+    now: deps.now(),
+    path: c.req.path,
+    assets: assets.urls,
+    demo: config.demoBanner && isDemoDatabase(deps.server),
+    legal: { privacy: config.privacyUrl, terms: config.termsUrl },
+  });
 
   const errorPage = (c: Context, status: 400 | 403 | 404 | 429 | 503, title: string, text: string) =>
     render(

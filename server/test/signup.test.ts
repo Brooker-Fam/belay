@@ -1,0 +1,393 @@
+/**
+ * Hosting families (docs/design/hosted-belay.md): the settings, open sign-up and sign-up by
+ * invitation with the operator's links, their limits and the cap, and a server for one family left
+ * as it was. Made-up families, people and addresses only (sign-up with Google is in
+ * google.test.ts).
+ */
+import { describe, expect, it } from "vitest";
+import { runCommand } from "../src/admin.js";
+import { listAudit } from "../src/audit.js";
+import { newSetupToken } from "../src/auth/parents.js";
+import { SIGNUP_LINK_TTL_MS, newSignupLink, signupWait } from "../src/auth/signup.js";
+import { type Config, parseHosting } from "../src/config.js";
+import { familyDb } from "../src/db.js";
+import { SIGNUPS_PER_HOUR, createLimiters } from "../src/ratelimit.js";
+import { getSettings } from "../src/settings.js";
+import { getFamily, listFamilies, operatorFamily } from "../src/tenancy.js";
+import { ORIGIN, PASSWORD, get, postForm, signIn, testServer, type TestServer } from "./helpers.js";
+
+const CHROME = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
+const HOUR = 3_600_000;
+
+/** A made-up operator, with a privacy policy and terms at made-up addresses. */
+const HOSTING: Partial<Config> = {
+  operator: "the Quill family",
+  privacyUrl: "https://example.org/belay/privacy",
+  termsUrl: "https://example.org/belay/terms",
+};
+
+/** A server that hosts families, its operator's family set up with Wren as its parent (unless `setUp` is false). */
+async function hosted(opts: { signup?: "open" | "invite"; maxFamilies?: number; setUp?: boolean } = {}) {
+  const t = testServer({ config: { ...HOSTING, signup: opts.signup ?? "open", maxFamilies: opts.maxFamilies ?? null } });
+  const wren = opts.setUp === false ? null : await signIn(t, "wren", "Wren");
+  return { t, wren };
+}
+
+/** A visitor's browser: its cookies, and its address. */
+function visitor(t: TestServer, address = "203.0.113.60") {
+  const cookies = new Map<string, string>();
+  const take = (res: Response) => {
+    for (const line of res.headers.getSetCookie()) {
+      const [pair = ""] = line.split(";");
+      const name = pair.slice(0, pair.indexOf("=")).trim();
+      const value = pair.slice(pair.indexOf("=") + 1).trim();
+      if (!value || /max-age=0/i.test(line)) cookies.delete(name);
+      else cookies.set(name, value);
+    }
+    return res;
+  };
+  const headers = (more: Record<string, string> = {}) => {
+    const cookie = [...cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+    return { "user-agent": CHROME, "x-forwarded-for": address, ...(cookie ? { cookie } : {}), ...more };
+  };
+  return {
+    cookies,
+    get: async (path: string) => take(await t.app.request(path, { headers: headers() })),
+    post: async (path: string, fields: Record<string, string>) =>
+      take(await t.app.request(path, { method: "POST", headers: headers({ "content-type": "application/x-www-form-urlencoded", origin: ORIGIN }), body: new URLSearchParams(fields) })),
+  };
+}
+type Visitor = ReturnType<typeof visitor>;
+
+/** Robin's sign-up form, filled in. */
+const ROBIN = { name: "Robin", username: "robin", password: PASSWORD, repeat: PASSWORD, timezone: "America/Chicago" };
+
+/** A page's words, with Hono's entities read back ("didn&#39;t" is "didn't"). */
+const words = async (res: Response) =>
+  (await res.text()).replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+
+const count = (t: TestServer, table: string) => (t.deps.server.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+const familyIds = (t: TestServer) => listFamilies(t.deps.server).map((f) => f.id);
+
+/** Every row of a family, in every table that has a family_id. */
+function rowsOf(t: TestServer, familyId: string): Record<string, number> {
+  const tables = t.deps.server
+    .prepare<[], { name: string }>("SELECT m.name FROM sqlite_master m WHERE m.type = 'table' AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) c WHERE c.name = 'family_id') ORDER BY m.name")
+    .all();
+  return Object.fromEntries(tables.map(({ name }) => [name, (t.deps.server.prepare(`SELECT COUNT(*) AS n FROM "${name}" WHERE family_id = ?`).get(familyId) as { n: number }).n]));
+}
+
+async function cli(t: TestServer, argv: string[]) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await runCommand(argv, {
+    server: t.deps.server,
+    config: t.deps.config,
+    now: t.now(),
+    out: (line) => out.push(line),
+    err: (line) => err.push(line),
+    readSecret: () => Promise.resolve(""),
+    interactive: false,
+  });
+  return { code, out: out.join("\n"), err: err.join("\n") };
+}
+
+/** Signs Robin's family up from `b`, and the new family's id. */
+async function signUpRobin(t: TestServer, b: Visitor, fields: Record<string, string> = ROBIN, path = "/signup") {
+  const before = new Set(familyIds(t));
+  const res = await b.post(path, fields);
+  expect(res.status, await res.clone().text()).toBe(302);
+  expect(res.headers.get("location")).toBe("/");
+  const made = familyIds(t).find((id) => !before.has(id));
+  if (!made) throw new Error("no family was made");
+  return made;
+}
+
+describe("the hosting settings", () => {
+  const read = (env: Record<string, string>) => {
+    const warnings: string[] = [];
+    return { ...parseHosting(env, (m) => warnings.push(m)), warnings };
+  };
+  const all = { BELAY_OPERATOR: "the Quill family", BELAY_PRIVACY_URL: "https://example.org/belay/privacy", BELAY_TERMS_URL: "https://example.org/belay/terms" };
+
+  it("leave sign-up closed unless BELAY_SIGNUP says open or invite", () => {
+    expect(read({})).toEqual({ signup: "closed", maxFamilies: null, operator: null, privacyUrl: null, termsUrl: null, warnings: [] });
+    expect(read({ BELAY_SIGNUP: "closed" })).toMatchObject({ signup: "closed", warnings: [] });
+    expect(read({ BELAY_SIGNUP: " Closed ", ...all })).toMatchObject({ signup: "closed", operator: "the Quill family", warnings: [] });
+    expect(read({ BELAY_SIGNUP: "open", ...all, BELAY_MAX_FAMILIES: "10" })).toEqual({
+      signup: "open",
+      maxFamilies: 10,
+      operator: "the Quill family",
+      privacyUrl: "https://example.org/belay/privacy",
+      termsUrl: "https://example.org/belay/terms",
+      warnings: [],
+    });
+    expect(read({ BELAY_SIGNUP: "INVITE", ...all })).toMatchObject({ signup: "invite", maxFamilies: null, warnings: [] });
+  });
+
+  it("keep it closed, and say why, with anything set wrong: the server still runs for its families", () => {
+    const yes = read({ BELAY_SIGNUP: "yes", ...all });
+    expect(yes).toMatchObject({ signup: "closed" });
+    expect(yes.warnings).toEqual(["Sign-up is closed. BELAY_SIGNUP must be open, invite or closed, not: yes."]);
+    const bare = read({ BELAY_SIGNUP: "open" });
+    expect(bare).toMatchObject({ signup: "closed" });
+    expect(bare.warnings[0]).toContain("BELAY_SIGNUP=open needs BELAY_OPERATOR, BELAY_PRIVACY_URL, BELAY_TERMS_URL too");
+    expect(read({ BELAY_SIGNUP: "invite", ...all, BELAY_TERMS_URL: "" }).warnings[0]).toContain("needs BELAY_TERMS_URL too");
+    const plain = read({ BELAY_SIGNUP: "open", ...all, BELAY_PRIVACY_URL: "http://example.org/belay/privacy" });
+    expect(plain).toMatchObject({ signup: "closed", privacyUrl: null });
+    expect(plain.warnings[0]).toContain("BELAY_PRIVACY_URL must be an https address");
+    expect(read({ BELAY_SIGNUP: "open", ...all, BELAY_TERMS_URL: "https://someone:secret@example.org/terms" })).toMatchObject({ signup: "closed", termsUrl: null });
+    const cap = read({ BELAY_SIGNUP: "open", ...all, BELAY_MAX_FAMILIES: "ten" });
+    expect(cap).toMatchObject({ signup: "closed", maxFamilies: null });
+    expect(cap.warnings[0]).toContain("BELAY_MAX_FAMILIES must be a whole number of families, like 10, not: ten");
+    expect(read({ BELAY_SIGNUP: "open", ...all, BELAY_MAX_FAMILIES: "0" }).signup).toBe("closed");
+    const lines = read({ BELAY_SIGNUP: "open", ...all, BELAY_OPERATOR: "the Quill\nfamily" });
+    expect(lines).toMatchObject({ signup: "closed", operator: null });
+    expect(lines.warnings[0]).toContain("BELAY_OPERATOR must be a name on one line");
+    expect(read({ BELAY_SIGNUP: "open", ...all, BELAY_OPERATOR: "x".repeat(81) }).signup).toBe("closed");
+    // Closed anyway, a setting set wrong is still said.
+    expect(read({ BELAY_MAX_FAMILIES: "-1" }).warnings).toEqual(["Sign-up is closed. BELAY_MAX_FAMILIES must be a whole number of families, like 10, not: -1."]);
+  });
+});
+
+describe("a server for one family (sign-up closed, the default)", () => {
+  it("is today's server: no landing page, no sign-up paths, no family made", async () => {
+    const t = testServer();
+    const sam = await signIn(t);
+    expect(t.deps.config.signup).toBe("closed");
+    const b = visitor(t);
+    expect((await b.get("/")).headers.get("location")).toBe("/login?next=%2F");
+    expect((await b.get("/signup")).headers.get("location")).toBe("/login?next=%2Fsignup");
+    expect((await b.get("/signup/made-up-link")).headers.get("location")).toBe("/login?next=%2Fsignup%2Fmade-up-link");
+    expect((await b.post("/signup", ROBIN)).status).toBe(401);
+    expect((await b.post(`/signup/${newSignupLink(t.deps.server, t.now())}`, ROBIN)).status).toBe(401);
+    expect(familyIds(t)).toEqual([t.db.familyId]);
+    const login = await words(await b.get("/login"));
+    expect(login).not.toContain("Start your family's Belay");
+    expect(login).not.toContain("Privacy policy");
+    expect(await words(await get(t, "/settings", sam.cookie))).not.toContain("Privacy policy");
+    // signup-link says why not.
+    const link = await cli(t, ["signup-link"]);
+    expect(link.code).toBe(1);
+    expect(link.err).toContain("Sign-up is closed on this server");
+  });
+
+  it("links a privacy policy and terms in every page's footer when they're set", async () => {
+    const t = testServer({ config: HOSTING });
+    const sam = await signIn(t);
+    for (const html of [await words(await get(t, "/login")), await words(await get(t, "/settings", sam.cookie)), await words(await get(t, "/care/login"))]) {
+      expect(html).toContain('<a href="https://example.org/belay/privacy">Privacy policy</a>');
+      expect(html).toContain('<a href="https://example.org/belay/terms">Terms</a>');
+    }
+  });
+});
+
+describe("open sign-up", () => {
+  it("the landing page says who runs the server and that they hold the data, links their policy and terms, then has the form", async () => {
+    const { t } = await hosted();
+    const res = await visitor(t).get("/");
+    expect(res.status).toBe(200);
+    const html = await words(res);
+    expect(html).toContain("<h1>Belay</h1>");
+    expect(html).toContain("<strong>the Quill family</strong> runs this server, and holds every family's data on it");
+    expect(html).toContain("the Quill family can read it all");
+    expect(html).toContain('Read the Quill family\'s <a href="https://example.org/belay/privacy">privacy policy</a> and <a href="https://example.org/belay/terms">terms</a> first: signing up means you agree to them.');
+    expect(html).toContain("run a server of your own");
+    // The two ways to sign up: here, without a Google client, only the password.
+    expect(html).toContain('<form class="stack card" method="post" action="/signup">');
+    expect(html).not.toContain("Google");
+    // Who runs the server comes before the form.
+    expect(html.indexOf("runs this server")).toBeLessThan(html.indexOf('action="/signup"'));
+    expect(html).toContain('<a href="/login">Sign in</a>');
+    expect(await words(await visitor(t).get("/login"))).toContain('<a href="/">Start your family\'s Belay</a>');
+  });
+
+  it("makes a family with its first parent, its Off belay stage and timezone, signs them in, and opens Getting started", async () => {
+    const { t, wren } = await hosted();
+    const b = visitor(t);
+    const robinFamily = await signUpRobin(t, b);
+    expect(getFamily(t.deps.server, robinFamily)).toMatchObject({ how: "signup", operator: false, disabledAt: null, createdAt: t.now() });
+    const db = familyDb(t.deps.server, robinFamily);
+    expect(db.prepare("SELECT name, username, has_password FROM parents WHERE parents.family_id = @family").all()).toEqual([{ name: "Robin", username: "robin", has_password: 1 }]);
+    expect(db.prepare("SELECT id, number, off_belay FROM stages WHERE stages.family_id = @family").all()).toEqual([{ id: "off-belay", number: 1, off_belay: 1 }]);
+    expect(getSettings(db).timezone).toBe("America/Chicago");
+    // Signed in, on the new family's Phones page: Getting started, and none of the Quill family's.
+    const phones = await words(await b.get("/"));
+    expect(phones).toContain("Getting started");
+    expect(phones).toContain("Sign out Robin");
+    expect(phones).not.toContain("Wren");
+    expect(listAudit(db, { limit: 5, includeReads: false })).toMatchObject([{ action: "parent.setup", detail: { browser: "Chrome on Linux" } }]);
+    expect(t.logs).toContain("A family signed up: 2 families now.");
+    // Robin's password signs in, into Robin's family only.
+    const login = await postForm(t, "/login", { username: "robin", password: PASSWORD });
+    expect(login.status).toBe(302);
+    // Nothing of the operator's family changed; Wren still signs in to it.
+    expect(rowsOf(t, t.db.familyId).parents).toBe(1);
+    expect(await words(await get(t, "/", wren?.cookie))).toContain("Sign out Wren");
+    // A parent signed in gets their Phones page at /, not the landing page.
+    expect(await words(await get(t, "/", wren?.cookie))).not.toContain("Start your family's Belay");
+  });
+
+  it("checks the form as the setup page does, and a username is the whole server's", async () => {
+    const { t } = await hosted();
+    const b = visitor(t);
+    const tries: [Record<string, string>, string][] = [
+      [{ ...ROBIN, name: "" }, "Enter your name."],
+      [{ ...ROBIN, username: "robin smith" }, "Use 1 to 64 letters, digits"],
+      [{ ...ROBIN, username: "WREN" }, "That username is taken. Choose another."],
+      [{ ...ROBIN, repeat: "something else entirely" }, "The two passwords don't match."],
+      [{ ...ROBIN, password: "too short", repeat: "too short" }, "Use at least 15 characters"],
+      [{ ...ROBIN, timezone: "Mars/Olympus_Mons" }, "Pick a timezone from the list"],
+    ];
+    for (const [fields, problem] of tries) {
+      const res = await b.post("/signup", fields);
+      expect(res.status).toBe(400);
+      const html = await words(res);
+      expect(html).toContain(problem);
+      // What they typed stays, but the password.
+      expect(html).toContain(`value="${fields.username ?? ""}"`);
+      expect(html).not.toContain(PASSWORD);
+    }
+    expect(familyIds(t)).toHaveLength(1);
+    // None of those counted against the limits.
+    expect(t.deps.limits.signupsServer.remaining("server")).toBe(SIGNUPS_PER_HOUR.server);
+  });
+
+  it("limits sign-ups: 3 an hour from one address, 20 an hour on the whole server", async () => {
+    const { t } = await hosted();
+    const b = visitor(t, "203.0.113.61");
+    for (const n of [1, 2, 3]) await signUpRobin(t, b, { ...ROBIN, username: `robin${n}` });
+    const fourth = await b.post("/signup", { ...ROBIN, username: "robin4" });
+    expect(fourth.status).toBe(429);
+    expect(Number(fourth.headers.get("retry-after"))).toBe(3600);
+    expect(await words(fourth)).toContain("Too many families signed up from here, or on this server, in the last hour. Try again in 60 minutes.");
+    expect(familyIds(t)).toHaveLength(4);
+    // Another address may; an hour on, this one may again.
+    await signUpRobin(t, visitor(t, "203.0.113.62"), { ...ROBIN, username: "robin5" });
+    t.advance(HOUR);
+    await signUpRobin(t, b, { ...ROBIN, username: "robin6" });
+    // From anywhere, 20 an hour: as if the rest of this hour's came from other addresses.
+    t.deps.limits.signupsServer.hit("server", t.deps.limits.signupsServer.remaining("server"));
+    expect(t.deps.limits.signupsServer.remaining("server")).toBe(0);
+    const anywhere = await visitor(t, "203.0.113.63").post("/signup", { ...ROBIN, username: "robin7" });
+    expect(anywhere.status).toBe(429);
+    expect(familyIds(t)).toHaveLength(6);
+  });
+
+  it("counts a sign-up per address and on the whole server, and only asks without counting", () => {
+    let now = 0;
+    const limits = createLimiters(() => now);
+    expect(signupWait(limits, "203.0.113.64", false)).toBeNull();
+    expect(limits.signupsPerClient.remaining("203.0.113.64")).toBe(3);
+    for (let i = 0; i < 3; i++) expect(signupWait(limits, "203.0.113.64", true)).toBeNull();
+    expect(signupWait(limits, "203.0.113.64", false)).toBe(3600);
+    for (let i = 0; i < 17; i++) expect(signupWait(limits, `198.51.100.${i}`, true)).toBeNull();
+    expect(signupWait(limits, "198.51.100.200", true)).toBe(3600);
+    now += HOUR;
+    expect(signupWait(limits, "198.51.100.200", true)).toBeNull();
+  });
+
+  it("stops at BELAY_MAX_FAMILIES, the operator's own counted, says so, and logs it once a day", async () => {
+    const { t } = await hosted({ maxFamilies: 2 });
+    await signUpRobin(t, visitor(t, "203.0.113.65"));
+    const full = await visitor(t, "203.0.113.66").post("/signup", { ...ROBIN, username: "jules", name: "Jules" });
+    expect(full.status).toBe(503);
+    const html = await words(full);
+    expect(html).toContain("This server has as many families as the Quill family can take right now, so sign-up is closed.");
+    expect(html).not.toContain('action="/signup"');
+    expect(familyIds(t)).toHaveLength(2);
+    // Refused before anything's counted.
+    expect(t.deps.limits.signupsPerClient.remaining("203.0.113.66")).toBe(SIGNUPS_PER_HOUR.perAddress);
+    const fullLine = "Sign-up is full: the server has 2 families, and BELAY_MAX_FAMILIES is 2. Raise it to let more families sign up.";
+    expect(t.logs.filter((l) => l === fullLine)).toHaveLength(1);
+    // The landing page says so too; the log, once a day.
+    expect(await words(await visitor(t).get("/"))).toContain("so sign-up is closed");
+    expect(t.logs.filter((l) => l === fullLine)).toHaveLength(1);
+    t.advance(24 * HOUR);
+    await visitor(t).get("/");
+    expect(t.logs.filter((l) => l === fullLine)).toHaveLength(2);
+  });
+
+  it("waits for the operator's own family: the setup link comes first", async () => {
+    const { t } = await hosted({ setUp: false });
+    const landing = await words(await visitor(t).get("/"));
+    expect(landing).toContain("Sign-up opens once the Quill family has set this server up.");
+    expect(landing).not.toContain('action="/signup"');
+    expect((await visitor(t).post("/signup", ROBIN)).status).toBe(503);
+    expect(familyIds(t)).toEqual([t.db.familyId]);
+    expect(count(t, "parents")).toBe(0);
+    // The setup link makes the operator's parent, in the operator's family; then sign-up opens.
+    const token = newSetupToken(t.deps.server, t.now());
+    const setup = await postForm(t, "/setup", { token, name: "Wren", username: "wren", password: PASSWORD, repeat: PASSWORD, timezone: "America/New_York" });
+    expect(setup.status).toBe(302);
+    expect(operatorFamily(t.deps.server)?.id).toBe(t.db.familyId);
+    expect(rowsOf(t, t.db.familyId).parents).toBe(1);
+    await signUpRobin(t, visitor(t));
+    // The setup link is for the operator's family only: once it has a parent, it doesn't work.
+    expect((await get(t, `/setup?token=${newSetupToken(t.deps.server, t.now())}`)).headers.get("location")).toBe("/login");
+  });
+});
+
+describe("sign-up by invitation", () => {
+  it("the landing page has no form; an operator's link starts one family, once, for 7 days", async () => {
+    const { t } = await hosted({ signup: "invite" });
+    const landing = await words(await visitor(t).get("/"));
+    expect(landing).toContain("Sign-up on this server is by invitation: ask the Quill family for a sign-up link.");
+    expect(landing).not.toContain('action="/signup"');
+    expect((await visitor(t).post("/signup", ROBIN)).status).toBe(403);
+    expect(familyIds(t)).toHaveLength(1);
+
+    const made = await cli(t, ["signup-link"]);
+    expect(made.code).toBe(0);
+    const url = made.out.split("\n")[0] ?? "";
+    expect(url).toMatch(/^https:\/\/belay\.example\.org\/signup\/[A-Za-z0-9_-]{43}$/);
+    expect(made.out).toContain("It works once, for 7 days, to start one new family.");
+    const path = new URL(url).pathname;
+    const token = path.split("/")[2] ?? "";
+    // The server keeps its hash only.
+    expect(JSON.stringify(t.deps.server.prepare("SELECT * FROM signup_links").all())).not.toContain(token);
+    const b = visitor(t);
+    const page = await words(await b.get(path));
+    expect(page).toContain(`action="${path}"`);
+    expect(page).toContain("runs this server, and holds every family's data on it");
+    const robinFamily = await signUpRobin(t, b, ROBIN, path);
+    expect(getFamily(t.deps.server, robinFamily)?.how).toBe("signup");
+    expect(t.logs).toContain("A family signed up, with a sign-up link: 2 families now.");
+    // Once.
+    expect(count(t, "signup_links")).toBe(0);
+    const again = await visitor(t, "203.0.113.67").get(path);
+    expect(again.status).toBe(400);
+    expect(await words(again)).toContain("This sign-up link doesn't work");
+    expect((await visitor(t, "203.0.113.67").post(path, { ...ROBIN, username: "jules" })).status).toBe(400);
+    // For 7 days.
+    const later = newSignupLink(t.deps.server, t.now());
+    t.advance(SIGNUP_LINK_TTL_MS);
+    expect((await visitor(t, "203.0.113.68").get(`/signup/${later}`)).status).toBe(400);
+    expect((await visitor(t, "203.0.113.68").post(`/signup/${later}`, { ...ROBIN, username: "jules" })).status).toBe(400);
+    expect(familyIds(t)).toHaveLength(2);
+  });
+
+  it("a form with a problem doesn't use the link up, and a username taken meanwhile doesn't either", async () => {
+    const { t } = await hosted({ signup: "invite" });
+    const token = newSignupLink(t.deps.server, t.now());
+    const b = visitor(t);
+    const short = await b.post(`/signup/${token}`, { ...ROBIN, password: "too short", repeat: "too short" });
+    expect(short.status).toBe(400);
+    // The page with the problem posts to the link again.
+    expect(await words(short)).toContain(`action="/signup/${token}"`);
+    expect((await b.post(`/signup/${token}`, { ...ROBIN, username: "wren" })).status).toBe(400);
+    expect(count(t, "signup_links")).toBe(1);
+    await signUpRobin(t, b, ROBIN, `/signup/${token}`);
+    expect(count(t, "signup_links")).toBe(0);
+  });
+
+  it("signup-link waits for the server's own family, and takes no --family", async () => {
+    const { t } = await hosted({ signup: "invite", setUp: false });
+    const early = await cli(t, ["signup-link"]);
+    expect(early.code).toBe(1);
+    expect(early.err).toContain("Set up the server's own family first, with setup-link");
+    await signIn(t, "wren", "Wren");
+    expect((await cli(t, ["signup-link", "--family", t.db.familyId])).code).toBe(1);
+    expect((await cli(t, ["signup-link"])).code).toBe(0);
+  });
+});

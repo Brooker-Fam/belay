@@ -6,6 +6,7 @@
  * first family is made, as the setup link would make it.
  *
  *   setup-link                                    a one-time link to create the first parent
+ *   signup-link                                   a one-time link that starts one new family (BELAY_SIGNUP invite or open)
  *   create-code <phone name>                      an enrollment code for a phone
  *   reset-password <username>                     a new password, read from the terminal (usernames are the whole server's)
  *   backup <file> [--encrypt]                     a consistent copy of the database, while it runs (ops/cli.ts)
@@ -78,6 +79,7 @@
  * as the phone page's "Hand this phone over" does.
  */
 import { endAllSessions, newSetupToken, passwordProblem, setPassword } from "./auth/parents.js";
+import { newSignupLink } from "./auth/signup.js";
 import { audit } from "./audit.js";
 import type { Config } from "./config.js";
 import { type DB, type ServerDb, familyDb } from "./db.js";
@@ -116,7 +118,7 @@ import { duration } from "./family/screentime/words.js";
 import { oneLine, sameName } from "./text.js";
 import { runOpsCommand } from "./ops/cli.js";
 import { aiReads, getSettings } from "./settings.js";
-import { createFamily, familyCount, familyOf, getFamily, onlyFamily, serverParentCount } from "./tenancy.js";
+import { createFamily, familyCount, familyOf, getFamily, needsSetup, onlyFamily } from "./tenancy.js";
 import { formatAgo, isoInZone, parseWhen } from "./time.js";
 
 export interface CliIO {
@@ -173,6 +175,7 @@ function askAgainWords(r: { grandfathered: number; stillWaiting: number }): stri
 
 const USAGE = `Commands (a family's commands take --family <id> on a server with more than one family):
   setup-link
+  signup-link
   create-code <phone name>
   reset-password <username>
   backup <file> [--encrypt]
@@ -332,9 +335,19 @@ async function run(argv: string[], io: CliIO): Promise<void> {
   switch (command) {
     case "setup-link": {
       if (named !== undefined) throw new CliError("setup-link is for a server's first family, so it takes no --family.");
-      if (serverParentCount(io.server) > 0) throw new CliError("Belay is already set up. To add a parent, use Invite another parent in Settings.");
+      if (!needsSetup(io.server)) throw new CliError("Belay is already set up. To add a parent, use Invite another parent in Settings.");
       io.out(`${config.publicUrl}/setup?token=${newSetupToken(io.server, now)}`);
       io.out("It works once, for 24 hours.");
+      return;
+    }
+    case "signup-link": {
+      if (named !== undefined) throw new CliError("signup-link starts a new family, so it takes no --family.");
+      if (config.signup === "closed") {
+        throw new CliError("Sign-up is closed on this server. Set BELAY_SIGNUP=invite, with BELAY_OPERATOR, BELAY_PRIVACY_URL and BELAY_TERMS_URL (docs/server.md), first.");
+      }
+      if (needsSetup(io.server)) throw new CliError("Set up the server's own family first, with setup-link: sign-up waits for it.");
+      io.out(`${config.publicUrl}/signup/${newSignupLink(io.server, now)}`);
+      io.out("It works once, for 7 days, to start one new family.");
       return;
     }
     case "reset-password": {
