@@ -133,7 +133,8 @@ button.google {
 }
 button.google:hover { background: #f2f2f2; }
 button.google .g-mark { display: block; width: 1.25rem; height: 1.25rem; flex: none; }
-form.google-way { margin: 0 0 4px; }
+/* On its own above the password form, as wide as that form's button, as on the setup page. */
+form.google-way { display: grid; margin: 0 0 4px; }
 /* "or with your username and password": a line each side, between Google and a password. */
 .or { display: flex; align-items: center; gap: 10px; margin: 14px 0; color: var(--muted); font-size: 0.875rem; }
 .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
