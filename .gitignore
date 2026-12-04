@@ -47,6 +47,8 @@ server/data/
 backup-passphrase*
 # Sign in with Google's client secret, kept for a Docker secret (docs/server.md)
 google-client-secret*
+# The chat's AI Gateway key, kept for a Docker secret (docs/server.md)
+ai-gateway-key*
 
 # Made from server/Caddyfile.example: it names the family's server
 server/Caddyfile

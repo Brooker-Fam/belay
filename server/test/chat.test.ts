@@ -3,6 +3,9 @@
  * stand-in answers the way the Gateway's Anthropic-compatible Messages endpoint streams, from a
  * script each test writes, and never reaches the network. Made-up families, names and key only.
  */
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { listAudit } from "../src/audit.js";
@@ -257,11 +260,34 @@ describe("the chat's settings", () => {
     expect(parseChat({ BELAY_AI_GATEWAY_API_KEY: KEY, BELAY_CHAT_MODEL: "madeup/unpriced-model" }, warn)).toBeNull();
     expect(warnings.pop()).toContain("no price for BELAY_CHAT_MODEL");
     expect(parseChat({ BELAY_AI_GATEWAY_API_KEY: `${KEY} pasted twice` }, warn)).toBeNull();
-    expect(warnings.pop()).toContain("BELAY_AI_GATEWAY_API_KEY has spaces");
-    expect(warnings.join(" ")).not.toContain(KEY);
+    expect(warnings.pop()).toBe("The chat is off: the AI Gateway key has spaces or characters a key doesn't. Copy it again.");
+    expect(parseChat({ BELAY_AI_GATEWAY_API_KEY: KEY, BELAY_AI_GATEWAY_API_KEY_FILE: "/run/secrets/x" }, warn)).toBeNull();
+    expect(warnings.pop()).toBe("The chat is off: both BELAY_AI_GATEWAY_API_KEY and BELAY_AI_GATEWAY_API_KEY_FILE are set. Keep one.");
+    expect(parseChat({ BELAY_AI_GATEWAY_API_KEY_FILE: "/no/such/belay/key" }, warn)).toBeNull();
+    expect(warnings.pop()).toBe("The chat is off: couldn't read BELAY_AI_GATEWAY_API_KEY_FILE (/no/such/belay/key): ENOENT.");
     expect(warnings).toHaveLength(0);
     // Each model in the table can be chosen.
     for (const model of Object.keys(PRICES)) expect(parseChat({ BELAY_AI_GATEWAY_API_KEY: KEY, BELAY_CHAT_MODEL: model })?.model).toBe(model);
+  });
+
+  it("reads the key from a file, a Docker secret's, without its final new line, and never says it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "belay-chat-"));
+    try {
+      const file = join(dir, "key");
+      writeFileSync(file, `${KEY}\n`);
+      expect(parseChat({ BELAY_AI_GATEWAY_API_KEY_FILE: file })).toEqual({ apiKey: KEY, model: DEFAULT_CHAT_MODEL, budgets: CHAT_BUDGET_DEFAULTS });
+      const warnings: string[] = [];
+      writeFileSync(file, `${KEY} ${KEY}\n`);
+      expect(parseChat({ BELAY_AI_GATEWAY_API_KEY_FILE: file }, (m) => warnings.push(m))).toBeNull();
+      writeFileSync(file, "\n");
+      expect(parseChat({ BELAY_AI_GATEWAY_API_KEY_FILE: file }, (m) => warnings.push(m))).toBeNull();
+      expect(warnings).toEqual([
+        "The chat is off: the AI Gateway key has spaces or characters a key doesn't. Copy it again.",
+        `The chat is off: the file BELAY_AI_GATEWAY_API_KEY_FILE names (${file}) is empty.`,
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("budgets: $0.50 a day and $5 a month a family, $10 a month the server; a typo is 0, never no limit", () => {

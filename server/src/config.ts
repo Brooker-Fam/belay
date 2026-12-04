@@ -61,7 +61,7 @@ export interface Config {
   chat: ChatConfig | null;
 }
 
-/** BELAY_AI_GATEWAY_API_KEY, BELAY_CHAT_MODEL and the chat's budgets (docs/server.md). */
+/** BELAY_AI_GATEWAY_API_KEY (or _KEY_FILE), BELAY_CHAT_MODEL and the chat's budgets (docs/server.md). */
 export interface ChatConfig {
   /** Sent only to the AI Gateway (chat/gateway.ts); never logged, never on a page. */
   apiKey: string;
@@ -227,22 +227,32 @@ export function budgetFrom(raw: string | undefined, fallback: bigint, name: stri
 }
 
 /**
- * The chat: on only with BELAY_AI_GATEWAY_API_KEY. Set wrong (a key with spaces, a model Belay
- * has no price for), it stays off and `warn` says why, never with the key's value. Its budgets
- * fail closed (budgetFrom).
+ * The chat: on only with BELAY_AI_GATEWAY_API_KEY, or the file BELAY_AI_GATEWAY_API_KEY_FILE
+ * names (a Docker secret; one final new line is ignored). Set wrong (both forms, a file that
+ * can't be read, a key with spaces, a model Belay has no price for), it stays off and `warn` says
+ * why, never with the key's value. Its budgets fail closed (budgetFrom).
  */
 export function parseChat(env: NodeJS.ProcessEnv, warn: (message: string) => void = () => undefined): ChatConfig | null {
-  const apiKey = env.BELAY_AI_GATEWAY_API_KEY?.trim() ?? "";
-  if (!apiKey) return null;
-  if (!GATEWAY_KEY.test(apiKey)) {
-    warn("The chat is off: BELAY_AI_GATEWAY_API_KEY has spaces or characters a key doesn't. Copy it again.");
+  const off = (why: string): null => {
+    warn(`The chat is off: ${why}`);
     return null;
+  };
+  const direct = env.BELAY_AI_GATEWAY_API_KEY?.trim() ?? "";
+  const path = env.BELAY_AI_GATEWAY_API_KEY_FILE?.trim() ?? "";
+  if (!direct && !path) return null;
+  if (direct && path) return off("both BELAY_AI_GATEWAY_API_KEY and BELAY_AI_GATEWAY_API_KEY_FILE are set. Keep one.");
+  let apiKey = direct;
+  if (path) {
+    try {
+      apiKey = readFileSync(path, "utf8").replace(/\r?\n$/, "").trim();
+    } catch (error) {
+      return off(`couldn't read BELAY_AI_GATEWAY_API_KEY_FILE (${path}): ${error instanceof Error && "code" in error ? String(error.code) : "error"}.`);
+    }
+    if (!apiKey) return off(`the file BELAY_AI_GATEWAY_API_KEY_FILE names (${path}) is empty.`);
   }
+  if (!GATEWAY_KEY.test(apiKey)) return off("the AI Gateway key has spaces or characters a key doesn't. Copy it again.");
   const model = env.BELAY_CHAT_MODEL?.trim() || DEFAULT_CHAT_MODEL;
-  if (!priceFor(model)) {
-    warn(`The chat is off: Belay has no price for BELAY_CHAT_MODEL (${model.slice(0, 100)}), so it couldn't keep to the budgets. Leave it unset, or use a model in server/src/chat/prices.ts.`);
-    return null;
-  }
+  if (!priceFor(model)) return off(`Belay has no price for BELAY_CHAT_MODEL (${model.slice(0, 100)}), so it couldn't keep to the budgets. Leave it unset, or use a model in server/src/chat/prices.ts.`);
   return {
     apiKey,
     model,
