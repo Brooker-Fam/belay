@@ -56,11 +56,13 @@ import family.brooker.belay.core.network.Domains
  *   Wi-Fi-only apps collect nothing: they're a rule, on This phone's rules.
  * - Phase 5, only while the policy's `texts` is set: [family.brooker.belay.texts.TextsReader] reads
  *   the new texts in Android's SMS and MMS stores (Google Messages' archival configuration names
- *   Belay so chats are there too), and [family.brooker.belay.texts.TextsStep] counts them per contact
- *   or number per day and, at tiers 2 and 3, reads them on the phone with core's rules and sends only
- *   the kind of possible danger (tier 3: the one message too). Never a text with 911, an emergency
- *   number, 988, a short code or a private number, and never one from before texts went on; whether
- *   Belay is reading goes in the enforcement report: [DataCategories.textAlerts].
+ *   Belay so that chats are there too, if Google Messages takes it: platform notes T8), and
+ *   [family.brooker.belay.texts.TextsStep] counts them per contact or number per day and, at tiers
+ *   2 and 3, reads them on the phone with core's rules and sends only the kind of possible danger
+ *   (tier 3: the one message too). Never a text with 911, an emergency number, 988, a short code or
+ *   a private number, and never one from before texts went on; whether Belay is reading goes in the
+ *   enforcement report: [DataCategories.textAlerts]. Archival updates are kept only as a time, for
+ *   core's ArchivalCheck.
  * - Debug builds only, while Phase 5's archival test is on (ArchivalTest, docs/phase5-checklist.md
  *   T8): it counts Google Messages' updates on the phone and sends nothing, and MainScreen adds its
  *   own category to the list (DebugTools.canSee). Release builds have no such test.

@@ -353,7 +353,8 @@ class EnforcementStep(context: Context, private val store: AgentStore) {
         // every minute anyway. With none waiting, a later wait for the audio mode starts afresh.
         val lockWaits = lockNowWaits || done?.lockWaits == true || located?.lockWaits == true
         if (lockWaits) InCall.listenForTheEnd(app) else InCall.noLockWaits()
-        PolicyTimer.schedule(app, listOfNotNull(plan.nextChangeAt, calling?.nextAt, ScreenLocks.recheckAt(lockWaits, now)).minOrNull())
+        // Phase 5's texts: when Belay has waited long enough for Google Messages' archival update (core's ArchivalCheck).
+        PolicyTimer.schedule(app, listOfNotNull(plan.nextChangeAt, calling?.nextAt, ScreenLocks.recheckAt(lockWaits, now), texting?.checkAt).minOrNull())
         log(plan, changes, made)
         next.handover?.takeIf { it != applied.handover }?.let(::logHandover)
         // Android's screen for a held-back app can't name it: Belay's notice does.

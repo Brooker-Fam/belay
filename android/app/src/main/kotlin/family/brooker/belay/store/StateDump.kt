@@ -23,6 +23,7 @@ import family.brooker.belay.core.screentime.WireScreenTimeStatus
 import family.brooker.belay.core.texts.WireTextsStatus
 import family.brooker.belay.settings.Connection
 import family.brooker.belay.texts.TextsArchival
+import family.brooker.belay.texts.TextsWatcher
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -46,8 +47,8 @@ import kotlinx.serialization.json.putJsonObject
  * the Wi-Fi-only apps, as the policy lists them, as Belay last asked Android and as Android has
  * them (getMeteredDataDisabledPackages), and mobile data use's uploads, never how much an app used,
  * and (Phase 12) the caregivers the kid's screens list, and who set the pause, as they name them,
- * and (Phase 5's texts) Google Messages' archival setup and where Belay got to in the stores, as
- * counts and ids, never a number or a word of a text.
+ * and (Phase 5's texts) Google Messages' archival setup, the archival updates Belay heard and how,
+ * and where Belay got to in the stores, as counts, ids and times, never a number or a word of a text.
  * Debug builds write it after every step (DebugTools.afterStep), for android/scripts/ci-emulator-test.sh.
  */
 object StateDump {
@@ -236,6 +237,14 @@ object StateDump {
             put("alerts_today", texts?.alertsToday ?: 0)
             put("card_988_at", texts?.card988At)
             put("unsent", store.pendingTextsCount())
+            // Core's ArchivalCheck: the latest archival update kept, and since when Belay has waited for one;
+            // and the updates since Belay's process started, by how they came (platform notes T8).
+            put("archival_at", texts?.archivalAt)
+            put("archival_waiting_since", texts?.archivalWaitingSince)
+            putJsonObject("archival_updates") {
+                TextsWatcher.updates().forEach { (how, count) -> put(how.name.lowercase(), count) }
+                put("last_at", TextsWatcher.heardAt)
+            }
         }
         // Phase 12: the caregivers the kid's screens list now (core's kid.Caregivers, by this phone's own
         // clock): each name as the kid reads it, until when, and what they may see and do.

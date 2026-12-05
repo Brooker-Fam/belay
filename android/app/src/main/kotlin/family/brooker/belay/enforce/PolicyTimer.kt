@@ -13,8 +13,10 @@ import family.brooker.belay.Trigger
 /**
  * Wakes the agent when the plan changes by the clock alone: a pause or repair time ends, or
  * (Phase 3) screen time's next boundary comes (a day starts, a schedule starts or ends, a limit
- * runs out while its app is in front, a warning is due). Exact alarms need no permission for an
- * app on the battery allowlist, where provision.sh puts Belay (AOSP 17
+ * runs out while its app is in front, a warning is due), or (Phase 5) the callback window after a
+ * call to 911 or 988 ends, or Belay has waited long enough for Google Messages' archival update
+ * (core's ArchivalCheck). Exact alarms need no permission for an app on the battery allowlist,
+ * where provision.sh puts Belay (AOSP 17
  * `AlarmManagerService.isExemptFromExactAlarmPermissionNoLock`), and Belay also holds
  * USE_EXACT_ALARM in case that entry is lost (docs/platform-notes.md S6); if neither holds the
  * alarm is inexact and may come late, and the 60-second screen-time tick, the hourly check

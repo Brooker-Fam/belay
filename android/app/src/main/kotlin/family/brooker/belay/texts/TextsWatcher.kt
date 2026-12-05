@@ -9,6 +9,7 @@ import family.brooker.belay.Trigger
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * What wakes texts' part of a step (Phase 5's texts), while the policy has texts on ([want], after
@@ -17,7 +18,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * archival update (TextsArchivalService), and a step that left texts waiting. Each only asks for a
  * step: changes that come together (a text is written, then marked sent) bring one step, [SETTLE_MS]
  * after the first, through Agent.handle, so steps stay on the agent thread, one at a time. Nothing a
- * change says is read here: the step reads the store past where Belay got to.
+ * change says is read here: the step reads the store past where Belay got to. An archival update is
+ * also kept as when it came ([heardAt]), for core's ArchivalCheck, which notices when Google Messages
+ * writes texts and sends none.
  */
 object TextsWatcher {
     /** Changes that come within this long of the first bring one step. */
@@ -25,6 +28,19 @@ object TextsWatcher {
 
     private val timer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "belay-texts") }
     private val due = AtomicBoolean(false)
+
+    /** How an archival update came. */
+    enum class How(val label: String) { SERVICE("the service"), BROADCAST("a broadcast") }
+
+    /** When the latest archival update came, by the phone's clock; null since Belay's process started (the step keeps it). */
+    @Volatile
+    var heardAt: Long? = null
+        private set
+    private val services = AtomicInteger()
+    private val broadcasts = AtomicInteger()
+
+    /** Archival updates since Belay's process started, by how they came: debug builds' state dump shows them. */
+    fun updates(): Map<How, Int> = mapOf(How.SERVICE to services.get(), How.BROADCAST to broadcasts.get())
 
     @Volatile
     private var observer: ContentObserver? = null
@@ -52,6 +68,18 @@ object TextsWatcher {
             app.contentResolver.unregisterContentObserver(watching)
             observer = null
         }
+    }
+
+    /**
+     * An archival update came ([how]): from Google Messages, or from any app that holds WRITE_SMS (T8),
+     * so it's kept only as a time and a count, and asks for a step like any change.
+     */
+    fun heard(context: Context, how: How) {
+        heardAt = System.currentTimeMillis()
+        val count = (if (how == How.SERVICE) services else broadcasts).incrementAndGet()
+        // The first few, then every hundredth: any app can send them, as often as it likes.
+        if (count <= 3 || count % 100 == 0) Log.i(Agent.TAG, "texts: an archival update came through ${how.label} ($count so far)")
+        changed(context)
     }
 
     /** Something changed: a step in [SETTLE_MS], unless one is due already. */
