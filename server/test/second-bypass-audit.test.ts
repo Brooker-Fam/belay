@@ -241,6 +241,11 @@ describe("a parent's sign-in, by any path, reaches every parent at once (B1)", (
     expect(said("change event")).toHaveLength(6);
     expect(said("range")).toEqual(["11:56 AM–12:03 PM", "10:42–10:49 AM", "10:00–10:14 AM"]);
     expect(said("small muted event-times")).toEqual(["At 11:56 AM and 12:03 PM", "At 10:42 and 10:49 AM", "At 10:00, 10:07 and 10:14 AM"]);
+    // A narrow column wraps after the dash or between times, never inside one: no "12:03" over "PM".
+    for (const el of all.filter((e) => ["range", "small muted event-times"].includes(e.attrs.get("class") ?? ""))) {
+      expect(textOf(el)).not.toMatch(/[ \u202f][AP]M/);
+      expect(textOf(el)).toMatch(/\u00a0[AP]M/);
+    }
     for (const line of [
       "<strong>Alex on the web</strong> signed in twice on Firefox on Windows<",
       "<strong>Sam on the web</strong> signed in twice with Google on Chrome on Android<",
