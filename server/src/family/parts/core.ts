@@ -74,6 +74,12 @@ export interface Area<P extends PartBase> {
   now(db: DB, deviceId: string | null, p: P, at: number): unknown;
   /** Why the part can't be done now though its subject is as it was, or null. */
   blocked?(db: DB, deviceId: string | null, p: P, at: number): string | null;
+  /**
+   * Why the parts can't all be done together, quiet ones too (a list they'd make longer than it
+   * holds), or null. `asked`: as an AI app asks, from what it may read, so the answer is the same
+   * whatever a quiet part's subject is; otherwise as things are, when a parent approves.
+   */
+  together?(db: DB, deviceId: string | null, parts: P[], at: number, asked: boolean): string | null;
   /** Whether the part changes nothing now; by default, its subject is already `to`. */
   done?(db: DB, deviceId: string | null, p: P, at: number): boolean;
   /**
@@ -107,8 +113,9 @@ export function partDone<P extends PartBase>(area: Area<P>, db: DB, deviceId: st
 
 /**
  * Why approving the parts now wouldn't do what they said, or null: every one is already as it
- * would be ("It changes nothing now"), one's subject changed since it was proposed, or one can't
- * be done now (a name another caregiver took since, a request the kid withdrew).
+ * would be ("It changes nothing now"), one's subject changed since it was proposed, one can't be
+ * done now (a name another caregiver took since, a request the kid withdrew), or they can't all be
+ * done together (a list they'd make longer than it holds): all of it or none of it.
  */
 export function partsOutdated<P extends PartBase>(area: Area<P>, db: DB, deviceId: string | null, parts: P[], at: number): string | null {
   if (!parts.length) return "It changes nothing.";
@@ -118,7 +125,7 @@ export function partsOutdated<P extends PartBase>(area: Area<P>, db: DB, deviceI
     const why = area.blocked?.(db, deviceId, p, at);
     if (why) return why;
   }
-  return null;
+  return area.together?.(db, deviceId, parts, at, false) ?? null;
 }
 
 /** Every part's lines. */

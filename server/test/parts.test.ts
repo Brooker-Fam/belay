@@ -19,7 +19,8 @@ import { setLocation } from "../src/family/location/changes.js";
 import { type CaregiversPart } from "../src/family/parts/caregivers.js";
 import { type PartBase, parentReader } from "../src/family/parts/core.js";
 import { type PartsKind } from "../src/family/parts/index.js";
-import { DNS_FILTERS, answerRequest, buildPolicy, setWeb, type PolicyContext } from "../src/family/policy.js";
+import { type WebPart, webArea } from "../src/family/parts/web.js";
+import { DNS_FILTERS, RuleRefused, SAFE_CHROME, answerRequest, buildPolicy, setWeb, type PolicyContext } from "../src/family/policy.js";
 import { approveFields, approveProposal, createProposal, getProposal, listProposals, parentWords, pendingFor, proposalWords, rejectProposal } from "../src/family/proposals.js";
 import { getRequest } from "../src/family/requests.js";
 import { moveToStage, saveStage } from "../src/family/screentime/changes.js";
@@ -301,5 +302,36 @@ describe("stopping a kind of data, in parts", () => {
     expect(locationSettings(t.db, phone.deviceId)?.mode).toBe("on_demand");
     expect(approve(proposal.id, fields)).toMatchObject({ ok: true });
     expect(locationSettings(t.db, phone.deviceId)?.mode).toBe("off");
+  });
+});
+
+describe("Chrome's lists, when a parent approves", () => {
+  const sites = (n: number, name = "site") => Array.from({ length: n }, (_, i) => `${name}${i}.example.com`);
+  const site = (s: string, from: boolean, to: boolean): WebPart => ({ what: "site", list: "blocked", site: s, from, to });
+
+  it("are checked together, as they are then: one that would overfill a list is out of date, and nothing is cut", async () => {
+    const { phone, ctx, parent, propose, approve, policy, page } = await family();
+    setWeb(ctx(), phone.deviceId, { chrome: { ...SAFE_CHROME, url_blocklist: sites(199) } }, parent);
+    // One off and two on: 200, as it was asked.
+    const { proposal } = propose("web", [site("site0.example.com", true, false), site("new0.example.com", false, true), site("new1.example.com", false, true)]);
+    // A parent blocks one more meanwhile: each part is still as it was, but together they'd make 201.
+    setWeb(ctx(), phone.deviceId, { chrome: { ...SAFE_CHROME, url_blocklist: [...sites(199), "parent.example.com"] } }, parent);
+    const why = "Chrome's list of blocked sites would have 201: it holds at most 200.";
+    expect(plain(await page("/proposals"))).toContain(why);
+    expect(approve(proposal.id)).toEqual({ ok: false, outdated: true, reason: why });
+    expect(policy().web.chrome?.url_blocklist).toEqual([...sites(199), "parent.example.com"]);
+    // One that fits applies whole.
+    const { proposal: fits } = propose("web", [site("site0.example.com", true, false), site("new0.example.com", false, true)]);
+    expect(approve(fits.id)).toMatchObject({ ok: true });
+    expect(policy().web.chrome?.url_blocklist).toEqual([...sites(199).slice(1), "parent.example.com", "new0.example.com"]);
+  });
+
+  it("applying never cuts a list: past what Chrome holds, it's refused and nothing changes", async () => {
+    const { phone, ctx, parent, policy } = await family();
+    setWeb(ctx(), phone.deviceId, { chrome: { ...SAFE_CHROME, url_blocklist: sites(200) } }, parent);
+    const apply = () => webArea.apply(ctx(), phone.deviceId, [site("new0.example.com", false, true)], parent, {});
+    expect(apply).toThrow(RuleRefused);
+    expect(apply).toThrow("Chrome's list of blocked sites would have 201: it holds at most 200.");
+    expect(policy().web.chrome?.url_blocklist).toEqual(sites(200));
   });
 });

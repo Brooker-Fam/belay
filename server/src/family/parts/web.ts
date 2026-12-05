@@ -8,12 +8,17 @@
  * approve. A private website is never named to an AI app, nor is whether a phone has any; nor is
  * whether a site is on Chrome's lists (an AI app reads how many sites each has, not which), so a
  * site's part is never "already" so to an AI app.
+ *
+ * Chrome holds at most LIMITS.maxUrlPatterns sites a list. The parts are checked together, never
+ * cut: as an AI app asks, from the counts it reads (as if every site added is new and every one
+ * taken off was there); when a parent approves, against the lists as they are then; and apply
+ * refuses a list past it, so no site is reported blocked that isn't.
  */
 import { z } from "zod";
 import type { DB } from "../../db.js";
 import { setNetworkLog, setPrivateWebsite } from "../network/changes.js";
 import { networkSettings, privateDomainsOf } from "../network/store.js";
-import { type ChromeSettings, LIMITS, SAFE_CHROME, dnsFilterName, getRules, setWeb } from "../policy.js";
+import { type ChromeSettings, LIMITS, type Rules, RuleRefused, SAFE_CHROME, dnsFilterName, getRules, setWeb } from "../policy.js";
 import { type Area, type Line, type Reader, capital, sees } from "./core.js";
 
 const site = z.string().min(1).max(LIMITS.urlPattern);
@@ -129,6 +134,107 @@ const SUBJECTS: Record<WebPart["what"], string> = {
   private: "the private websites",
 };
 
+/** Managing Chrome, then opening only the listed sites, before the sites: a site joins the list they make. */
+const first = (p: WebPart) => (p.what === "chrome" ? 0 : p.what === "only_allowed" ? 1 : 2);
+/** Stopping managing Chrome ends its settings and sites: a part about them changes nothing then. */
+const stopsChrome = (parts: WebPart[]) => parts.some((p) => p.what === "chrome" && !p.to);
+const CHROME_PARTS: readonly WebPart["what"][] = ["chrome_flag", "youtube", "site", "only_allowed"];
+
+/**
+ * The phone's web settings as the parts leave them, in the order apply makes them. Chrome's lists
+ * come whole, however long: one past what Chrome holds is refused (overfull), never cut.
+ */
+function webAfter(rules: Rules, parts: WebPart[]): { privateDns: string | null; chrome: ChromeSettings | null; hideBrowsers: boolean; web: boolean } {
+  let privateDns = rules.privateDns;
+  let chrome: ChromeSettings | null = rules.chrome ? structuredClone(rules.chrome) : null;
+  let hideBrowsers = rules.hideBrowsers;
+  let web = false;
+  const managed = (): ChromeSettings => (chrome ??= structuredClone(SAFE_CHROME));
+  const stops = stopsChrome(parts);
+  for (const p of [...parts].sort((x, y) => first(x) - first(y))) {
+    if (stops && CHROME_PARTS.includes(p.what)) continue;
+    switch (p.what) {
+      case "filter":
+        privateDns = p.to;
+        web = true;
+        break;
+      case "chrome":
+        chrome = p.to ? managed() : null;
+        web = true;
+        break;
+      case "chrome_flag":
+        managed()[p.flag] = p.to;
+        web = true;
+        break;
+      case "youtube":
+        managed().youtube_restrict = p.to;
+        web = true;
+        break;
+      case "site": {
+        const c = managed();
+        if (p.list === "blocked") c.url_blocklist = p.to ? [...new Set([...c.url_blocklist, p.site])] : c.url_blocklist.filter((s) => s !== p.site);
+        // While Chrome opens any site there's no list to add to: it opens this one already.
+        else if (c.url_allowlist !== null) c.url_allowlist = p.to ? [...new Set([...c.url_allowlist, p.site])] : c.url_allowlist.filter((s) => s !== p.site);
+        web = true;
+        break;
+      }
+      case "only_allowed": {
+        const c = managed();
+        c.url_allowlist = p.to ? (c.url_allowlist ?? []) : null;
+        web = true;
+        break;
+      }
+      case "hide_browsers":
+        hideBrowsers = p.to;
+        web = true;
+        break;
+      case "logging":
+      case "private":
+        break;
+    }
+  }
+  return { privateDns, chrome, hideBrowsers, web };
+}
+
+/** Why Chrome can't take a list the parts make longer, or null. */
+function overfull(before: ChromeSettings | null, after: ChromeSettings | null): string | null {
+  if (!after) return null;
+  const was = chromeOf(before);
+  const lists = [
+    ["blocked", was.url_blocklist.length, after.url_blocklist.length],
+    ["allowed", was.url_allowlist?.length ?? 0, after.url_allowlist?.length ?? 0],
+  ] as const;
+  for (const [list, had, n] of lists) {
+    if (n > had && n > LIMITS.maxUrlPatterns) return `Chrome's list of ${list} sites would have ${n}: it holds at most ${LIMITS.maxUrlPatterns}.`;
+  }
+  return null;
+}
+
+/**
+ * Why Chrome couldn't take the lists, from what an AI app reads of them (how many sites each has,
+ * never which): as if every site added is new and every site taken off was there. Its answer is
+ * the same whichever sites are on them; a parent's approval checks the lists themselves.
+ */
+function overfullAsAsked(rules: Rules, parts: WebPart[]): string | null {
+  if (stopsChrome(parts)) return null;
+  const chrome = chromeOf(rules.chrome);
+  const lists = { blocked: { has: chrome.url_blocklist.length, add: 0, remove: 0 }, allowed: { has: chrome.url_allowlist?.length ?? 0, add: 0, remove: 0 } };
+  let open = chrome.url_allowlist !== null;
+  for (const p of parts) if (p.what === "only_allowed") open = p.to;
+  for (const p of parts) {
+    // While Chrome opens any site, the listed sites change nothing (apply leaves them out).
+    if (p.what !== "site" || (p.list === "allowed" && !open)) continue;
+    lists[p.list][p.to ? "add" : "remove"] += 1;
+  }
+  for (const list of ["blocked", "allowed"] as const) {
+    const { has, add, remove } = lists[list];
+    if (add > remove && has + add - remove > LIMITS.maxUrlPatterns) {
+      return `Chrome's list of ${list} sites holds at most ${LIMITS.maxUrlPatterns}: it has ${has}, and this asks to add ${add}${remove ? ` and take off ${remove}` : ""}.`;
+    }
+  }
+  return null;
+}
+
 export const webArea: Area<WebPart> = {
   kind: "web",
   family: false,
@@ -136,66 +242,17 @@ export const webArea: Area<WebPart> = {
   lines: (_db, _deviceId, p, reader) => [line(p, reader)],
   subject: (_db, _deviceId, p) => SUBJECTS[p.what],
   now: (db, deviceId, p) => now(db, deviceId ?? "", p),
-  blocked(db, deviceId, p) {
-    if (p.what !== "site" || !p.to) return null;
-    const chrome = chromeOf(getRules(db, deviceId ?? "").chrome);
-    const list = p.list === "blocked" ? chrome.url_blocklist : (chrome.url_allowlist ?? []);
-    return list.length >= LIMITS.maxUrlPatterns ? `Chrome's list of ${p.list} sites is full: it holds at most ${LIMITS.maxUrlPatterns}.` : null;
+  together(db, deviceId, parts, _at, asked) {
+    const rules = getRules(db, deviceId ?? "");
+    return asked ? overfullAsAsked(rules, parts) : overfull(rules.chrome, webAfter(rules, parts).chrome);
   },
   quiet: (p) => p.what === "private" || p.what === "site",
   apply(ctx, deviceId, parts, who) {
     const id = deviceId ?? "";
     const rules = getRules(ctx.db, id);
-    let privateDns = rules.privateDns;
-    let chrome: ChromeSettings | null = rules.chrome ? structuredClone(rules.chrome) : null;
-    let hideBrowsers = rules.hideBrowsers;
-    let web = false;
-    const managed = (): ChromeSettings => (chrome ??= structuredClone(SAFE_CHROME));
-    // Managing Chrome, then opening only the listed sites, before the sites: a site joins the list they make.
-    const first = (p: WebPart) => (p.what === "chrome" ? 0 : p.what === "only_allowed" ? 1 : 2);
-    const stopsChrome = parts.some((p) => p.what === "chrome" && !p.to);
-    for (const p of [...parts].sort((x, y) => first(x) - first(y))) {
-      if (stopsChrome && ["chrome_flag", "youtube", "site", "only_allowed"].includes(p.what)) continue;
-      switch (p.what) {
-        case "filter":
-          privateDns = p.to;
-          web = true;
-          break;
-        case "chrome":
-          chrome = p.to ? managed() : null;
-          web = true;
-          break;
-        case "chrome_flag":
-          managed()[p.flag] = p.to;
-          web = true;
-          break;
-        case "youtube":
-          managed().youtube_restrict = p.to;
-          web = true;
-          break;
-        case "site": {
-          const c = managed();
-          if (p.list === "blocked") c.url_blocklist = p.to ? [...new Set([...c.url_blocklist, p.site])].slice(0, LIMITS.maxUrlPatterns) : c.url_blocklist.filter((s) => s !== p.site);
-          // While Chrome opens any site there's no list to add to: it opens this one already.
-          else if (c.url_allowlist !== null) c.url_allowlist = p.to ? [...new Set([...c.url_allowlist, p.site])].slice(0, LIMITS.maxUrlPatterns) : c.url_allowlist.filter((s) => s !== p.site);
-          web = true;
-          break;
-        }
-        case "only_allowed": {
-          const c = managed();
-          c.url_allowlist = p.to ? (c.url_allowlist ?? []) : null;
-          web = true;
-          break;
-        }
-        case "hide_browsers":
-          hideBrowsers = p.to;
-          web = true;
-          break;
-        case "logging":
-        case "private":
-          break;
-      }
-    }
+    const { privateDns, chrome, hideBrowsers, web } = webAfter(rules, parts);
+    const full = overfull(rules.chrome, chrome);
+    if (full) throw new RuleRefused(full);
     if (web) setWeb(ctx, id, { privateDns, chrome, hideBrowsers }, who);
     for (const p of parts) {
       if (who.kind === "ai") continue;

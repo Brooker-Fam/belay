@@ -10,7 +10,9 @@
  * site's or an app's. For a part whose state an AI app can't read (`quiet`: a private number or
  * website, the emergency cards, the kid's number, a caregiver, what's kept), the answer is the same
  * whatever it is: never "already like that", and never why it can't be done; a parent's approval
- * checks it (an out-of-date proposal changes nothing).
+ * checks it (an out-of-date proposal changes nothing). The parts are also checked together, from
+ * what the AI app reads (how many sites Chrome's lists have, never which): a change that would
+ * overfill a list is refused whole, never cut.
  */
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { DB } from "../db.js";
@@ -96,6 +98,9 @@ export function applyOrPropose(deps: Deps, caller: Caller, ask: PartsAsk): CallT
     const why = area.blocked?.(db, id, p, now);
     if (why) return refusedBy(deps, caller, ask.tool, id, "other", `Nothing changed. ${why}`);
   }
+  // All the parts together, quiet ones too, from what the AI app may read: a list they'd overfill.
+  const together = area.together?.(db, id, parts, now, true);
+  if (together) return refusedBy(deps, caller, ask.tool, id, "other", `Nothing changed. ${together}`);
   const lines = partsLines(area, db, id, parts, reader);
   const changes = lines.map((l) => ({ effect: l.effect, untrusted: { change: l.words } }));
   const already = done.length ? { already: partsLines(area, db, id, done, reader).map((l) => ({ untrusted: { change: l.words } })) } : {};
