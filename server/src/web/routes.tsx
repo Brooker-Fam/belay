@@ -79,13 +79,15 @@ import {
   validHostname,
   type PolicyContext,
 } from "../family/policy.js";
-import { approveProposal, callsWords, listProposals, outdatedBecause, pendingProposalCount, rejectProposal, screenTimeWords } from "../family/proposals.js";
+import { approveFields, approveProposal, listProposals, outdatedBecause, parentWords, pendingProposalCount, rejectProposal } from "../family/proposals.js";
+import { LINK_TTL_MS, getCaregiver } from "../family/caregivers/store.js";
+import { CaregiverLinkPage } from "./pages/caregivers.js";
 import { callSettings, contactWithNumber, hasNumber } from "../family/calls/store.js";
 import { listAppRequests, pendingRequestCount, recentAppRequests, recentRequests, unseenHelp } from "../family/requests.js";
 import { phoneHelp } from "../family/kidside.js";
 import { changeFamilySettings } from "../family/kidside-changes.js";
 import { gettingStarted } from "../family/start.js";
-import { phoneLabels, phoneRules as screenRules } from "../family/screentime/rules.js";
+import { phoneRules as screenRules } from "../family/screentime/rules.js";
 import { clientAddress, type Bindings } from "../http.js";
 import { notTheChat } from "../oauth/clients.js";
 import { createPersonalToken, getGrant, listGrants, revokeAllGrants, revokeGrant } from "../oauth/store.js";
@@ -1200,21 +1202,16 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
         return why ? [[p.id, why] as const] : [];
       }),
     );
-    // Phase 3: a screen-time proposal's every change, with the apps' names on its phone; Phase 5: a calls proposal's.
-    const details = new Map(
-      proposals.flatMap((p) =>
-        p.status !== "pending"
-          ? []
-          : p.change.kind === "screen_time"
-            ? [[p.id, screenTimeWords(p.change, phoneLabels(db, p.deviceId))] as const]
-            : p.change.kind === "calls"
-              ? [[p.id, callsWords(p.change)] as const]
-              : [],
-      ),
+    // Each one in a parent's words, with the apps' names on its phone; a waiting one's every change, and what its Approve form carries.
+    const shown = new Map(
+      proposals.map((p) => {
+        const words = parentWords(db, p, now);
+        return [p.id, p.status === "pending" ? { title: words.title, details: words.details, fields: approveFields(db, p, now) } : { title: words.title }] as const;
+      }),
     );
     return render(
       c,
-      <ProposalsPage view={view(c)} proposals={proposals} stale={stale} details={details} message={extra.message ?? SAVED[c.req.query("saved") ?? ""]} error={extra.error} />,
+      <ProposalsPage view={view(c)} proposals={proposals} stale={stale} shown={shown} message={extra.message ?? SAVED[c.req.query("saved") ?? ""]} error={extra.error} />,
       status,
     );
   };
@@ -1233,13 +1230,22 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     if (note.length > LIMITS.answerNote) return proposalsPage(c, { error: `Keep the note under ${LIMITS.answerNote} characters.` }, 400);
     let done: ReturnType<typeof approveProposal>;
     try {
-      done = approveProposal(policyContext(c), c.req.param("id"), me(c).parent.id, note || null);
+      done = approveProposal(policyContext(c), c.req.param("id"), me(c).parent.id, note || null, { fingerprint: first(body, "fingerprint") });
     } catch (error) {
       if (error instanceof RuleRefused) return proposalsPage(c, { error: `Nothing changed. ${error.message}` }, 400);
       throw error;
     }
     if (!done.ok && done.outdated) return proposalsPage(c, { error: `Nothing changed: that proposal was out of date. ${done.reason}` }, 409);
     if (!done.ok) return proposalsPage(c, { error: done.reason }, 400);
+    // A caregiver added: their one-time link, shown once, to this parent only (never to the AI app that proposed it).
+    const link = done.applied?.caregiverLink;
+    const caregiver = link && getCaregiver(fam(c), link.caregiverId);
+    if (link && caregiver) {
+      return render(
+        c,
+        <CaregiverLinkPage view={view(c)} caregiver={caregiver} link={`${deps.config.publicUrl}/care/join/${link.link}`} expiresAt={Math.min(deps.now() + LINK_TTL_MS, caregiver.endsAt)} />,
+      );
+    }
     return decided(c, body, "proposal_approved");
   });
 

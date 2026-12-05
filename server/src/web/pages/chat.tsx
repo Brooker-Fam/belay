@@ -6,17 +6,17 @@
  */
 import type { FC } from "hono/jsx";
 import type { Proposal } from "../../family/proposals.js";
-import { changeWords } from "../../family/proposals.js";
 import { CHAT_CONSENT_VERSION, CHAT_KEEP_DAYS, CHAT_TEXT_MAX, type ChatMessage, type ChatThread } from "../../chat/store.js";
 import { formatDateTime } from "../../time.js";
 import { Icon } from "../icons.js";
 import { Csrf, Empty, Layout, Notice, PostButton, Time, type View } from "../ui.js";
-import { PROPOSAL_STATUS, ProposalCard, type ProposalDetails } from "./requests.js";
+import { PROPOSAL_STATUS, ProposalCard, type ProposalShown, proposalWhere } from "./requests.js";
 
 export interface ChatProposal {
   p: Proposal;
   stale?: string;
-  details?: ProposalDetails;
+  /** In a parent's words (family/proposals.ts's parentWords). */
+  shown: ProposalShown;
 }
 
 /** Above an answer whose question spoke of someone being harmed, or that the model wouldn't give. */
@@ -43,7 +43,7 @@ export const ChatHelpCard: FC = () => (
 /** A proposal under the answer that made it: Approve or Reject while it waits, then how it was decided. */
 export const ChatProposalCard: FC<{ view: View; proposal: ChatProposal; back: string }> = ({ view, proposal, back }) => {
   const { p } = proposal;
-  if (p.status === "pending") return <ProposalCard view={view} p={p} stale={proposal.stale} details={proposal.details} back={back} />;
+  if (p.status === "pending") return <ProposalCard view={view} p={p} stale={proposal.stale} shown={proposal.shown} back={back} />;
   // As the card that waited (requests.tsx's ProposalCard), its answer in the chip, as Proposals' Decided lists it.
   return (
     <div class="card" id={`proposal-${p.id}`}>
@@ -52,9 +52,9 @@ export const ChatProposalCard: FC<{ view: View; proposal: ChatProposal; back: st
           <Icon name="proposal" />
         </span>
         <div>
-          <strong>{changeWords(p.change, p.label).title}</strong>
+          <strong>{proposal.shown.title}</strong>
           <p class="small muted">
-            {p.deviceName}
+            {proposalWhere(p)}
             {p.decidedBy && (p.status === "outdated" ? `; not applied when ${p.decidedBy} approved it` : `; ${p.status} by ${p.decidedBy}`)}
           </p>
         </div>

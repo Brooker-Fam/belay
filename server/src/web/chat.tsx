@@ -35,8 +35,7 @@ import { type TurnEvent, runTurn } from "../chat/turn.js";
 import type { DB } from "../db.js";
 import type { Deps } from "../deps.js";
 import { listDevices } from "../family/devices.js";
-import { callsWords, getProposal, outdatedBecause, screenTimeWords } from "../family/proposals.js";
-import { phoneLabels } from "../family/screentime/rules.js";
+import { approveFields, getProposal, outdatedBecause, parentWords } from "../family/proposals.js";
 import { AI_SCOPES, type AiScope, getSettings } from "../settings.js";
 import { getFamily } from "../tenancy.js";
 import { formatDateTime } from "../time.js";
@@ -74,10 +73,11 @@ const sendForm = z.object({
 function proposalOf(db: DB, id: string, now: number): ChatProposal | null {
   const p = getProposal(db, id);
   if (!p) return null;
-  const details =
-    p.change.kind === "screen_time" ? screenTimeWords(p.change, phoneLabels(db, p.deviceId)) : p.change.kind === "calls" ? callsWords(p.change) : undefined;
-  const stale = p.status === "pending" ? (outdatedBecause(db, p, now) ?? undefined) : undefined;
-  return { p, ...(details ? { details } : {}), ...(stale ? { stale } : {}) };
+  const words = parentWords(db, p, now);
+  const pending = p.status === "pending";
+  const stale = pending ? (outdatedBecause(db, p, now) ?? undefined) : undefined;
+  const fields = pending ? approveFields(db, p, now) : undefined;
+  return { p, shown: { title: words.title, ...(words.details ? { details: words.details } : {}), ...(fields ? { fields } : {}) }, ...(stale ? { stale } : {}) };
 }
 
 /** Settings' card for the chat: when the server has the chat, or the parent still has conversations from when it did. */

@@ -5,9 +5,12 @@
  *
  * There is no kind of proposal for hardening (factory reset, debugging, reset protection) or
  * maintenance mode, and lift_restriction never covers factory_reset or debugging: AI apps
- * can't touch them, even as a proposal. Nor for turning calls on or off, recording them, or the
- * private numbers (Phase 5): a calls proposal's patch never holds them. Nor for measuring mobile
- * data (Phase 13): a mobile_data proposal only changes the Wi-Fi-only apps.
+ * can't touch them, even as a proposal. A calls proposal's patch never holds turning calls on or
+ * off, recording them or the private numbers (Phase 5), and a mobile_data proposal only changes
+ * the Wi-Fi-only apps (Phase 13): those, and the rest of the parent page's changes that aren't a
+ * parent's alone, are the newer kinds, each a list of parts (family/parts, docs/mcp.md's "Every
+ * action on the parent page, from the chat"). A proposal about the whole family (caregivers,
+ * stages, the family's settings) is about no one phone: its deviceId is null.
  */
 import { audit } from "../audit.js";
 import { newId } from "../crypto.js";
@@ -48,19 +51,23 @@ import { classifyScreenTimeChange, type RuleChange } from "./screentime/classify
 import { type RulesPatch, applyPatch, emptyPatch, patchSides } from "./screentime/patch.js";
 import { canonical, getStage, phoneLabels, phoneRules } from "./screentime/rules.js";
 import { type Labels, changeSentence, packageNames } from "./screentime/words.js";
+import { type Collected, keptFor } from "./collection.js";
+import { type Applied, type PartBase, type Reader, parentReader, partDone, partsOutdated, readParts } from "./parts/core.js";
+import { AREAS, PARTS_KINDS, type PartsKind, isPartsKind, partsTitle, partsWords } from "./parts/index.js";
+import { getSettings } from "../settings.js";
 
 /** Proposals waiting for a parent, per phone, before an AI app must wait for the parent to look. */
 export const MAX_PENDING_PROPOSALS = 20;
 
 /** What propose_change takes. Screen time's proposals come from change_screen_time instead, and calls' from change_calls. */
 export const PROPOSAL_KINDS = ["allow_app", "resume", "lift_restriction", "web_filter_off", "new_apps_allow"] as const;
-export type ProposalKind = (typeof PROPOSAL_KINDS)[number] | "screen_time" | "move_stage" | "calls" | "mobile_data";
+export type ProposalKind = (typeof PROPOSAL_KINDS)[number] | "screen_time" | "move_stage" | "calls" | "mobile_data" | PartsKind;
 
 /**
  * Every kind, for the proposals table's CHECK (test/mobiledata-api.test.ts checks the latest
  * migration takes each one): a kind added to ProposalKind and not here doesn't compile.
  */
-export const ALL_PROPOSAL_KINDS = [...PROPOSAL_KINDS, "screen_time", "move_stage", "calls", "mobile_data"] as const satisfies readonly ProposalKind[];
+export const ALL_PROPOSAL_KINDS = [...PROPOSAL_KINDS, "screen_time", "move_stage", "calls", "mobile_data", ...PARTS_KINDS] as const satisfies readonly ProposalKind[];
 type EveryKindListed = [Exclude<ProposalKind, (typeof ALL_PROPOSAL_KINDS)[number]>] extends [never] ? true : never;
 export const EVERY_KIND_LISTED: EveryKindListed = true;
 
@@ -81,7 +88,9 @@ export type ProposalChange =
   /** Phase 5: a change to a phone's calls that doesn't only tighten (never on or off, recording or private numbers). */
   | { kind: "calls"; patch: CallsPatch }
   /** Phase 13: a change to a phone's Wi-Fi-only apps that takes one off (never measuring). */
-  | { kind: "mobile_data"; patch: WifiOnlyPatch };
+  | { kind: "mobile_data"; patch: WifiOnlyPatch }
+  /** The newer kinds: parts, each with what it was when proposed (family/parts). */
+  | { kind: PartsKind; parts: PartBase[] };
 
 /** "outdated": a parent tried to approve it, but what it was about had changed since, so nothing was applied. */
 export type ProposalStatus = "pending" | "approved" | "rejected" | "outdated";
@@ -99,8 +108,9 @@ type Context =
 
 export interface Proposal {
   id: string;
-  deviceId: string;
-  deviceName: string;
+  /** Null: about the whole family (caregivers, stages, the family's settings). */
+  deviceId: string | null;
+  deviceName: string | null;
   change: ProposalChange;
   /** For allow_app: the app's name, from its developer (untrusted), when the server knows it. */
   label: string | null;
@@ -120,8 +130,8 @@ export interface Proposal {
 
 interface ProposalRow {
   id: string;
-  device_id: string;
-  device_name: string;
+  device_id: string | null;
+  device_name: string | null;
   kind: ProposalKind;
   package: string | null;
   restriction: string | null;
@@ -159,6 +169,8 @@ function payloadOf(json: string | null): Record<string, unknown> {
 }
 
 function changeOf(r: Pick<ProposalRow, "kind" | "package" | "restriction" | "payload">): ProposalChange {
+  // The stored parts, read leniently: a part that doesn't read is left out, so it changes nothing.
+  if (isPartsKind(r.kind)) return { kind: r.kind, parts: readParts(AREAS[r.kind], payloadOf(r.payload).parts) };
   switch (r.kind) {
     case "allow_app":
       return { kind: "allow_app", package: r.package ?? "" };
@@ -184,13 +196,18 @@ function changeOf(r: Pick<ProposalRow, "kind" | "package" | "restriction" | "pay
       const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
       return { kind: "mobile_data", patch: { add: strings(patch?.add), remove: strings(patch?.remove) } };
     }
-    default:
+    case "resume":
+    case "web_filter_off":
+    case "new_apps_allow":
       return { kind: r.kind };
   }
 }
 
+export const hasParts = (change: ProposalChange): change is Extract<ProposalChange, { parts: PartBase[] }> => isPartsKind(change.kind);
+
 /** What the change stores in its row besides its kind. */
 function payloadFor(change: ProposalChange): string | null {
+  if (hasParts(change)) return canonical({ parts: change.parts });
   if (change.kind === "screen_time" || change.kind === "calls" || change.kind === "mobile_data") return canonical({ patch: change.patch });
   if (change.kind === "move_stage") return canonical({ stage_id: change.stageId, stage_name: change.stageName });
   return null;
@@ -244,7 +261,7 @@ const SELECT = `SELECT x.id, x.device_id, d.name AS device_name, x.kind, x.packa
     COALESCE((SELECT a.label FROM apps a WHERE a.family_id = x.family_id AND a.device_id = x.device_id AND a.package = x.package),
              (SELECT r.label FROM requests r WHERE r.family_id = x.family_id AND r.device_id = x.device_id AND r.package = x.package AND r.kind = 'app' ORDER BY r.received_at DESC LIMIT 1)) AS label,
     x.reason, x.client_name, p.name AS parent_name, x.created_at, x.status, q.name AS decided_by_name, x.decided_at, x.outdated_why, x.context
-  FROM proposals x JOIN devices d ON d.family_id = x.family_id AND d.id = x.device_id
+  FROM proposals x LEFT JOIN devices d ON d.family_id = x.family_id AND d.id = x.device_id
   LEFT JOIN parents p ON p.family_id = x.family_id AND p.id = x.parent_id LEFT JOIN parents q ON q.family_id = x.family_id AND q.id = x.decided_by`;
 
 /**
@@ -259,6 +276,8 @@ export function changeWords(
   labels: Labels | null = packageNames,
   opts: { numbers?: boolean } = {},
 ): { title: string; gerund: string } {
+  // Without the family's data at hand: proposalWords has each part in words.
+  if (hasParts(change)) return partsTitle(change.kind, change.parts.length);
   switch (change.kind) {
     case "screen_time": {
       const words = screenTimeWords(change, labels).map((c) => c.words);
@@ -298,8 +317,47 @@ export function changeWords(
   }
 }
 
+export type ProposalDetail = { effect: "tightens" | "loosens" | "neither" | "watches" | "unwatches" | "access"; words: string };
+
+/**
+ * A proposal in words, with each change it makes where it has several: a parent's (the Approve
+ * card, the Proposals page, the activity log), or with `reader.ai`, an AI app's, naming nothing
+ * from a category a parent keeps from AI apps.
+ */
+export function proposalWords(db: DB, p: Pick<Proposal, "deviceId" | "change" | "label">, reader: Reader): { title: string; gerund: string; details?: ProposalDetail[] } {
+  const change = p.change;
+  if (hasParts(change)) {
+    const words = partsWords(db, p.deviceId, change.kind, change.parts, reader);
+    return { title: words.title, gerund: words.gerund, details: words.lines };
+  }
+  const apps = reader.ai === null || reader.ai.apps;
+  const labels = apps ? (p.deviceId ? phoneLabels(db, p.deviceId) : packageNames) : null;
+  const opts = { numbers: reader.ai === null || reader.ai.calls };
+  const words = changeWords(change, apps ? p.label : null, labels, opts);
+  const details =
+    change.kind === "screen_time" ? screenTimeWords(change, labels) : change.kind === "calls" ? callsWords(change, opts) : change.kind === "mobile_data" ? mobileDataWords(change, labels) : undefined;
+  return { ...words, ...(details ? { details } : {}) };
+}
+
+/** A parent's words, as of `now`, in the family's timezone. */
+export const parentWords = (db: DB, p: Pick<Proposal, "deviceId" | "change" | "label">, now: number) => proposalWords(db, p, parentReader(getSettings(db).timezone, now));
+
+/** What a proposal's Approve form carries besides the note: for stopping a kind of data, the fingerprint of what goes (family/collection.ts). */
+export function approveFields(db: DB, p: Proposal, now: number): Record<string, string> {
+  if (p.change.kind !== "phone" || !p.deviceId) return {};
+  const stop = (p.change.parts as { what: string; category?: string }[]).find((x) => x.what === "stop_collecting");
+  if (!stop?.category) return {};
+  return { fingerprint: keptFor(db, p.deviceId, stop.category as Collected, now).fingerprint };
+}
+
 /** Why there's nothing to propose (the change wouldn't loosen anything now), or null. */
-export function nothingToLoosen(db: DB, deviceId: string, change: ProposalChange, now: number): string | null {
+export function nothingToLoosen(db: DB, deviceId: string | null, change: ProposalChange, now: number): string | null {
+  if (hasParts(change)) {
+    if (!change.parts.length) return "It changes nothing.";
+    const area = AREAS[change.kind];
+    return change.parts.every((x) => partDone(area, db, deviceId, x, now)) ? "It changes nothing now: it's like that already." : null;
+  }
+  if (deviceId === null) return "It's about no phone.";
   const rules = getRules(db, deviceId);
   switch (change.kind) {
     case "allow_app":
@@ -339,7 +397,8 @@ function latestDecisionId(db: DB, deviceId: string, pkg: string): number {
 }
 
 /** What the change is about, now. */
-function contextOf(db: DB, deviceId: string, change: ProposalChange, now: number): Context | null {
+function contextOf(db: DB, deviceId: string | null, change: ProposalChange, now: number): Context | null {
+  if (deviceId === null) return null;
   switch (change.kind) {
     case "allow_app":
       return { kind: "allow_app", decision: latestDecisionId(db, deviceId, change.package) };
@@ -364,40 +423,43 @@ function contextOf(db: DB, deviceId: string, change: ProposalChange, now: number
  * app's rule decided again, the kid's request for it answered, another web filter).
  */
 export function outdatedBecause(db: DB, proposal: Proposal, now: number): string | null {
-  const nothing = nothingToLoosen(db, proposal.deviceId, proposal.change, now);
-  if (nothing) return nothing;
-  const then = proposal.context;
   const change = proposal.change;
+  // Each part must still be as it was, and not be like that already; the rest may have changed.
+  if (hasParts(change)) return partsOutdated(AREAS[change.kind], db, proposal.deviceId, change.parts, now);
+  const nothing = nothingToLoosen(db, proposal.deviceId, change, now);
+  if (nothing || proposal.deviceId === null) return nothing ?? "It's about no phone.";
+  const deviceId = proposal.deviceId;
+  const then = proposal.context;
   if (then?.kind === "allow_app" && change.kind === "allow_app") {
-    if (latestDecisionId(db, proposal.deviceId, change.package) !== then.decision) return "The app's rule changed after this was proposed.";
+    if (latestDecisionId(db, deviceId, change.package) !== then.decision) return "The app's rule changed after this was proposed.";
     const answered = db
       .prepare<[string, string, number], { n: number }>(
         "SELECT COUNT(*) AS n FROM requests WHERE requests.family_id = @family AND device_id = ? AND package = ? AND answered_at > ? AND status IN ('declined', 'talk')",
       )
-      .get(proposal.deviceId, change.package, proposal.createdAt);
+      .get(deviceId, change.package, proposal.createdAt);
     if (answered?.n) return "A parent answered the kid's request for this app after this was proposed.";
   }
   if (then?.kind === "resume" && change.kind === "resume") {
-    const current = contextOf(db, proposal.deviceId, change, now);
+    const current = contextOf(db, deviceId, change, now);
     if (current?.kind === "resume" && (current.until !== then.until || current.note !== then.note || current.set_at !== then.set_at)) {
       return "The phone was paused again after this was proposed: it's a different pause now.";
     }
   }
-  if (then?.kind === "web_filter_off" && change.kind === "web_filter_off" && getRules(db, proposal.deviceId).privateDns !== then.private_dns) {
+  if (then?.kind === "web_filter_off" && change.kind === "web_filter_off" && getRules(db, deviceId).privateDns !== then.private_dns) {
     return "The web filter changed after this was proposed.";
   }
   // Screen time: each part it changes must still be as it was; the rest may have changed.
   if (change.kind === "screen_time") {
-    const applied = applyPatch(phoneRules(db, proposal.deviceId).rules, change.patch);
+    const applied = applyPatch(phoneRules(db, deviceId).rules, change.patch);
     if ("outdated" in applied) return applied.outdated;
   }
   if (then?.kind === "move_stage" && change.kind === "move_stage") {
-    const stage = phoneRules(db, proposal.deviceId).stage;
+    const stage = phoneRules(db, deviceId).stage;
     if ((stage?.stage.id ?? null) !== then.stage_id || (stage?.since ?? null) !== then.since) return "The phone's stage changed after this was proposed.";
   }
   // Calls: each part it changes must still be as it was; the rest may have changed.
   if (change.kind === "calls") {
-    const applied = applyCallsPatchTo(callsSideOf(db, proposal.deviceId), change.patch);
+    const applied = applyCallsPatchTo(callsSideOf(db, deviceId), change.patch);
     if ("outdated" in applied) return applied.outdated;
   }
   return null;
@@ -410,7 +472,7 @@ export function outdatedBecause(db: DB, proposal: Proposal, now: number): string
 export function createProposal(
   db: DB,
   now: number,
-  deviceId: string,
+  deviceId: string | null,
   change: ProposalChange,
   reason: string,
   by: { parentId: string; clientName: string },
@@ -419,15 +481,20 @@ export function createProposal(
   if (change.kind === "move_stage" && getStage(db, change.stageId)?.offBelay) {
     throw new RuleRefused("Only a parent moves a phone to Off belay, on the parent page: an AI app can't propose it.");
   }
+  // A family's proposal is about no phone; every other kind names one.
+  if ((deviceId === null) !== (hasParts(change) && AREAS[change.kind].family)) throw new Error("A proposal names a phone exactly when its kind is about one");
   return db.transaction(() => {
     const pkg = change.kind === "allow_app" ? change.package : null;
     const restriction = change.kind === "lift_restriction" ? change.restriction : null;
     const payload = payloadFor(change);
+    // The same parts still waiting, whatever each was when proposed: what an AI app is told mustn't depend on that.
+    const asked = (json: string | null) => (hasParts(change) ? canonical(readParts(AREAS[change.kind], payloadOf(json).parts).map(({ from: _from, ...rest }) => rest)) : json);
     const same = db
-      .prepare<[string, string, string | null, string | null, string | null], { id: string }>(
-        "SELECT id FROM proposals WHERE proposals.family_id = @family AND device_id = ? AND kind = ? AND package IS ? AND restriction IS ? AND payload IS ? AND status = 'pending'",
+      .prepare<[string | null, string, string | null, string | null], { id: string; payload: string | null }>(
+        "SELECT id, payload FROM proposals WHERE proposals.family_id = @family AND device_id IS ? AND kind = ? AND package IS ? AND restriction IS ? AND status = 'pending' ORDER BY created_at",
       )
-      .get(deviceId, change.kind, pkg, restriction, payload);
+      .all(deviceId, change.kind, pkg, restriction)
+      .find((r) => asked(r.payload) === asked(payload));
     const id = same?.id ?? newId();
     if (!same) {
       const context = contextOf(db, deviceId, change, now);
@@ -441,11 +508,16 @@ export function createProposal(
     if (!same) {
       audit(db, now, { kind: "ai", parentId: by.parentId, clientName: by.clientName }, "proposal.created", {
         deviceId,
-        detail: { change: changeWords(change, proposal.label, phoneLabels(db, deviceId)).title, package: pkg ?? undefined },
+        detail: { change: parentWords(db, proposal, now).title, package: pkg ?? undefined },
       });
     }
     return { proposal, duplicate: !!same };
   }).immediate();
+}
+
+/** How many proposals wait for a parent about one phone, or (null) about the whole family. */
+export function pendingFor(db: DB, deviceId: string | null): number {
+  return db.prepare<[string | null], { n: number }>("SELECT COUNT(*) AS n FROM proposals WHERE proposals.family_id = @family AND device_id IS ? AND status = 'pending'").get(deviceId)?.n ?? 0;
 }
 
 export function getProposal(db: DB, id: string): Proposal | null {
@@ -454,19 +526,20 @@ export function getProposal(db: DB, id: string): Proposal | null {
 }
 
 /** Waiting ones first, then newest first. */
-export function listProposals(db: DB, filter: { status?: ProposalStatus; deviceId?: string; limit?: number } = {}): Proposal[] {
+/** `deviceId` null: only the ones about the whole family. */
+export function listProposals(db: DB, filter: { status?: ProposalStatus; deviceId?: string | null; limit?: number } = {}): Proposal[] {
   const where: string[] = [];
-  const args: (string | number)[] = [];
+  const args: (string | number | null)[] = [];
   if (filter.status) {
     where.push("x.status = ?");
     args.push(filter.status);
   }
-  if (filter.deviceId) {
-    where.push("x.device_id = ?");
+  if (filter.deviceId !== undefined) {
+    where.push("x.device_id IS ?");
     args.push(filter.deviceId);
   }
   return db
-    .prepare<(string | number)[], ProposalRow>(
+    .prepare<(string | number | null)[], ProposalRow>(
       `${SELECT} WHERE x.family_id = @family${where.map((w) => ` AND ${w}`).join("")} ORDER BY x.status = 'pending' DESC, x.created_at DESC, x.rowid DESC LIMIT ?`,
     )
     .all(...args, filter.limit ?? 200)
@@ -477,14 +550,15 @@ export function pendingProposalCount(db: DB): number {
   return db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM proposals WHERE proposals.family_id = @family AND status = 'pending'").get()?.n ?? 0;
 }
 
-export type Decided = { ok: true; proposal: Proposal } | { ok: false; reason: string; outdated?: boolean };
+export type Decided = { ok: true; proposal: Proposal; applied?: Applied } | { ok: false; reason: string; outdated?: boolean };
 
 /**
  * A parent approves a proposal: the change is applied in their name, with their note (for an
  * app, the note goes with the kid's request's answer too). One that's out of date
- * (outdatedBecause) is marked so instead, and nothing changes.
+ * (outdatedBecause) is marked so instead, and nothing changes. Stopping a kind of data needs the
+ * fingerprint the Approve card showed (approveFields): what goes must be what the parent saw.
  */
-export function approveProposal(ctx: PolicyContext, id: string, parentId: string, note: string | null = null): Decided {
+export function approveProposal(ctx: PolicyContext, id: string, parentId: string, note: string | null = null, opts: { fingerprint?: string } = {}): Decided {
   const { db, now } = ctx;
   return db.transaction((): Decided => {
     const proposal = getProposal(db, id);
@@ -492,51 +566,60 @@ export function approveProposal(ctx: PolicyContext, id: string, parentId: string
     if (proposal.status !== "pending") return { ok: false, reason: `It was already ${proposal.status === "outdated" ? "out of date" : proposal.status}.` };
     const parent = { kind: "parent", parentId } as const;
     const change = proposal.change;
+    const title = parentWords(db, proposal, now).title;
     const why = outdatedBecause(db, proposal, now);
     if (why) {
       db.prepare("UPDATE proposals SET status = 'outdated', decided_by = ?, decided_at = ?, outdated_why = ? WHERE proposals.family_id = @family AND id = ?").run(parentId, now, why, id);
       audit(db, now, parent, "proposal.outdated", {
         deviceId: proposal.deviceId,
-        detail: { change: changeWords(change, proposal.label).title, client: proposal.clientName, why },
+        detail: { change: title, client: proposal.clientName, why },
       });
       return { ok: false, outdated: true, reason: why };
     }
+    if (hasParts(change)) {
+      const applied = AREAS[change.kind].apply(ctx, proposal.deviceId, change.parts, parent, { proposalId: proposal.id, fingerprint: opts.fingerprint });
+      db.prepare("UPDATE proposals SET status = 'approved', decided_by = ?, decided_at = ? WHERE proposals.family_id = @family AND id = ?").run(parentId, now, id);
+      audit(db, now, parent, "proposal.approved", { deviceId: proposal.deviceId, detail: { change: title, client: proposal.clientName } });
+      return { ok: true, proposal: { ...proposal, status: "approved", decidedAt: now }, applied };
+    }
+    if (proposal.deviceId === null) throw new Error("This kind of proposal is about a phone");
+    const deviceId = proposal.deviceId;
     switch (change.kind) {
       case "allow_app":
-        decideApp(ctx, proposal.deviceId, change.package, "allowed", parent, { note, proposalId: proposal.id });
+        decideApp(ctx, deviceId, change.package, "allowed", parent, { note, proposalId: proposal.id });
         break;
       case "resume":
-        resumePhone(ctx, proposal.deviceId, parent);
+        resumePhone(ctx, deviceId, parent);
         break;
       case "lift_restriction":
-        setRestrictions(ctx, proposal.deviceId, { [change.restriction]: false }, parent);
+        setRestrictions(ctx, deviceId, { [change.restriction]: false }, parent);
         break;
       case "web_filter_off":
-        setWeb(ctx, proposal.deviceId, { privateDns: null }, parent);
+        setWeb(ctx, deviceId, { privateDns: null }, parent);
         break;
       case "new_apps_allow":
-        setNewApps(ctx, proposal.deviceId, "allow", parent);
+        setNewApps(ctx, deviceId, "allow", parent);
         break;
       case "screen_time": {
-        const current = phoneRules(db, proposal.deviceId);
-        const applied = applyPatch(current.rules, change.patch);
+        const current = phoneRules(db, deviceId);
+        const patched = applyPatch(current.rules, change.patch);
         // outdatedBecause checked it; this keeps it true.
-        if ("outdated" in applied) throw new Error(applied.outdated);
-        setPhoneRules(ctx, proposal.deviceId, applied.rules, parent, { proposalId: proposal.id });
+        if ("outdated" in patched) throw new Error(patched.outdated);
+        setPhoneRules(ctx, deviceId, patched.rules, parent, { proposalId: proposal.id });
         break;
       }
       case "move_stage":
-        moveToStage(ctx, proposal.deviceId, change.stageId, parent, { proposalId: proposal.id });
+        moveToStage(ctx, deviceId, change.stageId, parent, { proposalId: proposal.id });
         break;
       case "calls":
-        applyCallsPatch(ctx, proposal.deviceId, change.patch, parent, { proposalId: proposal.id });
+        applyCallsPatch(ctx, deviceId, change.patch, parent, { proposalId: proposal.id });
         break;
       case "mobile_data":
-        changeWifiOnly(ctx, proposal.deviceId, change.patch, parent, { proposalId: proposal.id });
+        changeWifiOnly(ctx, deviceId, change.patch, parent, { proposalId: proposal.id });
         break;
     }
     db.prepare("UPDATE proposals SET status = 'approved', decided_by = ?, decided_at = ? WHERE proposals.family_id = @family AND id = ?").run(parentId, now, id);
-    audit(db, now, parent, "proposal.approved", { deviceId: proposal.deviceId, detail: { change: changeWords(change, proposal.label).title, client: proposal.clientName } });
+    audit(db, now, parent, "proposal.approved", { deviceId, detail: { change: title, client: proposal.clientName } });
     return { ok: true, proposal: { ...proposal, status: "approved", decidedAt: now } };
   }).immediate();
 }
@@ -550,7 +633,7 @@ export function rejectProposal(db: DB, now: number, id: string, parentId: string
     db.prepare("UPDATE proposals SET status = 'rejected', decided_by = ?, decided_at = ? WHERE proposals.family_id = @family AND id = ?").run(parentId, now, id);
     audit(db, now, { kind: "parent", parentId }, "proposal.rejected", {
       deviceId: proposal.deviceId,
-      detail: { change: changeWords(proposal.change, proposal.label).title, client: proposal.clientName },
+      detail: { change: parentWords(db, proposal, now).title, client: proposal.clientName },
     });
     return { ok: true, proposal: { ...proposal, status: "rejected", decidedAt: now } };
   }).immediate();

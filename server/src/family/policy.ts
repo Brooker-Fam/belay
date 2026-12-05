@@ -871,7 +871,7 @@ export interface AskTurnedOn {
  * surprise. Later, only the apps in `allow` are (by default, those installed while new apps
  * were allowed); the apps that were waiting before stay waiting unless they're chosen too.
  */
-function turnAskOn(ctx: PolicyContext, deviceId: string, rules: Rules, who: Person, allow?: readonly string[]): AskTurnedOn {
+function turnAskOn(ctx: PolicyContext, deviceId: string, rules: Rules, who: Changer, allow?: readonly string[]): AskTurnedOn {
   const { db, now } = ctx;
   const again = askAgainOf(db, deviceId, rules);
   if (!again) {
@@ -886,11 +886,13 @@ function turnAskOn(ctx: PolicyContext, deviceId: string, rules: Rules, who: Pers
     insertDecision(db, now, { deviceId, pkg: a.package, state: "allowed", by: "grandfathered", parentId: parentOf(who) });
     grandfathered++;
   }
-  // A waiting app a parent chooses now is approved like any other, and so is the kid's request for it.
-  for (const a of again.waitingBefore.filter((x) => chosen.has(x.package))) {
-    insertDecision(db, now, { deviceId, pkg: a.package, state: "allowed", by: decidedBy(who), parentId: parentOf(who) });
-    approveOpenRequests(db, now, deviceId, a.package, who, null);
-    grandfathered++;
+  // A waiting app a parent chooses now is approved like any other, and so is the kid's request for it. Never an AI app's choice.
+  if (who.kind !== "ai") {
+    for (const a of again.waitingBefore.filter((x) => chosen.has(x.package))) {
+      insertDecision(db, now, { deviceId, pkg: a.package, state: "allowed", by: decidedBy(who), parentId: parentOf(who) });
+      approveOpenRequests(db, now, deviceId, a.package, who, null);
+      grandfathered++;
+    }
   }
   return { firstTime: false, grandfathered, stillWaiting: again.installedMeanwhile.length + again.waitingBefore.length - grandfathered };
 }
@@ -909,10 +911,11 @@ const clean = kidWords;
 
 /**
  * Whether new apps wait for a parent. Turning "ask" on again later allows only the apps in
- * `allow`, which defaults to the ones installed while new apps were allowed (see turnAskOn).
+ * `allow`, which defaults to the ones installed while new apps were allowed (see turnAskOn). An AI
+ * app only turns "ask" on, with that default: the apps already running keep running.
  */
-export function setNewApps(ctx: PolicyContext, deviceId: string, mode: "allow" | "ask", who: Person, opts: { allow?: readonly string[] } = {}): Changed<AskTurnedOn> {
-  onlyPeople(who);
+export function setNewApps(ctx: PolicyContext, deviceId: string, mode: "allow" | "ask", who: Changer, opts: { allow?: readonly string[] } = {}): Changed<AskTurnedOn> {
+  if (who.kind === "ai" && (mode !== "ask" || opts.allow !== undefined)) onlyPeople(who);
   return mutate(ctx, deviceId, who, (rules, log) => {
     if (rules.newApps === mode) return { firstTime: false, grandfathered: 0, stillWaiting: 0 };
     const outcome = mode === "ask" ? turnAskOn(ctx, deviceId, rules, who, opts.allow) : { firstTime: false, grandfathered: 0, stillWaiting: 0 };
@@ -1123,14 +1126,14 @@ export function resumePhone(ctx: PolicyContext, deviceId: string, who: Person): 
   });
 }
 
-/** Locks or unlocks settings other than hardening. */
+/** Locks or unlocks settings other than hardening. An AI app only locks the ones protection locks (SAFE_RESTRICTIONS). */
 export function setRestrictions(
   ctx: PolicyContext,
   deviceId: string,
   changes: Partial<Record<OrdinaryRestriction, boolean>>,
-  who: Person,
+  who: Changer,
 ): Changed<{ on: Restriction[]; off: Restriction[] }> {
-  onlyPeople(who);
+  if (who.kind === "ai" && Object.entries(changes).some(([key, value]) => !value || !(SAFE_RESTRICTIONS as readonly string[]).includes(key))) onlyPeople(who);
   for (const key of Object.keys(changes)) {
     if ((HARDENING as readonly string[]).includes(key) || !(RESTRICTIONS as readonly string[]).includes(key)) throw new Error(`Not an ordinary restriction: ${key}`);
   }
@@ -1257,14 +1260,39 @@ export interface WebChange {
   hideBrowsers?: boolean;
 }
 
-export function setWeb(ctx: PolicyContext, deviceId: string, change: WebChange, who: Person): Changed<null> {
-  onlyPeople(who);
+const YOUTUBE_ORDER = ["off", "moderate", "strict"] as const;
+
+/**
+ * Whether the web goes from `before` to `after` only tightening: a filter of Belay's own list where
+ * there was none, Chrome managed where it wasn't (any settings are stricter than an unmanaged
+ * Chrome), each managed setting as strict or stricter, no site unblocked, no site added to the
+ * only ones Chrome opens nor that list dropped, and browsers not shown again. What an AI app may
+ * change itself (family/parts/web.ts); a parent may change anything.
+ */
+export function webOnlyTightens(before: Pick<Rules, "privateDns" | "chrome" | "hideBrowsers">, after: Pick<Rules, "privateDns" | "chrome" | "hideBrowsers">): boolean {
+  if (after.privateDns !== before.privateDns && !(before.privateDns === null && Object.values(DNS_FILTERS).some((f) => f.host === after.privateDns))) return false;
+  if (before.hideBrowsers && !after.hideBrowsers) return false;
+  const b = before.chrome;
+  if (b === null) return true;
+  const a = after.chrome;
+  if (a === null) return false;
+  if ((a.incognito && !b.incognito) || (!a.safe_search && b.safe_search) || (!a.safe_sites && b.safe_sites) || (a.allow_downloads && !b.allow_downloads)) return false;
+  if (YOUTUBE_ORDER.indexOf(a.youtube_restrict) < YOUTUBE_ORDER.indexOf(b.youtube_restrict)) return false;
+  if (!b.url_blocklist.every((s) => a.url_blocklist.includes(s))) return false;
+  if (a.url_allowlist === null) return b.url_allowlist === null;
+  return b.url_allowlist === null || a.url_allowlist.every((s) => b.url_allowlist?.includes(s));
+}
+
+/** The web filter, Chrome's settings and hiding browsers. An AI app's change must only tighten (webOnlyTightens). */
+export function setWeb(ctx: PolicyContext, deviceId: string, change: WebChange, who: Changer): Changed<null> {
   if (change.privateDns != null && !validHostname(change.privateDns)) throw new Error("Not a host name");
   return mutate(ctx, deviceId, who, (rules, log) => {
     const before = JSON.stringify([rules.privateDns, rules.chrome, rules.hideBrowsers]);
+    const was = { privateDns: rules.privateDns, chrome: rules.chrome, hideBrowsers: rules.hideBrowsers };
     if (change.privateDns !== undefined) rules.privateDns = change.privateDns;
     if (change.chrome !== undefined) rules.chrome = change.chrome ? ChromeSettings.parse(change.chrome) : null;
     if (change.hideBrowsers !== undefined) rules.hideBrowsers = change.hideBrowsers;
+    if (who.kind === "ai" && !webOnlyTightens(was, rules)) throw new Error("An AI app can't loosen the web filter or Chrome: that's a proposal for a parent");
     if (JSON.stringify([rules.privateDns, rules.chrome, rules.hideBrowsers]) !== before) {
       log("policy.web", { private_dns: rules.privateDns, chrome: rules.chrome !== null, hide_browsers: rules.hideBrowsers });
     }

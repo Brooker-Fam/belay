@@ -2,7 +2,7 @@
 import type { Child, FC, PropsWithChildren } from "hono/jsx";
 import { TEXTS_NOT_ENFORCED } from "../../family/calls/words.js";
 import { LIMITS, MORE_TIME_CHOICES } from "../../family/policy.js";
-import { changeWords, type Proposal } from "../../family/proposals.js";
+import { changeWords, type Proposal, type ProposalDetail } from "../../family/proposals.js";
 import { STATUS_WORDS, type AgreementAnswerView, type AppRequestView, type ContactRequestView, type MoreTimeView, type RequestView, type TalkView, needsHelp } from "../../family/requests.js";
 import { Icon, type IconName } from "../icons.js";
 import { Csrf, Empty, Layout, Notice, Time, type View } from "../ui.js";
@@ -394,9 +394,28 @@ export const RequestsPage: FC<{
 
 export const PROPOSAL_STATUS = { pending: "Waiting for you", approved: "Approved", rejected: "Rejected", outdated: "Out of date" } as const;
 
-const EFFECT_CHIP = { tightens: "chip allowed", loosens: "chip blocked", neither: "chip" } as const;
+/** Each change's effect on its chip: what it does to the kid's phone, or to what Belay collects, or who has access. */
+const EFFECT_CHIP: Record<ProposalDetail["effect"], { css: string; words: string }> = {
+  tightens: { css: "chip allowed", words: "tightens" },
+  loosens: { css: "chip blocked", words: "loosens" },
+  neither: { css: "chip", words: "neither" },
+  watches: { css: "chip warn", words: "collects more" },
+  unwatches: { css: "chip", words: "collects less" },
+  access: { css: "chip warn", words: "gives access" },
+};
 
-export type ProposalDetails = { effect: "tightens" | "loosens" | "neither"; words: string }[];
+export type ProposalDetails = ProposalDetail[];
+
+/** A proposal in a parent's words (family/proposals.ts's parentWords): its title, and each change it makes. */
+export interface ProposalShown {
+  title: string;
+  details?: ProposalDetails;
+  /** What its Approve form carries besides the note (approveFields). */
+  fields?: Record<string, string>;
+}
+
+/** The phone a proposal is about, or the whole family's. */
+export const proposalWhere = (p: Pick<Proposal, "deviceName">): string => p.deviceName ?? "The whole family";
 
 /**
  * A proposal waiting for a parent: what it changes, who proposed it and why, and Approve or
@@ -404,16 +423,16 @@ export type ProposalDetails = { effect: "tightens" | "loosens" | "neither"; word
  * it, with a chip saying it waits, and forms that carry `back` (`/chat?thread=…`) so the parent
  * returns to the conversation.
  */
-export const ProposalCard: FC<{ view: View; p: Proposal; stale?: string; details?: ProposalDetails; back?: string }> = ({ view, p, stale, details, back }) => (
+export const ProposalCard: FC<{ view: View; p: Proposal; stale?: string; shown?: ProposalShown; back?: string }> = ({ view, p, stale, shown, back }) => (
   <div class="card" id={back ? `proposal-${p.id}` : undefined}>
     <div class="ask-head">
       <span class="list-icon">
         <Icon name="proposal" />
       </span>
       <div>
-        <strong>{changeWords(p.change, p.label).title}</strong>
+        <strong>{shown?.title ?? changeWords(p.change, p.label).title}</strong>
         <p class="small muted">
-          {p.deviceName}
+          {proposalWhere(p)}
           {p.change.kind === "allow_app" && <span class="pkg"> · {p.change.package}</span>}
         </p>
       </div>
@@ -424,11 +443,11 @@ export const ProposalCard: FC<{ view: View; p: Proposal; stale?: string; details
       {p.parentName && <>, through {p.parentName}'s connection</>}, <Time ms={p.createdAt} tz={view.tz} />. Its reason, in its words:
     </p>
     <blockquote class="ai">{p.reason}</blockquote>
-    {details && (
+    {shown?.details && (
       <ul class="small">
-        {details.map((c) => (
+        {shown.details.map((c) => (
           <li>
-            {c.words} <span class={EFFECT_CHIP[c.effect]}>{c.effect === "neither" ? "neither" : c.effect}</span>
+            {c.words} <span class={EFFECT_CHIP[c.effect].css}>{EFFECT_CHIP[c.effect].words}</span>
           </li>
         ))}
       </ul>
@@ -441,6 +460,9 @@ export const ProposalCard: FC<{ view: View; p: Proposal; stale?: string; details
     <form class="stack" method="post" action={`/proposals/${p.id}/approve`}>
       <Csrf view={view} />
       {back && <input type="hidden" name="back" value={back} />}
+      {Object.entries(shown?.fields ?? {}).map(([name, value]) => (
+        <input type="hidden" name={name} value={value} />
+      ))}
       {p.change.kind === "allow_app" && (
         <>
           <label for={`note-${p.id}`}>A note shown on the phone (optional)</label>
@@ -462,19 +484,20 @@ export const ProposalsPage: FC<{
   proposals: Proposal[];
   /** For pending proposals that are out of date now: what changed since (family/proposals.ts, outdatedBecause). */
   stale: ReadonlyMap<string, string>;
-  /** For screen-time proposals: each change in words, and whether it tightens or loosens. */
-  details?: ReadonlyMap<string, { effect: "tightens" | "loosens" | "neither"; words: string }[]>;
+  /** Each proposal in a parent's words: its title, and for the waiting ones each change and what the Approve form carries. */
+  shown?: ReadonlyMap<string, ProposalShown>;
   message?: string;
   error?: string;
-}> = ({ view, proposals, stale, details, message, error }) => {
+}> = ({ view, proposals, stale, shown, message, error }) => {
   const pending = proposals.filter((p) => p.status === "pending");
   const decided = proposals.filter((p) => p.status !== "pending");
   return (
     <Layout view={view} title="Proposals">
       <h1>Proposals</h1>
       <p class="muted">
-        What AI apps you connected proposed that would loosen a phone's rules. Nothing changes until a parent approves it here. They can block an app
-        or pause a phone themselves; the Activity page shows when they did.
+        What AI apps you connected, Belay's chat among them, proposed: anything that would loosen a phone's rules, collect more, give someone access,
+        answer the kid or change a setting. Nothing changes until a parent approves it here. They only tighten a phone themselves, like blocking an
+        app or pausing it; the Activity page shows when they did.
       </p>
       {message && <Notice>{message}</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
@@ -484,7 +507,7 @@ export const ProposalsPage: FC<{
         <section id="waiting">
           <h2 class="bl-eyebrow">Waiting for you</h2>
           {pending.map((p) => (
-            <ProposalCard view={view} p={p} stale={stale.get(p.id)} details={details?.get(p.id)} />
+            <ProposalCard view={view} p={p} stale={stale.get(p.id)} shown={shown?.get(p.id)} />
           ))}
         </section>
       )}
@@ -498,7 +521,7 @@ export const ProposalsPage: FC<{
                   <span class={p.status === "approved" ? "chip allowed" : "chip"}>{PROPOSAL_STATUS[p.status]}</span>
                 </span>
                 <div>
-                  {changeWords(p.change, p.label).title} <span class="small muted">{p.deviceName}</span>
+                  {shown?.get(p.id)?.title ?? changeWords(p.change, p.label).title} <span class="small muted">{proposalWhere(p)}</span>
                   <div class="small muted">
                     proposed by {p.clientName}
                     {p.decidedBy && (p.status === "outdated" ? `; not applied when ${p.decidedBy} approved it` : `; ${p.status} by ${p.decidedBy}`)}
