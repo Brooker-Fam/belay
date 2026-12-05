@@ -399,6 +399,9 @@ function dayTimes(times: string[]): string[] {
   });
 }
 
+/** "8:02 PM" with a space that doesn't break: a narrow line wraps before or after a time, never inside it. */
+const together = (time: string) => time.replace(/\s(?=[AP]M$)/, "\u00a0");
+
 /** One entry's line: when, who (with their drawing) and what. Its id is what a notice links to (`/activity#entry-<id>`). */
 const EntryLine: FC<{ e: AuditEntry; tz: string }> = ({ e, tz }) => (
   <div class="change event" id={`entry-${e.id}`}>
@@ -421,20 +424,20 @@ const EntryLine: FC<{ e: AuditEntry; tz: string }> = ({ e, tz }) => (
 const SignInsLine: FC<{ entries: Line; tz: string }> = ({ entries, tz }) => {
   const newest = entries[0];
   const oldestFirst = [...entries].reverse();
-  const times = dayTimes(oldestFirst.map((e) => formatTime(e.at, tz)));
+  const times = dayTimes(oldestFirst.map((e) => formatTime(e.at, tz))).map(together);
   const from = formatTime(oldestFirst[0]?.at ?? newest.at, tz);
   const to = formatTime(newest.at, tz);
   const [start = from] = dayTimes([from, to]);
   return (
     <div class="change event">
-      {/* It may wrap after the dash, in a phone's narrow column of times. */}
+      {/* In a phone's narrow column of times, it wraps after the dash: "9:02–" over "9:40 AM". */}
       <span class="range">
         {from === to ? (
-          to
+          together(to)
         ) : (
           <>
-            {start}–<wbr />
-            {to}
+            {together(start)}–<wbr />
+            {together(to)}
           </>
         )}
       </span>
