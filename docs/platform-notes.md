@@ -93,6 +93,7 @@ relying on something new, it goes here first, with a source.
 | W9 | `onNetworkLogsAvailable` is an explicit foreground broadcast to the admin receiver | Confirmed | AOSP |
 | I2 | A device owner's PackageInstaller session installs with nobody confirming; no downgrades | Confirmed | AOSP; Docs; Emulator (Phase 6 CI) |
 | I3 | Developer verification has no device-owner bypass | Confirmed in AOSP; Google's wording doesn't settle Belay's case | AOSP; Docs (drafts) |
+| I4 | An install allowlists the restricted permissions an app asks for: adb's, the setup kit's and Belay's own update session alike | Confirmed in AOSP; an update that first asks for one not yet seen on a phone | AOSP; Pixel pending (Phase 5 checklist) |
 | I5 | Only the shell can install a test-only APK | Confirmed: `INSTALL_FAILED_TEST_ONLY` for every app | AOSP |
 | I6 | An APK's package, version code and signing certificates, read before installing | Confirmed | AOSP |
 | I7 | Updating itself kills Belay; `MY_PACKAGE_REPLACED` starts the new one | Confirmed | AOSP; Emulator (Phase 6 CI) |
@@ -1644,6 +1645,50 @@ Belay's consequence: a refusal is reported word for word (I2's status message) a
 after a wait (a verifier's block isn't final); the way out is `provision.sh` over adb in
 maintenance mode. Measure on the Pixel ([phase6-checklist.md](phase6-checklist.md) §2).
 
+### I4. Restricted permissions: what an install allowlists
+
+**Confirmed in AOSP; an update that first asks for one not yet seen on a phone.** Verified on:
+AOSP (`android-17.0.0_r1`, read 2026-12-05).
+
+A hard-restricted permission (`READ_SMS`, `READ_CALL_LOG`, `PROCESS_OUTGOING_CALLS`: their
+`permissionFlags` in `core/res/AndroidManifest.xml`) can be granted only while an allowlist exempts
+it for the app.
+
+- `core/java/android/content/pm/PackageInstaller.java`: `SessionParams.installFlags` starts as
+  `INSTALL_ALL_WHITELIST_RESTRICTED_PERMISSIONS` ("Initially, all restricted permissions are
+  allowlisted", `setWhitelistedRestrictedPermissions`' javadoc); only that method changes it. None
+  of the setters Belay's session uses (I2) touch `installFlags`.
+- `PackageInstallerService.createSessionInternal` doesn't clear that flag for an app's session: for
+  a caller other than the shell or root it clears `INSTALL_FROM_ADB`, `INSTALL_ALL_USERS`,
+  `INSTALL_ARCHIVED`, `INSTALL_VIRTUAL_PRELOAD` (but for the verifier), `INSTALL_ALLOW_TEST` (I5)
+  and the development flags, and only trims an explicit list to the platform's restricted
+  permissions. `PackageInstallerSession` and `InstallRequest` pass the flag on unchanged.
+- `InstallPackageHelper`: with the flag, every permission the package requests goes to
+  `PermissionManagerServiceInternal.onPackageInstalled` as allowlisted, on an update as on a first
+  install; `services/permission/.../access/permission/PermissionService.kt` (`onPackageInstalled`,
+  `addAllowlistedRestrictedPermissionsUnchecked`) adds them to the installer allowlist
+  (`INSTALLER_EXEMPT`), keeping what it had.
+- `PackageManagerShellCommand.makeInstallParams` sets the same flag for `pm install` (so for
+  `adb install` and the setup kit's `package install`, X2) unless `--restrict-permissions`.
+- Without an exemption a grant is refused with only a log line (`PermissionService.kt`,
+  `setRuntimePermissionGranted`: "Cannot grant hard-restricted non-exempt permission"), so a device
+  owner's `setPermissionGrantState` just leaves it ungranted.
+- The installer of record (Belay itself, after its own update) may also add to the installer
+  allowlist later with `PackageManager.addWhitelistedRestrictedPermission`
+  (`FLAG_PERMISSION_WHITELIST_INSTALLER`): `PermissionService.kt` asks for
+  `WHITELIST_RESTRICTED_PERMISSIONS` only to add to the upgrade allowlist, or for an immutably
+  restricted permission. `READ_SMS` is `hardRestricted|allowedInPrivateComputeCore`, not immutably
+  restricted.
+
+Belay's consequence: Belay's update session keeps the default, so an update that asks for a
+restricted permission for the first time has it allowlisted as `adb install` does: a phone first
+set up before Phase 5's texts gets `READ_SMS` exempt with the update that brings texts, and before
+that the calls' `READ_CALL_LOG` and `PROCESS_OUTGOING_CALLS`. Belay doesn't call
+`addWhitelistedRestrictedPermission`. If a phone's build differed, texts would say "Belay doesn't
+have permission to read texts" in the enforcement report. The Pixel check, after an update from a
+build without `READ_SMS`: `dumpsys package family.brooker.belay` shows `READ_SMS` with
+`RESTRICTION_INSTALLER_EXEMPT` ([phase5-checklist.md](phase5-checklist.md)).
+
 ### I5. Only the shell can install a test-only APK
 
 **Confirmed.** Verified on: AOSP.
@@ -2260,7 +2305,7 @@ least hourly) checks the dialer, for a change with no broadcast.
   carrier sets `KEY_ALLOW_EMERGENCY_NUMBERS_IN_CALL_LOG_BOOL` (`CarrierConfigManager`: `false` by
   default). 988 is an ordinary number to Android (T3), so its calls are logged.
 - `READ_CALL_LOG` and `PROCESS_OUTGOING_CALLS` are hard-restricted (`core/res/AndroidManifest.xml`),
-  which an adb install allowlists (the drafts' I4).
+  which an install allowlists, adb's or Belay's own update's (I4).
 - Telecom adds `Call.EXTRA_LAST_EMERGENCY_CALLBACK_TIME_MILLIS` to an incoming call only when it
   connects the system dialer itself (`EmergencyInCallServiceConnection.connect`), not while it hands
   calls to the default dialer: Belay will rarely see it.
@@ -2712,10 +2757,11 @@ that the debug build's switch sets nothing where Google Messages isn't installed
   permissions for backwards compatibility"; `AppIdPermissionPolicy` grants a normal permission at
   install to any app that asks for it. So any app that declares `WRITE_SMS` can start the archival
   service, with any extras.
-- `READ_SMS` is dangerous and hard-restricted, and an adb install allowlists it (I4). A device owner's
-  `setPermissionGrantState` grants it: the PermissionController (`AdminRestrictedPermissionsUtils`)
-  limits it only for a managed profile, and the permission service refuses only a hard-restricted
-  permission that isn't allowlisted ("Cannot grant hard-restricted non-exempt permission").
+- `READ_SMS` is dangerous and hard-restricted, and an install allowlists it, adb's or Belay's own
+  update's (I4). A device owner's `setPermissionGrantState` grants it: the PermissionController
+  (`AdminRestrictedPermissionsUtils`) limits it only for a managed profile, and the permission
+  service refuses only a hard-restricted permission that isn't allowlisted ("Cannot grant
+  hard-restricted non-exempt permission").
 - `packages/providers/TelephonyProvider`: `sms`, `mms` and `mms-sms` need `READ_SMS`. A row marked
   restricted (by `read_restriction`, which the app that writes the message sets; writing needs the
   SMS app's access, and `ProviderUtil.canWriteRestrictedMessages` asks nothing more) is left out of

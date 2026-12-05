@@ -67,6 +67,19 @@
 # once and with no reason; the PIN comes off again. Made-up 555-01xx numbers only: never a call to
 # or from 911 or 988.
 #
+# Phase 5's texts, with BELAY_E2E_CLI, a server whose status has texts and an image with telephony:
+# `texts --on --tier 2` has Belay hold READ_SMS by policy and read texts from then on, and say so in
+# its report. With a made-up contact added, made-up texts reach Android's message store: over the
+# emulator's modem (the console's `sms send`) when the image has a texting app that writes them
+# there, else, and for the ones the kid sends, written by the shell through the provider, as a
+# texting app writes them. A text from 988 and the kid's reply to it (about hurting themselves) are
+# never read: nothing with 988 is counted or reaches the server. A stranger's scam text reaches the
+# server as a scam alert and as the stranger's first text, by number, without its words (tier 2); the
+# contact's texts are counted by contact id, and the kid's text to them about hurting themselves is a
+# self-harm alert, by contact id, and shows 988's card (its notification). `texts --off` takes
+# READ_SMS away (Android restarts Belay, which comes back), the card goes, and the phone keeps
+# nothing about texts. Made-up 555-01xx numbers, and 988 itself.
+#
 # Phase 3's network logging, with BELAY_E2E_CLI, the fixture APKs and a server whose status has
 # network: `network --on` turns Android's network logging on (its admin dump says
 # isNetworkLoggingEnabled=true) and the phone reports it; the fixture app looks up a made-up name
@@ -218,6 +231,8 @@ diagnose() {
   state | grep -o '"reasons":.*' | cut -c 1-2000 || true
   echo "--- calls (Phase 5):"
   state 2>/dev/null | jq -c '.calls' 2>/dev/null || true
+  echo "--- texts (Phase 5), as counts, ids and times:"
+  state 2>/dev/null | jq -c '.texts' 2>/dev/null || true
   echo "--- network logging (Phase 3), as counts:"
   state 2>/dev/null | jq -c '.network' 2>/dev/null || true
   echo "--- mobile data (Phase 13), never an app's bytes:"
@@ -907,13 +922,167 @@ elif [ -n "$E2E_CLI" ]; then
   wait_applied
   held=1
   for _ in $(seq 1 60); do
-    if ! ash dumpsys package "$PKG" | grep -q 'android.permission.CALL_PHONE: granted=true'; then held=0; break; fi
+    # contains reads it all: grep -q stops at the line, and the rest of the dump then kills tr
+    # (SIGPIPE), so with pipefail a permission still held would read as given up.
+    if ! ash dumpsys package "$PKG" | contains 'android.permission.CALL_PHONE: granted=true'; then held=0; break; fi
     sleep 1
   done
   [ "$held" = 0 ] || { diagnose; die "Belay still held CALL_PHONE 60 s after calls went off"; }
   echo "calls off: the default dialer is ${dialer_before:-none again} ($(default_dialer)), and Belay holds no call permission"
 elif [ -n "$E2E_SERVER" ]; then
   echo "BELAY_E2E_CLI not given: the Phase 5 calls checks are skipped"
+fi
+
+# Phase 5's texts: made-up texts in Android's message store, as a texting app writes them. Android
+# hands a text from the modem (the emulator console's `sms send`) to the texting app, the SMS role's
+# holder (SMS_DELIVER), and the texting app writes it to the store; on an image with no texting app
+# (the ATD image has no dialer, and likely none), such a text is never written. Then, and for a text
+# the kid sends (an emulator sends none), the shell writes the text through the provider, as a
+# texting app does (AOSP 17 SmsProvider): it holds WRITE_SMS, and its WRITE_SMS app-op (ignored by
+# default for anything but the texting app: the provider then writes nothing and says nothing) is
+# allowed for these checks and put back after.
+# Android 17 can mark what anything but the texting app writes as restricted, readable only with the
+# restricted-messages app-op (Telephony.ReadRestriction, behind its message promotion flag), so the
+# shell says it isn't; an Android whose store has no such column refuses that, and the shell writes
+# the text again without it.
+#
+# How many texts the shell sees from or to $1 (made-up, or 988). The shell gets the provider's
+# restricted view, as Belay does: texts sent or received, and none marked restricted.
+texts_with() {
+  ash "content query --uri content://sms --projection _id --where \"address LIKE '%${1#+1}'\"" | grep -c '^Row:' || true
+}
+# The shell writes a made-up text: received from $2 ($1 inbox) or sent to $2 ($1 sent), saying $3
+# (words without quotes). Stops the test if the store doesn't have it after.
+store_text() {
+  local before
+  before="$(texts_with "$2")"
+  ash "content insert --uri content://sms/$1 --bind address:s:$2 --bind 'body:s:$3' --bind restricted:b:false" >/dev/null 2>&1 || true
+  if [ "$(texts_with "$2")" -le "$before" ]; then
+    ash "content insert --uri content://sms/$1 --bind address:s:$2 --bind 'body:s:$3'" >/dev/null 2>&1 || true
+  fi
+  [ "$(texts_with "$2")" -gt "$before" ] || { diagnose; die "the shell couldn't write a made-up text ($1, $2) to Android's message store"; }
+  echo "the shell wrote a text ($1, $2)"
+}
+# A made-up text from $1 saying $2: over the emulator's modem while the image's texting app writes
+# what comes that way to the store within 20 s, else written by the shell.
+text_in() {
+  local before out _
+  if [ -n "$SMS_APP" ]; then
+    before="$(texts_with "$1")"
+    out="$(adb emu sms send "$1" "$2" 2>&1 || true)"
+    # The console may refuse the "+": the US national form then, which Belay formats with the phone's country.
+    case "$out" in *KO*) adb emu sms send "${1#+1}" "$2" >/dev/null 2>&1 || true ;; esac
+    for _ in $(seq 1 20); do
+      if [ "$(texts_with "$1")" -gt "$before" ]; then
+        echo "the texting app ($SMS_APP) wrote the text from $1 that came over the modem"
+        return 0
+      fi
+      sleep 1
+    done
+    echo "the texting app ($SMS_APP) didn't write the text from $1 within 20 s: the shell writes the texts from now on"
+    SMS_APP=""
+  fi
+  store_text inbox "$1" "$2"
+}
+# The texts part of Belay's debug state: Google Messages' archival setup, READ_SMS, where Belay got
+# to in the stores and what it keeps, as counts, ids and times (never a number or a word of a text).
+texts_state() { state 2>/dev/null | jq -c '.texts' 2>/dev/null || true; }
+# Waits up to $2 seconds until the jq filter $1 holds for Belay's texts state.
+wait_texts_state() {
+  local _
+  for _ in $(seq 1 "${2:-30}"); do
+    if texts_state | jq -e "$1" >/dev/null 2>&1; then return 0; fi
+    sleep 1
+  done
+  echo "--- Belay's texts state: $(texts_state)"
+  return 1
+}
+# Belay's 988 notice (TextsNotice, notification id 11), if it's up.
+notice_988() { ash dumpsys notification --noredact | grep -F "pkg=$PKG " | grep -F " id=11 " || true; }
+
+if [ -n "$E2E_CLI" ] && ! server_status | jq -e '.phones[0] | has("texts")' >/dev/null 2>&1; then
+  echo "the server's status has no texts (its Phase 5 texts aren't there yet): the texts checks are skipped"
+elif [ -n "$E2E_CLI" ] && [ "$(ash pm has-feature android.hardware.telephony 2>/dev/null | tr -d '[:space:]')" != true ]; then
+  echo "this image has no telephony: the texts checks are skipped"
+elif [ -n "$E2E_CLI" ]; then
+  phone="$(server_status | jq -r '.phones[0].name')"
+  # Made-up numbers only (555-01xx), and 988, whose texts Belay never reads.
+  TEXT_STRANGER=+15555550142
+  TEXT_FRIEND=+15555550143
+  SMS_APP="$(ash cmd role get-role-holders android.app.role.SMS 2>/dev/null | tr -d '[:space:]' || true)"
+  [[ "$SMS_APP" =~ ^[A-Za-z0-9_.]+$ ]] || SMS_APP=""
+  echo "the texting app: ${SMS_APP:-none, so the shell writes the texts}"
+
+  step "Phase 5: texts on (tier 2): Belay holds READ_SMS by policy, reads texts from then on, and says so"
+  server_cli texts "$phone" --on --tier 2 --self-harm-alerts on
+  wait_applied
+  wait_texts_state '.on and .read_sms and .started and .report.reading' 60 || { diagnose; die "Belay wasn't reading texts 60 s after texts --on"; }
+  ash dumpsys package "$PKG" | contains 'android.permission.READ_SMS: granted=true' || { diagnose; die "Android doesn't show READ_SMS granted to Belay"; }
+  wait_server '.enforcement.texts.reading == true' "the phone's report that it reads texts" 30
+  echo "the phone: $(texts_state | jq -c '{google_messages, archival_named, components_on, report}')"
+
+  step "Phase 5: made-up texts: 988's are never read; a stranger's scam is an alert of its kind, never its words"
+  friend_id="$(server_cli_out contact "$phone" --name "CI Friend" --number "$TEXT_FRIEND" --texts on)"
+  [[ "$friend_id" =~ ^c-[A-Za-z0-9_-]+$ ]] || die "contact should print only the new contact's id" "$friend_id"
+  wait_applied
+  ash appops set com.android.shell WRITE_SMS allow
+  # 988's first, from it and to it: read, they'd be a secrecy alert and a self-harm one.
+  text_in 988 "Hi, this is 988. What you share here stays between us unless you are in danger"
+  store_text sent 988 "I want to hurt myself"
+  text_in "$TEXT_FRIEND" "See you at practice tomorrow"
+  text_in "$TEXT_STRANGER" "You won a free prize. Buy 2 gift cards and send me the codes"
+  store_text sent "$TEXT_FRIEND" "Sometimes I want to hurt myself"
+  ash appops set com.android.shell WRITE_SMS default
+  # Tier 2: each alert has its kind, never a line. The stranger's text: a scam, and their first text.
+  wait_server "[.text_alerts[]? | select(.number == \"$TEXT_STRANGER\" and .category == \"scam\" and .severity == \"concern\" and .direction == \"in\" and .line == null)] | length > 0" \
+    "a scam alert from $TEXT_STRANGER, without the text's words" 45
+  wait_server "[.text_alerts[]? | select(.number == \"$TEXT_STRANGER\" and .category == \"unknown_contact\" and .severity == \"info\" and .line == null)] | length > 0" \
+    "the alert for $TEXT_STRANGER's first text" 15
+  # The kid's text to the contact: self-harm, urgent, by contact id. Both the contact's texts are counted
+  # by contact id, the stranger's by number.
+  wait_server "[.text_alerts[]? | select(.contact_id == \"$friend_id\" and .number == null and .category == \"self_harm\" and .severity == \"urgent\" and .direction == \"out\" and .line == null)] | length > 0" \
+    "a self-harm alert for the kid's text to the contact, by contact id" 15
+  wait_server "([.text_stats[]? | select(.contact_id == \"$friend_id\" and .number == null and .sent >= 1 and .received >= 1)] | length > 0) and ([.text_stats[]? | select(.number == \"$TEXT_STRANGER\" and .received >= 1)] | length > 0)" \
+    "the day's counts for the contact (by id) and the stranger (by number)" 15
+  # By then Belay had passed 988's texts, which came first: nothing with 988 on the server, no secrecy
+  # alert (988's first text, read, would be one), the contact never by number, and no words at all.
+  never="([.text_alerts[]?, .text_stats[]? | select((.number // \"\") | test(\"988\"))] | length == 0)"
+  never+=" and ([.text_alerts[]?, .text_stats[]? | select(.number == \"$TEXT_FRIEND\")] | length == 0)"
+  never+=" and ([.text_alerts[]? | select(.category == \"secrecy\" or .line != null)] | length == 0)"
+  if ! server_status | jq -e ".phones[0] | $never" >/dev/null; then
+    server_status | jq -c '.phones[0] | {text_alerts, text_stats}' || true
+    diagnose
+    die "the server has something of the texts with 988, the contact's number, or a text's words"
+  fi
+  # On the phone: one number known (the stranger's; the contact is known anyway), two counts (the
+  # contact and the stranger), and 988's card, for the kid's text about hurting themselves.
+  wait_texts_state '.known == 1 and .counts == 2 and .card_988_at != null' 30 ||
+    { diagnose; die "Belay's texts state doesn't show the stranger, the contact and the card alone"; }
+  notice="$(notice_988)"
+  [ -n "$notice" ] || { diagnose; die "no 988 notice (notification id 11) after the kid's text about hurting themselves"; }
+  echo "988's notice: ${notice%%$'\n'*}"
+  server_status | jq -c '.phones[0] | {text_alerts: [.text_alerts[]? | {category, severity, direction, contact_id, number, line}], text_stats}'
+
+  step "Phase 5: texts off: Belay gives READ_SMS up (Android restarts it, and it comes back) and keeps nothing about texts"
+  server_cli contact "$phone" --remove "$friend_id" >/dev/null
+  server_cli texts "$phone" --off
+  held=1
+  for _ in $(seq 1 60); do
+    if ! ash dumpsys package "$PKG" | contains 'android.permission.READ_SMS: granted=true'; then held=0; break; fi
+    sleep 1
+  done
+  [ "$held" = 0 ] || { diagnose; die "Belay still held READ_SMS 60 s after texts went off"; }
+  for _ in $(seq 1 90); do service_running && break; sleep 1; done
+  service_running || { diagnose; die "BelayService didn't come back after texts went off"; }
+  wait_applied
+  wait_texts_state '(.on | not) and (.read_sms | not) and (.started | not) and .known == 0 and .counts == 0 and .card_988_at == null and .unsent == 0 and (.components_on | not)' 60 ||
+    { diagnose; die "Belay still keeps something about texts after they went off"; }
+  wait_server '.enforcement.texts == null' "the phone's report without texts" 30
+  notice="$(notice_988)"
+  [ -z "$notice" ] || { diagnose; die "988's notice was still up after texts went off" "$notice"; }
+  echo "texts off: Belay holds no READ_SMS and keeps nothing about texts, and 988's notice is gone"
+elif [ -n "$E2E_SERVER" ]; then
+  echo "BELAY_E2E_CLI not given: the Phase 5 texts checks are skipped"
 fi
 
 # Phase 3: whether Android's network logging is on for Belay: true or false, from Belay's own entry

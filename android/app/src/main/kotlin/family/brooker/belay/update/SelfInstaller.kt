@@ -20,6 +20,9 @@ import java.io.IOException
  * as policy. Android refuses a lower version code (no downgrade flag outside debuggable
  * Android builds), a different signing key, and any test-only APK (only the shell may install
  * those, I5). Its answer comes to [InstallStatusReceiver], with Android's status message.
+ * The session keeps PackageInstaller's default of allowlisting every restricted permission the
+ * update asks for (I4): never call setWhitelistedRestrictedPermissions, or an update that first
+ * asks for one (READ_SMS, for Phase 5's texts) couldn't be granted it.
  */
 object SelfInstaller {
     const val EXTRA_SHA256 = "family.brooker.belay.extra.SHA256"

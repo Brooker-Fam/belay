@@ -78,8 +78,9 @@
     <!-- Phase 5's texts: reads Android's message store (texts/TextsReader.kt), only while the
          family has texts on. Granted by policy only then and denied by policy otherwise (core's
          CategoryPermissions), so neither the kid nor the dialer role can grant it (T1). It's
-         hard-restricted: an adb install allowlists it, and so does a self-update's session
-         (docs/platform-notes.md T8). Belay never sends or writes a text. -->
+         hard-restricted: an install allowlists it, adb's and the setup kit's, and Belay's own
+         update session too, which keeps PackageInstaller's default (docs/platform-notes.md I4).
+         Belay never sends or writes a text. -->
     <uses-permission android:name="android.permission.READ_SMS" />
     <!-- The incoming-call screen over the lock screen, and Belay's own ringer's vibration. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
