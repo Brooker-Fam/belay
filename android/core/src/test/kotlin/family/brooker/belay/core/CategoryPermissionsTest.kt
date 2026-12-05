@@ -4,10 +4,12 @@ import family.brooker.belay.core.CategoryPermissions.BACKGROUND_LOCATION
 import family.brooker.belay.core.CategoryPermissions.CAMERA
 import family.brooker.belay.core.CategoryPermissions.COARSE_LOCATION
 import family.brooker.belay.core.CategoryPermissions.FINE_LOCATION
+import family.brooker.belay.core.CategoryPermissions.READ_SMS
 import family.brooker.belay.core.Fixtures.T0
 import family.brooker.belay.core.location.WireLocation
 import family.brooker.belay.core.location.WireLocationMode
 import family.brooker.belay.core.location.WireLost
+import family.brooker.belay.core.texts.WireTexts
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -15,7 +17,7 @@ import kotlin.test.assertTrue
 class CategoryPermissionsTest {
     private val notifications = "android.permission.POST_NOTIFICATIONS"
     private val localNetwork = "android.permission.ACCESS_LOCAL_NETWORK"
-    private val declared = listOf(notifications, localNetwork, CAMERA, BACKGROUND_LOCATION, FINE_LOCATION, COARSE_LOCATION)
+    private val declared = listOf(notifications, localNetwork, CAMERA, BACKGROUND_LOCATION, FINE_LOCATION, COARSE_LOCATION, READ_SMS)
     private val location = setOf(FINE_LOCATION, COARSE_LOCATION, BACKGROUND_LOCATION)
 
     private fun policy(location: WireLocation?) = WirePolicy(version = 1, location = location)
@@ -71,6 +73,20 @@ class CategoryPermissionsTest {
         }
         val scanning = plan(null, cameraInUse = true)
         assertTrue(CAMERA !in scanning.grant && CAMERA !in scanning.deny, "left to the enrollment screen while it scans")
+    }
+
+    @Test
+    fun `reading texts is granted only while the policy's texts is set`() {
+        for (tier in 1..3) {
+            val plan = plan(WirePolicy(version = 1, texts = WireTexts(tier = tier)))
+            assertTrue(READ_SMS in plan.grant && READ_SMS !in plan.deny, "tier $tier")
+        }
+        for (p in listOf(null, WirePolicy(version = 1), policy(WireLocation(mode = WireLocationMode.PERIODIC)))) {
+            val plan = plan(p)
+            assertTrue(READ_SMS in plan.deny && READ_SMS !in plan.grant, "denied with $p")
+        }
+        assertTrue(CategoryPermissions.tied(READ_SMS))
+        assertEquals(DataCategories.TEXT_ALERTS_ID, CategoryPermissions.CATEGORY[READ_SMS])
     }
 
     @Test

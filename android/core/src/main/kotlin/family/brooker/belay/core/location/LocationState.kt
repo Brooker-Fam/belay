@@ -1,5 +1,6 @@
 package family.brooker.belay.core.location
 
+import family.brooker.belay.core.texts.WireTextCategory
 import kotlinx.serialization.Serializable
 
 /**
@@ -118,6 +119,10 @@ data class ToldEntry(
     val lastAt: Long? = null,
     /** Phase 12: a check a caregiver sent, by their name ("Grandma checked where this phone is"); never with [via]. */
     val caregiver: String? = null,
+    /** Phase 5's texts: the kind of possible danger Belay told the parents about ([ToldKind.TEXT] only). */
+    val text: WireTextCategory? = null,
+    /** Phase 5's texts, tier 3: the alert went with the one message where Belay found it. */
+    val withLine: Boolean = false,
 )
 
 @Serializable
@@ -130,4 +135,7 @@ enum class ToldKind {
 
     /** The kid shared where the phone is with "I need help". */
     HELP,
+
+    /** Phase 5: Belay told the parents about a possible danger in a text, or a new number that texted ("text:<alert id>"). */
+    TEXT,
 }

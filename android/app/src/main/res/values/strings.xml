@@ -560,7 +560,7 @@
     <string name="rule_location_why">Your parent decides this, so Belay can find where this phone is.</string>
 
     <!-- What Belay told your parent: from the phone's own record. -->
-    <string name="told_intro">Every time Belay told your parent where this phone is, in the last 30 days. Belay keeps this list itself, so nothing is left out.</string>
+    <string name="told_intro">Every time Belay told your parent where this phone is, or about a possible danger in a text, in the last 30 days. Belay keeps this list itself, so nothing is left out.</string>
     <string name="told_empty">Nothing yet. When your parent checks where this phone is, it shows up here.</string>
     <string name="told_check">Your parent checked where this phone is.</string>
     <string name="told_check_via">Your parent checked where this phone is, using %1$s.</string>
@@ -571,6 +571,18 @@
     </plurals>
     <string name="told_help">You shared where this phone is with \"I need help\".</string>
     <string name="told_help_not_sent">You chose to share where this phone is with \"I need help\", but Belay couldn\'t find it.</string>
+    <!-- Phase 5's texts: a line for every alert Belay sent (core's texts.TextsWork), so nothing about
+         a text is reported in secret. %1$s is one of the text_kind_ words below. -->
+    <string name="told_text">Belay told your parent about a possible danger in a text: %1$s. Not what the text said.</string>
+    <string name="told_text_with_line">Belay told your parent about a possible danger in a text: %1$s. It sent that one message too, not the rest of the conversation.</string>
+    <string name="told_text_new_number">Belay told your parent that a number that isn\'t a contact texted you for the first time.</string>
+    <string name="told_text_self_harm">Belay told your parent that a text you sent may be about hurting yourself. Not what the text said.</string>
+    <string name="text_kind_meet_up">someone who isn\'t a contact asking to meet, or where you live or go to school</string>
+    <string name="text_kind_secrecy">someone asking you to keep a secret from your parents, or to delete messages</string>
+    <string name="text_kind_explicit_request">someone asking for private photos or sexual messages</string>
+    <string name="text_kind_personal_info">your address, school or phone number, sent to someone who isn\'t a contact</string>
+    <string name="text_kind_scam">a possible scam, like gift cards, codes or a prize</string>
+    <string name="text_kind_bullying">possible bullying or a threat</string>
 
     <!-- Phase 7: a quiet notice while the phone is paused, with "I need help". -->
     <string name="pause_notice_title">Paused by your parent</string>

@@ -46,6 +46,7 @@ import family.brooker.belay.core.location.ToldKind
 import family.brooker.belay.core.location.WireLocationMode
 import family.brooker.belay.core.screentime.LocalTimes
 import family.brooker.belay.core.screentime.WireAgreementAnswer
+import family.brooker.belay.core.texts.WireTextCategory
 import family.brooker.belay.enforce.KidView
 import family.brooker.belay.settings.Connection
 
@@ -420,6 +421,23 @@ internal fun ToldCard(told: List<ToldEntry>, words: KidWords) {
                 }
                 ToldKind.LOST -> pluralStringResource(R.plurals.told_lost, entry.count, entry.count, words.at(Told.lastAt(entry), now))
                 ToldKind.HELP -> stringResource(if (entry.sent) R.string.told_help else R.string.told_help_not_sent)
+                // Phase 5's texts: the kind only, and whether the one message went too.
+                ToldKind.TEXT -> {
+                    val kind = when (entry.text) {
+                        WireTextCategory.MEET_UP -> R.string.text_kind_meet_up
+                        WireTextCategory.SECRECY -> R.string.text_kind_secrecy
+                        WireTextCategory.EXPLICIT_REQUEST -> R.string.text_kind_explicit_request
+                        WireTextCategory.PERSONAL_INFO -> R.string.text_kind_personal_info
+                        WireTextCategory.SCAM -> R.string.text_kind_scam
+                        WireTextCategory.BULLYING -> R.string.text_kind_bullying
+                        WireTextCategory.SELF_HARM, WireTextCategory.UNKNOWN_CONTACT, null -> null
+                    }
+                    when {
+                        entry.text == WireTextCategory.SELF_HARM -> stringResource(R.string.told_text_self_harm)
+                        kind == null -> stringResource(R.string.told_text_new_number)
+                        else -> stringResource(if (entry.withLine) R.string.told_text_with_line else R.string.told_text, stringResource(kind))
+                    }
+                }
             }
             Column {
                 Text(text, style = MaterialTheme.typography.bodyLarge)

@@ -6,6 +6,7 @@ import family.brooker.belay.core.location.LocationRules
 import family.brooker.belay.core.location.WireLocation
 import family.brooker.belay.core.location.WireLocationMode
 import family.brooker.belay.core.location.WireLocationProvider
+import family.brooker.belay.core.texts.WireTexts
 
 /**
  * A kind of data the agent collects. The kid-facing list "What your parent can see" is
@@ -110,6 +111,44 @@ object DataCategories {
             "Never what anyone says. Calls with 911, 988 and the numbers your parent made private " +
                 "are never recorded or sent.",
         ),
+    )
+
+    /** Phase 5's texts: the category's id, which is also the server's AI scope. */
+    const val TEXT_ALERTS_ID = "text_alerts"
+
+    /**
+     * Phase 5's texts, while the policy's texts is set (Option A): what Belay sends about the kid's
+     * texts, by tier (texts.TextsWork), and what it never reads (texts.TextReading). Every sentence
+     * says only what the code does: tier 1 reads no text; tiers 2 and 3 read them on the phone, and
+     * only tier 3 sends one message, never a self-harm alert's.
+     */
+    fun textAlerts(texts: WireTexts): DataCategory = DataCategory(
+        id = TEXT_ALERTS_ID,
+        title = "Possible dangers in texts",
+        details = buildList {
+            add(
+                "How many texts you send and get each day with each contact (or the number, for someone who " +
+                    "isn't one), and when a number that isn't a contact texts you for the first time.",
+            )
+            if (texts.level == 1) add("Belay doesn't read what your texts say.")
+            if (texts.level >= 2) {
+                add(
+                    "When Belay finds a possible danger, like a stranger asking to meet, it tells your parent " +
+                        "what kind it was. " + if (texts.level >= 3) "And the one message where it found it, never the rest of the conversation." else "Not your messages.",
+                )
+                add(
+                    if (texts.selfHarmAlerts) {
+                        "If a text you send talks about hurting yourself, Belay shows you 988's number, and tells your parent it found that, without the message."
+                    } else {
+                        "If a text you send talks about hurting yourself, Belay shows you 988's number. It doesn't tell your parent."
+                    },
+                )
+            }
+            add(
+                "Texts with 988 are never read. Neither are texts with 911 and other emergency numbers, short " +
+                    "numbers (like a crisis text line's), or the numbers your parent made private.",
+            )
+        },
     )
 
     /** Phase 4: the location category's id, which is also the server's AI scope. */
