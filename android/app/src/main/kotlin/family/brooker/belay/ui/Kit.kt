@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -103,6 +104,9 @@ internal fun BelayColors.fill(tint: Tint): Color = when (tint) {
 
 private val CardPadding = PaddingValues(20.dp)
 private val PillPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
+
+/** For buttons that share a row three ways (the dialer's tabs, the call's switches), so a word fits. */
+internal val TightPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp)
 private val RowPadding = PaddingValues(start = 20.dp, top = 14.dp, end = 16.dp, bottom = 14.dp)
 
 /** brand.css's 54 px buttons; the biggest (I need help, Answer, End call) are taller still. */
@@ -158,6 +162,12 @@ internal fun Note(text: String, modifier: Modifier = Modifier, textAlign: TextAl
     Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = BelayTheme.colors.ink2, textAlign = textAlign)
 }
 
+/** A package name, as Android knows the app: small and monospaced. */
+@Composable
+internal fun Code(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = BelayTheme.colors.ink2, fontFamily = FontFamily.Monospace)
+}
+
 /** A hairline between the rows of a card. */
 @Composable
 internal fun Hairline(modifier: Modifier = Modifier) {
@@ -171,20 +181,33 @@ private fun ButtonText(text: String, style: TextStyle = MaterialTheme.typography
 
 /** The main thing to do on a card: Belay's teal. */
 @Composable
-internal fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+internal fun PrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    contentPadding: PaddingValues = PillPadding,
+) {
     val c = BelayTheme.colors
     Button(
         onClick = onClick,
         modifier = modifier.heightIn(min = ButtonHeight),
         enabled = enabled,
         colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
-        contentPadding = PillPadding,
+        contentPadding = contentPadding,
     ) { ButtonText(text) }
 }
 
 /** Another thing to do: white with an edge at 3:1. */
 @Composable
-internal fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+internal fun SecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    contentPadding: PaddingValues = PillPadding,
+    style: TextStyle = MaterialTheme.typography.labelLarge,
+) {
     val c = BelayTheme.colors
     OutlinedButton(
         onClick = onClick,
@@ -192,8 +215,8 @@ internal fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifi
         enabled = enabled,
         colors = ButtonDefaults.outlinedButtonColors(containerColor = c.surface, contentColor = c.ink),
         border = BorderStroke(1.5.dp, if (enabled) c.control else c.line),
-        contentPadding = PillPadding,
-    ) { ButtonText(text) }
+        contentPadding = contentPadding,
+    ) { ButtonText(text, style) }
 }
 
 /** Words to tap, in teal: Back, Change what I wrote, Ask about it. */

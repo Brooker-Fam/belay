@@ -370,6 +370,9 @@ internal fun CanSeeCard(categories: List<DataCategory>, connection: Connection, 
     }
 }
 
+/** Whether the Location card shows: while Belay collects where this phone is. */
+internal fun showsLocation(kid: KidView): Boolean = LocationRules.collecting(kid.policy?.location)
+
 /**
  * Phase 4: the Location card: the mode in plain words, the interval and hours, the places'
  * names, whether location is locked on, and how many checks in the last 30 days.
