@@ -213,8 +213,9 @@ export const Layout: FC<PropsWithChildren<{ view: View; title: string; narrow?: 
 
 export const Csrf: FC<{ view: View }> = ({ view }) => <input type="hidden" name="_csrf" value={view.csrf} />;
 
-export const Time: FC<{ ms: number; tz: string; children?: Child }> = ({ ms, tz, children }) => (
-  <time datetime={isoInZone(ms, tz)} title={isoInZone(ms, tz)}>
+/** A time, in the family's timezone; `id` makes it a place to link to (Activity's `#entry-<id>`). */
+export const Time: FC<{ ms: number; tz: string; id?: string; children?: Child }> = ({ ms, tz, id, children }) => (
+  <time id={id} datetime={isoInZone(ms, tz)} title={isoInZone(ms, tz)}>
     {children ?? formatDateTime(ms, tz)}
   </time>
 );

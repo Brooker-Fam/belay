@@ -519,6 +519,22 @@ describe("every parent page's structure", () => {
     expect((last ? elements(last).find((e) => e.tag === "a") : undefined)?.attrs.get("href")).toBe("/stages/off-belay");
     for (const svg of inRoute.filter((e) => e.tag === "svg")) expect(svg.attrs.get("aria-hidden")).toBe("true");
   });
+
+  it("Activity: each line has who did it as a drawing beside their name, hidden from a screen reader, and its entry's anchor", async () => {
+    const lines = elements(parseHtml(await page("/activity?reads=1"))).filter((e) => e.attrs.get("class") === "change event");
+    expect(lines.length).toBeGreaterThan(5);
+    const kinds = new Set<string>();
+    for (const line of lines) {
+      const inLine = elements(line);
+      const actors = inLine.filter((e) => /^actor by-/.test(e.attrs.get("class") ?? ""));
+      expect(actors).toHaveLength(1);
+      kinds.add(actors[0]?.attrs.get("class") ?? "");
+      expect((actors[0] ? elements(actors[0]) : []).map((e) => [e.tag, e.attrs.get("aria-hidden")])[0]).toEqual(["svg", "true"]);
+      // On the line, or, where sign-ins share a line, on each one's time.
+      expect(line.attrs.get("id") ?? inLine.find((e) => e.tag === "time")?.attrs.get("id")).toMatch(/^entry-\d+$/);
+    }
+    expect([...kinds].sort()).toEqual(["actor by-ai", "actor by-caregiver", "actor by-parent", "actor by-phone"]);
+  });
 });
 
 /**

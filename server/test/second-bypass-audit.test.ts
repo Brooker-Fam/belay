@@ -8,7 +8,7 @@
  * copy sends nothing. Made-up names only.
  */
 import { describe, expect, it, vi } from "vitest";
-import { listAudit } from "../src/audit.js";
+import { audit, listAudit } from "../src/audit.js";
 import { browserKind } from "../src/auth/browsers.js";
 import { createSession, listSessions, newSetupToken } from "../src/auth/parents.js";
 import { signInNotice } from "../src/auth/signins.js";
@@ -18,6 +18,7 @@ import { DRILL_KEY } from "../src/ops/verify.js";
 import { browserName } from "../src/push.js";
 import { updateSettings } from "../src/settings.js";
 import { browserFor, enrollPhone, get, PASSWORD, postForm, signIn, testServer, type TestServer } from "./helpers.js";
+import { elements, parseHtml, textOf } from "./html.js";
 
 const CHROME_ANDROID = "Mozilla/5.0 (Linux; Android 17; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36";
 const SAFARI_IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.1 Mobile/15E148 Safari/604.1";
@@ -211,6 +212,47 @@ describe("a parent's sign-in, by any path, reaches every parent at once (B1)", (
     t.db.prepare("INSERT INTO audit_log (family_id, at, actor, parent_id, action) VALUES (@family, ?, 'parent', ?, 'parent.signed_in')").run(t.now(), sam.parent.id);
     const html = await (await get(t, "/activity", sam.cookie)).text();
     expect(html).toMatch(/<strong>Sam on the web<\/strong> signed in<\/div>/);
+  });
+
+  it("Activity puts a parent's sign-ins one after another on one kind of browser on one line, and keeps each one's time and anchor", async () => {
+    const { t, sam, alex } = await family();
+    const at = t.now(); // 10:00 AM in New York
+    const signedIn = (parentId: string, minutes: number, detail: Record<string, unknown>) =>
+      audit(t.db, at + minutes * 60_000, { kind: "parent", parentId }, "parent.signed_in", { detail });
+    const chrome = { browser: "Chrome on Android" };
+    const ids = [
+      signedIn(sam.parent.id, 0, chrome),
+      signedIn(sam.parent.id, 7, chrome),
+      signedIn(sam.parent.id, 14, chrome),
+      // Another kind of browser, a sign-in to connect an AI app, or another parent: a line of its own.
+      signedIn(sam.parent.id, 21, { browser: "Safari on iPhone" }),
+      signedIn(sam.parent.id, 28, { ...chrome, to: "connect_ai" }),
+      signedIn(alex.parent.id, 35, chrome),
+      signedIn(sam.parent.id, 42, { ...chrome, with: "google" }),
+      signedIn(sam.parent.id, 49, { ...chrome, with: "google" }),
+      signedIn(alex.parent.id, 116, { browser: "Firefox on Windows" }),
+      signedIn(alex.parent.id, 123, { browser: "Firefox on Windows" }),
+    ];
+    const html = await (await get(t, "/activity", sam.cookie)).text();
+    // Each entry's anchor is there, once: a notice's link still lands on its sign-in.
+    for (const id of ids) expect(html.split(`id="entry-${id}"`)).toHaveLength(2);
+    const all = elements(parseHtml(html));
+    const said = (cls: string) => all.filter((e) => e.attrs.get("class") === cls).map((e) => textOf(e).replace(/\s+/g, " "));
+    expect(said("change event")).toHaveLength(6);
+    expect(said("range")).toEqual(["11:56 AM–12:03 PM", "10:42–10:49 AM", "10:00–10:14 AM"]);
+    expect(said("small muted event-times")).toEqual(["At 11:56 AM and 12:03 PM", "At 10:42 and 10:49 AM", "At 10:00, 10:07 and 10:14 AM"]);
+    for (const line of [
+      "<strong>Alex on the web</strong> signed in twice on Firefox on Windows<",
+      "<strong>Sam on the web</strong> signed in twice with Google on Chrome on Android<",
+      "<strong>Alex on the web</strong> signed in on Chrome on Android</div>",
+      "<strong>Sam on the web</strong> signed in on Chrome on Android, to connect an AI app</div>",
+      "<strong>Sam on the web</strong> signed in on Safari on iPhone</div>",
+      "<strong>Sam on the web</strong> signed in 3 times on Chrome on Android<",
+    ]) {
+      expect(html).toContain(line);
+    }
+    // A shared line's anchors are its sign-ins' times, under its words.
+    for (const id of [ids[0], ids[1], ids[2], ids[6], ids[7], ids[8], ids[9]]) expect(all.find((e) => e.attrs.get("id") === `entry-${id}`)?.tag).toBe("time");
   });
 });
 

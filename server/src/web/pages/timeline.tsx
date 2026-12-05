@@ -62,7 +62,7 @@ export const TimelinePage: FC<{
   return (
     <Layout view={view} title="Timeline">
       <h1>Timeline</h1>
-      <form class="filters" method="get" action="/timeline">
+      <form class="filters pills" method="get" action="/timeline">
         <select name="device" aria-label="Phone">
           <option value="">All phones</option>
           {devices.map((d) => (
