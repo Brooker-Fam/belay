@@ -167,14 +167,6 @@ internal fun Card988(told: Boolean, actions: KidActions) {
     }
 }
 
-/** A row that opens another of Belay's screens. */
-@Composable
-internal fun NavRow(title: String, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Text(title, modifier = Modifier.fillMaxWidth())
-    }
-}
-
 /** "Talk to my parent": the kid's words, a `talk` request. */
 @Composable
 internal fun TalkCard(actions: KidActions) {
@@ -465,16 +457,6 @@ internal fun ToldCard(told: List<ToldEntry>, words: KidWords) {
                 Text(text, style = MaterialTheme.typography.bodyLarge)
                 Text(words.at(entry.at, now), style = MaterialTheme.typography.bodySmall)
             }
-        }
-    }
-}
-
-@Composable
-internal fun KidCard(title: String, content: @Composable () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            content()
         }
     }
 }

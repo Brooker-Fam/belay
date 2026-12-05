@@ -2,4 +2,5 @@
 <resources>
     <!-- Belay's deep ink (brand.css's dark bg, ui/Theme.kt's DarkColors). -->
     <color name="window_background">#FF131722</color>
+    <color name="art_line">#FFA19C92</color>
 </resources>
