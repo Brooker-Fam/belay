@@ -13,6 +13,15 @@ import family.brooker.belay.core.mobiledata.WireMobileData
 import family.brooker.belay.core.mobiledata.WireMobileDataApp
 import family.brooker.belay.core.mobiledata.WireMobileDataDay
 import family.brooker.belay.core.mobiledata.WireMobileDataStatus
+import family.brooker.belay.core.texts.TextCursor
+import family.brooker.belay.core.texts.TextsState
+import family.brooker.belay.core.texts.WireTextAlert
+import family.brooker.belay.core.texts.WireTextCategory
+import family.brooker.belay.core.texts.WireTextDirection
+import family.brooker.belay.core.texts.WireTextSeverity
+import family.brooker.belay.core.texts.WireTextStat
+import family.brooker.belay.core.texts.WireTextsStatus
+import family.brooker.belay.core.texts.WireTextsVia
 import family.brooker.belay.store.AgentStore
 import family.brooker.belay.store.BelayDatabase
 import family.brooker.belay.store.OutboxRow
@@ -32,10 +41,11 @@ import java.io.File
 
 /**
  * Room's database across a new version, as a phone that updates Belay has it: a version 7
- * database (Phase 3's network logging), made from Room's exported schema (app/schemas, which the
- * test APK carries as assets) with rows in it, opens with Room at version 8 (Phase 13, mobile
- * data). Room migrates it by itself (AutoMigration: a new table only) and checks every table
- * against version 8's; the rows are still there, and the new table works. Made-up apps only.
+ * database (Phase 3's network logging) or a version 8 one (Phase 13, mobile data), made from
+ * Room's exported schema (app/schemas, which the test APK carries as assets) with rows in it, opens
+ * with Room at the current version (9: Phase 5's texts). Room migrates it by itself (AutoMigration:
+ * a new table only, each version) and checks every table against the current version's; the rows
+ * are still there, and the new tables work. Made-up apps, numbers and contacts only.
  */
 @RunWith(AndroidJUnit4::class)
 class MigrationInstrumentedTest {
@@ -129,6 +139,64 @@ class MigrationInstrumentedTest {
             assertNull(store.mobileDataState())
             assertEquals(0, store.pendingMobileDataCount())
             assertEquals("version 7's network day is untouched", 1, store.pendingNetworkCount())
+        } finally {
+            room.close()
+        }
+    }
+
+    @Test
+    fun aVersion8DatabaseOpensAtVersion9WithItsRowsAndTheTextsTable() {
+        val policy = WirePolicy(version = 8)
+        create(8) { db ->
+            db.execSQL(
+                "INSERT INTO policy (id, version, policy, received_at) VALUES (0, ?, ?, ?)",
+                arrayOf<Any>(policy.version, Wire.json.encodeToString(WirePolicy.serializer(), policy), T0),
+            )
+            db.execSQL(
+                "INSERT INTO outbox (type, item_id, package_name, payload, created_at, attempts, next_attempt_at, last_error, state, finished_at) " +
+                    "VALUES ('mobile_data', 'mobile_data:2026-11-16', NULL, '{\"day\":\"2026-11-16\"}', ?, 0, 0, NULL, 'pending', NULL)",
+                arrayOf<Any>(T0),
+            )
+        }
+
+        val room = Room.databaseBuilder(context, BelayDatabase::class.java, name).build()
+        try {
+            val store = AgentStore(room, dir)
+            // Version 8's rows: the policy reads as it was, without texts, and the queued day still waits.
+            assertEquals(policy.version, store.policy()?.version)
+            assertNull(store.policy()?.texts)
+            assertEquals(1, store.pendingMobileDataCount())
+            assertNull(store.textsState())
+            assertEquals(0, store.pendingTextsCount())
+
+            // Version 9's table: texts' row, and its counts and alerts in the outbox.
+            val state = TextsState(
+                since = T0,
+                sms = TextCursor(last = 41),
+                mms = TextCursor(last = 7),
+                report = WireTextsStatus(reading = true, via = WireTextsVia.ARCHIVAL),
+            )
+            val stat = WireTextStat(day = "2026-11-16", contactId = "contact-a", sent = 2, received = 3)
+            val alert = WireTextAlert(
+                id = "alert-1", at = T0 + HOUR, category = WireTextCategory.SCAM, severity = WireTextSeverity.CONCERN,
+                direction = WireTextDirection.IN, number = "+15550100123", rulesVersion = 1,
+            )
+            store.commitEnforcement(null, emptyList(), T0 + HOUR, texts = AgentStore.TextsWrite(state, listOf(stat), listOf(alert)))
+            assertEquals(state, store.textsState())
+            assertEquals(2, store.pendingTextsCount())
+            val queued = store.queue().filter { it.type == OutboxRow.TYPE_TEXT_STAT || it.type == OutboxRow.TYPE_TEXT_ALERT }
+            val (stats, alerts) = store.textsPayloads(queued.map { it.id })
+            assertEquals(stat, Wire.json.decodeFromString(WireTextStat.serializer(), stats.single()))
+            assertEquals(alert, Wire.json.decodeFromString(WireTextAlert.serializer(), alerts.single()))
+            // A later count of the same day and person replaces the unsent one; texts off drops them all.
+            store.commitEnforcement(null, emptyList(), T0 + 2 * HOUR, texts = AgentStore.TextsWrite(state, listOf(stat.copy(received = 4))))
+            assertEquals(2, store.pendingTextsCount())
+            val again = store.queue().filter { it.type == OutboxRow.TYPE_TEXT_STAT }
+            assertEquals(4, Wire.json.decodeFromString(WireTextStat.serializer(), store.textsPayloads(again.map { it.id }).first.single()).received)
+            store.commitEnforcement(null, emptyList(), T0 + 3 * HOUR, texts = AgentStore.TextsWrite(null, dropUnsent = true))
+            assertNull(store.textsState())
+            assertEquals(0, store.pendingTextsCount())
+            assertEquals("version 8's mobile data day is untouched", 1, store.pendingMobileDataCount())
         } finally {
             room.close()
         }

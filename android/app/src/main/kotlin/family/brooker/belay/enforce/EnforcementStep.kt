@@ -55,10 +55,13 @@ import family.brooker.belay.location.LocationStep
 import family.brooker.belay.mobiledata.MobileDataStep
 import family.brooker.belay.network.NetworkLogStep
 import family.brooker.belay.screentime.ScreenTimeStep
+import family.brooker.belay.service.ManagedNotice
 import family.brooker.belay.service.PauseNotice
 import family.brooker.belay.service.ScreenTimeNotice
 import family.brooker.belay.service.WaitingNotice
 import family.brooker.belay.store.AgentStore
+import family.brooker.belay.texts.TextsNotice
+import family.brooker.belay.texts.TextsStep
 import family.brooker.belay.ui.KidWords
 import java.time.ZoneId
 import java.util.UUID
@@ -81,6 +84,8 @@ data class KidView(
     val location: WireLocationStatus? = null,
     /** Phase 13: the apps Android keeps off mobile data for Belay now, as the policy asks (core's WifiOnly.forKid). */
     val wifiOnly: List<String> = emptyList(),
+    /** Phase 5's texts: when the kid last needed 988's card (core's TextsWork.card988Showing); null while texts are off. */
+    val card988At: Long? = null,
 ) {
     val rules: List<KidRules.Rule> get() = KidRules.of(policy, plan, applied, privateDns, wifiOnly)
 }
@@ -112,8 +117,15 @@ class EnforcementStep(context: Context, private val store: AgentStore) {
      * [revoke]: Phase 4, Belay holds a location permission it no longer should (Phase 5: or a call
      * permission, calls being off); the agent step denies it last (Android then restarts Belay).
      * [calls]: Phase 5, what calls' part does after the step is stored (CallsStep.after).
+     * [textsMore]: Phase 5's texts, more texts wait than one step reads: another step soon.
      */
-    data class Result(val view: KidView, val reportChanged: Boolean, val revoke: Boolean = false, val calls: CallsStep.Done? = null)
+    data class Result(
+        val view: KidView,
+        val reportChanged: Boolean,
+        val revoke: Boolean = false,
+        val calls: CallsStep.Done? = null,
+        val textsMore: Boolean = false,
+    )
 
     /**
      * [inventory] is everything installed, hidden apps included. Every step checks that what
@@ -261,6 +273,14 @@ class EnforcementStep(context: Context, private val store: AgentStore) {
             Log.e(Agent.TAG, "mobile data's part of the step failed", e)
             null
         }
+        // Phase 5's texts: Google Messages' archival setup, and the texts Belay reads past where it got
+        // to, as core's TextsWork decides. If it fails, the rest is still recorded.
+        val texting = try {
+            TextsStep(app, store).run(policy, owner, now)
+        } catch (e: RuntimeException) {
+            Log.e(Agent.TAG, "texts' part of the step failed", e)
+            null
+        }
         val done = read?.let {
             try {
                 screenTimeStep?.after(it) { lockWaitsForCall }
@@ -319,7 +339,16 @@ class EnforcementStep(context: Context, private val store: AgentStore) {
             calls = calling?.write,
             network = networking?.write,
             mobileData = mobileData?.write,
+            texts = texting?.write,
         )
+        // Phase 5's texts: 988's card at once, never waiting for anything else; and the managed
+        // notice says while texts are on.
+        try {
+            if (texting?.card988 == true) TextsNotice.show988(app)
+            ManagedNotice.updateTexts(app, ManagedNotice.textsLine(app, policy.texts))
+        } catch (e: RuntimeException) {
+            Log.w(Agent.TAG, "texts: 988's notice or the managed notice's line not shown", e)
+        }
         // A lock that waits for a call: Belay looks again when Android's audio mode changes, and
         // every minute anyway. With none waiting, a later wait for the audio mode starts afresh.
         val lockWaits = lockNowWaits || done?.lockWaits == true || located?.lockWaits == true
@@ -355,17 +384,33 @@ class EnforcementStep(context: Context, private val store: AgentStore) {
         val locationStatus = located?.report ?: store.locationState()?.report
         // Phase 13: only what Android keeps off mobile data for Belay now, as the last step left it if this one failed.
         val wifiOnly = WifiOnly.forKid(policy.mobileData.wifiOnly, if (mobileData != null) mobileData.report else store.mobileDataState()?.report)
-        val view = KidView(policy, plan, next, Requests.answered(all, policy), dnsRow?.setHost, labels(inventory, all, plan, policy) + labels(inventory, wifiOnly), screenTime, locationStatus, wifiOnly)
+        // Phase 5's texts: as the last step left them if this one failed.
+        val card988At = (if (texting != null) texting.state else store.textsState())?.card988At
+        val view = KidView(
+            policy, plan, next, Requests.answered(all, policy), dnsRow?.setHost, labels(inventory, all, plan, policy) + labels(inventory, wifiOnly),
+            screenTime, locationStatus, wifiOnly, card988At,
+        )
         // Anything in the report may have changed, here or on another thread since the last step
         // (the update, the recovery key): compare all of it but the count of apps held back, and
         // screen time's minutes, which change every minute the phone is used.
         val report = EnforcementReport.of(store, next)
         lastReport = report
-        // Phase 5: with calls off, a call permission Belay still holds is denied last, like location's.
-        val callsRevoke = policy.calls == null &&
-            DeviceOwnerSetup.unwanted(app, CategoryPermissions.categoriesOn(policy, store.locationState()?.help != null))
-                .any { CategoryPermissions.CATEGORY[it] == DataCategories.CALLS_ID }
-        return Result(view, reportChanged = comparable(report) != comparable(reportBefore), revoke = located?.revoke == true || callsRevoke, calls = calling)
+        // Phase 5: with calls off, a call permission Belay still holds is denied last, like location's;
+        // and READ_SMS with texts off.
+        val unwanted = if (policy.calls == null || policy.texts == null) {
+            DeviceOwnerSetup.unwanted(app, CategoryPermissions.categoriesOn(policy, store.locationState()?.help != null)).map { CategoryPermissions.CATEGORY[it] }
+        } else {
+            emptyList()
+        }
+        val callsRevoke = policy.calls == null && DataCategories.CALLS_ID in unwanted
+        val textsRevoke = policy.texts == null && DataCategories.TEXT_ALERTS_ID in unwanted
+        return Result(
+            view,
+            reportChanged = comparable(report) != comparable(reportBefore),
+            revoke = located?.revoke == true || callsRevoke || textsRevoke,
+            calls = calling,
+            textsMore = texting?.more == true,
+        )
     }
 
     /**

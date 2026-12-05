@@ -28,6 +28,10 @@ object DebugTools {
     @Suppress("UNUSED_PARAMETER")
     fun testing(context: Context): Set<String> = emptySet()
 
+    /** No archival test: texts (Phase 5) always set Google Messages' archival up themselves. */
+    @Suppress("UNUSED_PARAMETER")
+    fun archivalTestOn(context: Context): Boolean = false
+
     @Suppress("UNUSED_PARAMETER")
     fun noticeLine(context: Context): String? = null
 

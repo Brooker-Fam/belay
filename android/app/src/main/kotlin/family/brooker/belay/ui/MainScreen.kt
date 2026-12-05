@@ -57,6 +57,7 @@ import family.brooker.belay.core.kid.HomeState
 import family.brooker.belay.core.kid.OffBelay
 import family.brooker.belay.core.screentime.LocalTimes
 import family.brooker.belay.core.screentime.WireIfUnmeasured
+import family.brooker.belay.core.texts.TextsWork
 import family.brooker.belay.enforce.KidView
 import family.brooker.belay.health.Health
 import family.brooker.belay.health.HealthReader
@@ -76,7 +77,8 @@ class Navigation(
 /**
  * [connection] is null while it loads; [waiting] is how many outbox items wait to be sent;
  * [unsentRequests] the requests with a send still waiting. Phase 7 makes the cards screens:
- * - Home: the phone's state in one line and what works now, "I need help", the emergency card,
+ * - Home: the phone's state in one line and what works now (Phase 5's texts: 988's card, for a day
+ *   after a text that needed it), "I need help", the emergency card,
  *   today's screen time (Phase 3), where this phone is (Phase 4), the apps waiting for a parent,
  *   and the other screens;
  * - My requests: "Talk to my parent", apps a parent blocked, and every request with its answer;
@@ -133,6 +135,10 @@ fun MainScreen(
                     // Phase 11: while a parent hands the phone over, what happens next comes first.
                     kid.policy?.handover?.let { handover -> item { HandoverCard(handover) } }
                     item { HomeStateCard(home(kid), words) }
+                    // Phase 5's texts: 988's card, for a day after a text the kid sent needed it.
+                    if (TextsWork.card988Showing(kid.card988At, System.currentTimeMillis())) {
+                        item { Card988(kid.policy?.texts?.selfHarmAlerts == true, kidActions) }
+                    }
                     kid.plan?.pause?.let { pause -> item { PausedBanner(pause) } }
                     item { HelpButton { kidActions.askHelp(null, false) { id -> if (id != null) helpSent(id) } } }
                     item { EmergencyCard(CallContacts.emergencyCard(kid.policy), kidActions) }

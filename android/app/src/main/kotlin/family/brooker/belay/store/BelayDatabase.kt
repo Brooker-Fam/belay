@@ -261,10 +261,24 @@ data class MobileDataRow(
 )
 
 /**
+ * Phase 5's texts. One row while the policy has texts on, written only by the agent thread: core's
+ * TextsState, as JSON (when texts went on, where Belay got to in Android's message store, the numbers
+ * that texted before, the week's counts, today's alerts, when 988's card last showed, and the
+ * report). Never a text's words, which Belay reads only in the step and never keeps. Deleted, with
+ * every unsent count and alert, when texts go off.
+ */
+@Entity(tableName = "texts")
+data class TextsRow(
+    @PrimaryKey val id: Int = 0,
+    val state: String,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
+
+/**
  * What waits to be sent, in the order it was made: [id] is AUTOINCREMENT, so it only ever
  * grows. Events are written in the same transaction as the baseline that found them.
  * Sent and dropped rows stay a while (OutboxPolicy.KEEP_FINISHED_MS) for the screen and for
- * tests; a sent snapshot, usage day, fix or place event is deleted at once.
+ * tests; a sent snapshot, usage day, fix or place event (and every kind since) is deleted at once.
  */
 @Entity(
     tableName = "outbox",
@@ -272,7 +286,10 @@ data class MobileDataRow(
 )
 data class OutboxRow(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    /** [TYPE_EVENT], [TYPE_SNAPSHOT], [TYPE_REQUEST], [TYPE_USAGE], [TYPE_FIX], [TYPE_PLACE_EVENT], [TYPE_CALL], [TYPE_NETWORK] or [TYPE_MOBILE_DATA]. */
+    /**
+     * [TYPE_EVENT], [TYPE_SNAPSHOT], [TYPE_REQUEST], [TYPE_USAGE], [TYPE_FIX], [TYPE_PLACE_EVENT], [TYPE_CALL],
+     * [TYPE_NETWORK], [TYPE_MOBILE_DATA], [TYPE_TEXT_STAT] or [TYPE_TEXT_ALERT].
+     */
     val type: String,
     /**
      * The event's id or the snapshot's snapshot_id: the server de-duplicates on it. A request
@@ -281,12 +298,17 @@ data class OutboxRow(
      * "usage:<day>:<zone>:<queued at>" (AgentStore.usageItemId): a newer one replaces it. A fix
      * or a place event is "fix:<id>" or "place_event:<id>"; a call record "call:<id>"; a network
      * day "network:<day>:<queued at>" (AgentStore.networkItemId): a newer one replaces it; a mobile
-     * data day "mobile_data:<day>:<queued at>" (AgentStore.mobileDataPrefix), the same way.
+     * data day "mobile_data:<day>:<queued at>" (AgentStore.mobileDataPrefix), the same way; a day's
+     * texts with one contact or number "text_stat:<day>:<who>:<queued at>" (AgentStore.textStatPrefix),
+     * the same way; and a text alert "text_alert:<id>".
      */
     @ColumnInfo(name = "item_id") val itemId: String,
     /** The event's or the request's package (null for snapshots, usage days, fixes and place events). */
     @ColumnInfo(name = "package_name") val packageName: String?,
-    /** The WireEvent, InventoryRequest, WireRequest, WireUsageDay, WireFix, WirePlaceEvent, WireCallRecord or WireNetworkDay, as the JSON that is sent. */
+    /**
+     * The WireEvent, InventoryRequest, WireRequest, WireUsageDay, WireFix, WirePlaceEvent, WireCallRecord,
+     * WireNetworkDay, WireMobileDataDay, WireTextStat or WireTextAlert, as the JSON that is sent.
+     */
     val payload: String,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     val attempts: Int = 0,
@@ -317,6 +339,10 @@ data class OutboxRow(
 
         /** Phase 13: one day of mobile data use, for `POST /api/v1/mobile-data`. */
         const val TYPE_MOBILE_DATA = "mobile_data"
+
+        /** Phase 5's texts: one day's counts with one contact or number, and one alert, for `POST /api/v1/texts`. */
+        const val TYPE_TEXT_STAT = "text_stat"
+        const val TYPE_TEXT_ALERT = "text_alert"
         const val STATE_PENDING = "pending"
         const val STATE_SENT = "sent"
         const val STATE_DROPPED = "dropped"
@@ -407,13 +433,17 @@ interface OutboxDao {
     @Query("SELECT id, payload FROM outbox WHERE id IN (:ids) AND type = 'call' ORDER BY id")
     fun callPayloads(ids: List<Long>): List<PayloadRow>
 
+    /** Phase 5's texts: counts and alerts, in [ids] order is up to the caller. */
+    @Query("SELECT id, type, payload FROM outbox WHERE id IN (:ids) AND type IN ('text_stat', 'text_alert') ORDER BY id")
+    fun textPayloads(ids: List<Long>): List<TypedPayloadRow>
+
     /**
-     * Events and requests; a sent snapshot, usage day, fix, place event, call record, network day or
-     * mobile data day is deleted instead ([deleteSentLarge]).
+     * Events and requests; a sent snapshot, usage day, fix, place event, call record, network day,
+     * mobile data day, text count or text alert is deleted instead ([deleteSentLarge]).
      */
     @Query(
         "UPDATE outbox SET state = 'sent', finished_at = :at, last_error = NULL WHERE id IN (:ids) " +
-            "AND type NOT IN ('snapshot', 'usage', 'fix', 'place_event', 'call', 'network', 'mobile_data')",
+            "AND type NOT IN ('snapshot', 'usage', 'fix', 'place_event', 'call', 'network', 'mobile_data', 'text_stat', 'text_alert')",
     )
     fun markItemsSent(ids: List<Long>, at: Long)
 
@@ -422,19 +452,25 @@ interface OutboxDao {
      * (Phase 4): where the phone was doesn't stay on the phone once the family's server has it. Call
      * records (Phase 5): the copy sent; Belay's own recent calls are in their own table. Network days
      * (Phase 3): the copy sent; the day still being counted is in network_days. Mobile data days
-     * (Phase 13): the copy sent; Android keeps its own history.
+     * (Phase 13): the copy sent; Android keeps its own history. Text counts and alerts (Phase 5's
+     * texts): who the kid texts, and a tier-3 alert's one message, don't stay on the phone once sent.
      */
-    @Query("DELETE FROM outbox WHERE id IN (:ids) AND type IN ('snapshot', 'usage', 'fix', 'place_event', 'call', 'network', 'mobile_data')")
+    @Query(
+        "DELETE FROM outbox WHERE id IN (:ids) AND type IN " +
+            "('snapshot', 'usage', 'fix', 'place_event', 'call', 'network', 'mobile_data', 'text_stat', 'text_alert')",
+    )
     fun deleteSentLarge(ids: List<Long>)
 
     /**
      * A dropped snapshot keeps its row and reason, not its payload; so do a fix and a place event
      * (Phase 4), a call record (Phase 5: it may hold someone's number), a network day (Phase 3:
-     * which websites apps looked up) and a mobile data day (Phase 13: which apps used it).
+     * which websites apps looked up), a mobile data day (Phase 13: which apps used it), and a text
+     * count or alert (Phase 5's texts: a number, and at tier 3 one message).
      */
     @Query(
         "UPDATE outbox SET state = 'dropped', finished_at = :at, last_error = :reason, " +
-            "payload = CASE WHEN type IN ('snapshot', 'fix', 'place_event', 'call', 'network', 'mobile_data') THEN '' ELSE payload END WHERE id = :id",
+            "payload = CASE WHEN type IN ('snapshot', 'fix', 'place_event', 'call', 'network', 'mobile_data', 'text_stat', 'text_alert') " +
+            "THEN '' ELSE payload END WHERE id = :id",
     )
     fun markDropped(id: Long, reason: String, at: Long)
 
@@ -575,6 +611,24 @@ interface OutboxDao {
     @Query("SELECT COUNT(*) FROM outbox WHERE state = 'pending' AND type = 'mobile_data'")
     fun pendingMobileDataCount(): Int
 
+    /** Phase 5's texts: an unsent earlier count of the same day and person (item ids starting [itemIdPrefix]): the newer one replaces it. */
+    @Query("DELETE FROM outbox WHERE type = 'text_stat' AND state = 'pending' AND substr(item_id, 1, length(:itemIdPrefix)) = :itemIdPrefix")
+    fun deletePendingTextStat(itemIdPrefix: String)
+
+    /** Phase 5's texts: keeps the newest [keep] unsent counts and alerts. */
+    @Query(
+        "DELETE FROM outbox WHERE id IN " +
+            "(SELECT id FROM outbox WHERE type IN ('text_stat', 'text_alert') AND state = 'pending' ORDER BY id DESC LIMIT -1 OFFSET :keep)",
+    )
+    fun capPendingTexts(keep: Int)
+
+    /** Phase 5's texts: every unsent count and alert, when texts go off. */
+    @Query("DELETE FROM outbox WHERE type IN ('text_stat', 'text_alert') AND state = 'pending'")
+    fun deleteAllPendingTexts(): Int
+
+    @Query("SELECT COUNT(*) FROM outbox WHERE state = 'pending' AND type IN ('text_stat', 'text_alert')")
+    fun pendingTextsCount(): Int
+
     @Query("SELECT state, COUNT(*) AS count FROM outbox GROUP BY state")
     fun countsByState(): List<StateCount>
 }
@@ -713,6 +767,15 @@ interface EnforcementDao {
 
     @Query("DELETE FROM mobile_data")
     fun clearMobileData(): Int
+
+    @Query("SELECT * FROM texts WHERE id = 0")
+    fun texts(): TextsRow?
+
+    @Upsert
+    fun setTexts(row: TextsRow)
+
+    @Query("DELETE FROM texts")
+    fun clearTexts(): Int
 }
 
 /** Phase 3, network logging: its state, and the days Belay is still counting. Only the agent thread writes. */
@@ -775,9 +838,10 @@ interface NetworkDao {
  * requests the contact kind, without a schema change. Version 7 (Phase 3's network logging) adds
  * network_state, one row, network_days and network_counts; the outbox gains "network" without a
  * schema change. Version 8 (Phase 13, mobile data) adds mobile_data, one row; the outbox gains
- * "mobile_data" without a schema change. Room migrates each version to the next by itself from the
- * exported schemas in app/schemas/ (new tables only); MigrationInstrumentedTest opens a version 7
- * database made from 7.json with this one.
+ * "mobile_data" without a schema change. Version 9 (Phase 5's texts) adds texts, one row; the outbox
+ * gains "text_stat" and "text_alert" without a schema change. Room migrates each version to the next
+ * by itself from the exported schemas in app/schemas/ (new tables only); MigrationInstrumentedTest
+ * opens a version 8 database made from 8.json with this one.
  */
 @Database(
     entities = [
@@ -786,14 +850,14 @@ interface NetworkDao {
         AgentUpdateRow::class, RecoveryRow::class, CommandsRow::class, PolicyFetchRow::class,
         ScreenTimeRow::class, LocationRow::class, ToldRow::class, CallsStateRow::class, CallRow::class,
         NetworkStateRow::class, NetworkDayRow::class, NetworkCountRow::class,
-        MobileDataRow::class,
+        MobileDataRow::class, TextsRow::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7),
-        AutoMigration(from = 7, to = 8),
+        AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9),
     ],
 )
 abstract class BelayDatabase : RoomDatabase() {

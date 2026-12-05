@@ -8,7 +8,9 @@
 # First it stops the debug build's texts test (docs/phase5-checklist.md, section 12), and
 # waits for its answer, while Belay is still the device owner: that takes Google Messages'
 # archival setting back and the restricted-messages app-op with it, which releasing or
-# uninstalling doesn't (docs/platform-notes.md T8).
+# uninstalling doesn't (docs/platform-notes.md T8). While the family has texts on (Phase 5),
+# Google Messages names Belay for them: turn texts off on the parent page first to take that
+# back too.
 #
 # Usage: android/scripts/unprovision.sh [--serial S] [--keep-app] [--dry-run] [--yes]
 #
@@ -56,6 +58,7 @@ stop_texts_test() {
     return 0
   fi
   answer="$(texts_test stop)"
+  case "$answer" in *'texts are on'*) TEXTS_ON=1 ;; esac
   case "$answer" in
     ok\ *) info "${answer#ok }" ;;
     none)
@@ -64,6 +67,11 @@ stop_texts_test() {
         none) warn "The texts test's switch didn't answer: a debug build from before the test has none, so there's nothing to stop." ;;
         'ok off'*'messages_archival: not set'* | 'ok off'*"Belay isn't the device owner"*)
           warn "The texts test's switch didn't answer the stop, but it says the test is off and Google Messages names no one for Belay:"
+          info "${status#ok }"
+          ;;
+        'ok off'*'texts: on'*)
+          TEXTS_ON=1
+          warn "The texts test's switch didn't answer the stop, but it says the test is off; Google Messages names Belay for the family's texts:"
           info "${status#ok }"
           ;;
         ok\ *) die "The texts test's switch didn't answer the stop, and it may still be on, so nothing else changed." "${status#ok }" "$again" ;;
@@ -75,9 +83,17 @@ stop_texts_test() {
 }
 
 # A stop denies READ_SMS by policy next, which restarts Belay (platform notes L7): wait for it
-# while Belay is still the device owner, at most half a minute.
+# while Belay is still the device owner, at most half a minute. Not while the family has texts on
+# (Phase 5): Belay holds READ_SMS for them, and Google Messages names it, until device owner goes.
+# Releasing then drops that configuration without telling Android's archival tracker (T8, K3), which
+# is harmless: a later install of Belay holds READ_SMS only while its family has texts on, when
+# Google Messages names it anyway.
 wait_for_read_sms() {
   [ "$DRY_RUN" = 1 ] && return 0
+  if [ "$TEXTS_ON" = 1 ]; then
+    warn "The family has texts on, so Belay holds READ_SMS for them until device owner goes. To take Google Messages' archival setting back first, turn texts off on the parent page and run this again."
+    return 0
+  fi
   local _
   for _ in $(seq 1 30); do
     ash dumpsys package "$PKG" | contains 'android.permission.READ_SMS: granted=true' || return 0
@@ -87,6 +103,8 @@ wait_for_read_sms() {
 }
 
 KEEP_APP=0
+# Set by stop_texts_test when the family has Phase 5's texts on.
+TEXTS_ON=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --keep-app) KEEP_APP=1 ;;

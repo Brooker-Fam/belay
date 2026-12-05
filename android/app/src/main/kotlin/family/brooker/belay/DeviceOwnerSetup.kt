@@ -37,14 +37,15 @@ object DeviceOwnerSetup {
      * - Belay can't be uninstalled (setUninstallBlocked on itself).
      * - Belay's runtime permissions are granted by policy, so they can't be revoked in
      *   Settings: POST_NOTIFICATIONS keeps the managed notice visible.
-     * - Phase 4: except those tied to a data category (location), granted only while the
-     *   policy turns that category on (core's CategoryPermissions), and denied by policy
-     *   otherwise, so Settings shows Belay without them and the kid can't grant them.
+     * - Phase 4: except those tied to a data category (location; Phase 5: calls, and READ_SMS for
+     *   texts), granted only while the policy turns that category on (core's CategoryPermissions),
+     *   and denied by policy otherwise, so Settings shows Belay without them and neither the kid nor
+     *   the dialer role can grant them.
      * - Except CAMERA: denied by policy whenever the enrollment screen isn't scanning, so
      *   Belay can't use the camera, and Settings shows that.
-     * - Debug builds only: a permission only a debug test holds (DebugTools.TESTED_PERMISSIONS:
-     *   READ_SMS, for Phase 5's archival test), like a tied one: granted by policy while its test is
-     *   on, denied by policy otherwise. Release builds have none.
+     * - Debug builds only: a permission a debug test holds (DebugTools.TESTED_PERMISSIONS: READ_SMS,
+     *   for Phase 5's archival test) is also granted by policy while its test is on. Release builds
+     *   have none.
      *
      * Denying a permission Belay holds makes Android stop and restart Belay's processes
      * (platform notes R5 and L7), so a tied permission still granted is left to [revokeUnwanted],
@@ -82,23 +83,26 @@ object DeviceOwnerSetup {
         val store = AgentStore.get(context)
         val policy = DebugTools.policyOverride ?: store.policy()
         val sharing = store.locationState()?.help != null
+        val on = CategoryPermissions.categoriesOn(policy, sharing)
         val declared = declaredRuntimePermissions(context)
         val tested = declared.filter { it in DebugTools.TESTED_PERMISSIONS }
-        val plan = CategoryPermissions.plan(declared - tested.toSet(), CategoryPermissions.categoriesOn(policy, sharing), CameraGate.inUse)
+        val plan = CategoryPermissions.plan(declared - tested.toSet(), on, CameraGate.inUse)
         if (tested.isEmpty()) return plan
+        // A debug test's permission is wanted while its test is on, and (Phase 5's texts: READ_SMS) while its category is.
         val testing = DebugTools.testing(context)
-        return CategoryPermissions.Plan(plan.grant + tested.filter { it in testing }, tested.filterNot { it in testing } + plan.deny)
+        val wanted = tested.filter { it in testing || CategoryPermissions.CATEGORY[it] in on }
+        return CategoryPermissions.Plan(plan.grant + wanted, tested.filterNot { it in wanted } + plan.deny)
     }
 
     /**
      * Tied permissions Belay still holds but shouldn't with the categories [on] (location turned off,
-     * lost mode or a help fix ended; Phase 5: calls turned off); on a debug build, a debug test's once
-     * it's off.
+     * lost mode or a help fix ended; Phase 5: calls turned off, or texts); on a debug build, a debug
+     * test's once it's off and its category is too.
      */
     fun unwanted(context: Context, on: Set<String>): List<String> {
         val testing = DebugTools.testing(context)
         return declaredRuntimePermissions(context).filter {
-            val wanted = if (it in DebugTools.TESTED_PERMISSIONS) it in testing else CategoryPermissions.CATEGORY[it] in on
+            val wanted = it in testing || CategoryPermissions.CATEGORY[it] in on
             held(it) && !wanted && granted(context, it)
         }
     }

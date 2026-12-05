@@ -70,11 +70,17 @@
          911 or 988 its own dialer didn't place (the preloaded dialer, the lock screen), for the
          2-hour callback window, and show calls with 911, 988 and private numbers in its recent
          calls only while Android's own call log has them. Nothing read with them is sent.
-         Belay declares no contacts, SMS, microphone or phone-state permission: the dialer role
-         would grant whatever it declares. -->
+         Belay declares no contacts, microphone or phone-state permission, and of SMS only
+         READ_SMS, below: the dialer role would grant whatever it declares. -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.PROCESS_OUTGOING_CALLS" />
+    <!-- Phase 5's texts: reads Android's message store (texts/TextsReader.kt), only while the
+         family has texts on. Granted by policy only then and denied by policy otherwise (core's
+         CategoryPermissions), so neither the kid nor the dialer role can grant it (T1). It's
+         hard-restricted: an adb install allowlists it, and so does a self-update's session
+         (docs/platform-notes.md T8). Belay never sends or writes a text. -->
+    <uses-permission android:name="android.permission.READ_SMS" />
     <!-- The incoming-call screen over the lock screen, and Belay's own ringer's vibration. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -276,6 +282,36 @@
                 <action android:name="android.telecom.InCallService" />
             </intent-filter>
         </service>
+
+        <!-- Phase 5's texts: the archival service Google Messages' docs describe for its archival
+             app (texts/TextsArchivalService.kt): exported, a short foreground service, protected by
+             WRITE_SMS, for its update; and a receiver for the same update, which the docs also call a
+             broadcast. Both disabled here, and enabled only while the family has texts on
+             (texts/TextsArchival.kt). WRITE_SMS keeps no app out (docs/platform-notes.md T8), so an
+             update is only a hint: Belay reads nothing in it and only looks at the message store
+             itself. WRITE_SMS isn't in the SDK (a hidden, removed permission), so lint takes it for a
+             typo: it's the one the docs name. -->
+        <service
+            android:name=".texts.TextsArchivalService"
+            android:enabled="false"
+            android:exported="true"
+            android:foregroundServiceType="shortService"
+            android:permission="android.permission.WRITE_SMS"
+            tools:ignore="SystemPermissionTypo">
+            <intent-filter>
+                <action android:name="GOOGLE_MESSAGES_ARCHIVAL_UPDATE" />
+            </intent-filter>
+        </service>
+        <receiver
+            android:name=".texts.TextsArchivalReceiver"
+            android:enabled="false"
+            android:exported="true"
+            android:permission="android.permission.WRITE_SMS"
+            tools:ignore="SystemPermissionTypo">
+            <intent-filter>
+                <action android:name="GOOGLE_MESSAGES_ARCHIVAL_UPDATE" />
+            </intent-filter>
+        </receiver>
 
         <!-- Telecom asks the default dialer's screening service about incoming calls with a
              caller id, before they ring (T4). Only Telecom holds BIND_SCREENING_SERVICE. -->

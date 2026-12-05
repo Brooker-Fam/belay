@@ -9,6 +9,7 @@ import family.brooker.belay.core.WirePolicy
 import family.brooker.belay.enforce.Enforcer
 import family.brooker.belay.service.BelayService
 import family.brooker.belay.store.AgentStore
+import family.brooker.belay.texts.TextsArchival
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -60,6 +61,9 @@ object DebugTools {
     /** The ones a test that's on holds now. */
     fun testing(context: Context): Set<String> = if (ArchivalTest.isOn(context)) TESTED_PERMISSIONS else emptySet()
 
+    /** Phase 5's texts: the archival test names Belay in Google Messages' configuration with its own service, so texts' waits. */
+    fun archivalTestOn(context: Context): Boolean = ArchivalTest.isOn(context)
+
     /** The managed notice's line while a test is on (ManagedNotice): the kid sees it's on. */
     fun noticeLine(context: Context): String? = ArchivalTest.noticeLine(context)
 
@@ -71,8 +75,11 @@ object DebugTools {
         val dpm = context.getSystemService(DevicePolicyManager::class.java)
         val pkg = context.packageName
         if (!dpm.isDeviceOwnerApp(pkg)) return "Belay isn't the device owner."
-        // The archival test takes back what it set while Belay is still device owner.
+        // The archival test takes back what it set while Belay is still device owner, and so do texts
+        // (Phase 5): releasing drops Google Messages' configuration without telling Android's archival
+        // tracker (platform notes T8).
         ArchivalTest.stopForRelease(context)
+        runCatching { TextsArchival.name(context, on = false) }
         BelayService.stop(context)
         // Take back what Belay enforces (releasing device owner leaves Private DNS as it is).
         runCatching {

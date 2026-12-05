@@ -17,6 +17,7 @@ import family.brooker.belay.R
 import family.brooker.belay.core.location.LocationRules
 import family.brooker.belay.core.location.WireLocation
 import family.brooker.belay.core.screentime.LocalTimes
+import family.brooker.belay.core.texts.WireTexts
 import family.brooker.belay.ui.KidWords
 import family.brooker.belay.ui.MainActivity
 
@@ -25,16 +26,21 @@ import family.brooker.belay.ui.MainActivity
  * service's notification. Android 14 lets users dismiss most ongoing notifications, but
  * not a device policy controller's. Tapping it opens Belay's Home. From Phase 4 it also says when
  * Belay shares where the phone is on a schedule ("Shares where this phone is every 30 minutes,
- * 7:00 AM to 9:00 PM"). On a debug build, a test that's on says so too (DebugTools.noticeLine:
- * Phase 5's archival test); release builds have none.
+ * 7:00 AM to 9:00 PM"), and from Phase 5 while the family has texts on ("Belay reads new texts on
+ * this phone for possible dangers, as your parent chose."). On a debug build, a test that's on says
+ * so too (DebugTools.noticeLine: Phase 5's archival test); release builds have none.
  */
 object ManagedNotice {
     const val CHANNEL_ID = "managed"
     const val NOTIFICATION_ID = 1
 
-    /** The line the notice shows now; null for the plain notice. */
+    /** The location line the notice shows now; null for none. */
     @Volatile
     private var line: String? = null
+
+    /** The texts line the notice shows now; null for none. */
+    @Volatile
+    private var textsShown: String? = null
 
     fun ensureChannel(context: Context) {
         val channel = NotificationChannel(
@@ -57,7 +63,7 @@ object ManagedNotice {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val text = context.getString(R.string.notice_text)
-        val lines = listOfNotNull(line, DebugTools.noticeLine(context))
+        val lines = listOfNotNull(line, textsShown, DebugTools.noticeLine(context))
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.getString(R.string.notice_title))
@@ -72,10 +78,17 @@ object ManagedNotice {
             .build()
     }
 
-    /** Shows [next] as the notice's line (null: none), when it changed and the service is running. */
+    /** Shows [next] as the notice's location line (null: none), when it changed and the service is running. */
     fun update(context: Context, next: String?) {
         if (next == line) return
         line = next
+        refresh(context)
+    }
+
+    /** Phase 5: shows [next] as the notice's texts line (null: none), when it changed and the service is running. */
+    fun updateTexts(context: Context, next: String?) {
+        if (next == textsShown) return
+        textsShown = next
         refresh(context)
     }
 
@@ -88,6 +101,13 @@ object ManagedNotice {
         } catch (e: SecurityException) {
             Log.w(Agent.TAG, "managed notice not updated", e)
         }
+    }
+
+    /** Phase 5's texts line, in the kid's words: tier 1 counts, tiers 2 and 3 read (core's DataCategories.textAlerts); null while texts are off. */
+    fun textsLine(context: Context, texts: WireTexts?): String? = when {
+        texts == null -> null
+        texts.level == 1 -> context.getString(R.string.notice_texts_counted)
+        else -> context.getString(R.string.notice_texts_read)
     }
 
     /** Periodic mode's line, in the kid's words; null in any other mode. */

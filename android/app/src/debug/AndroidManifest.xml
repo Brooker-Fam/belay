@@ -8,16 +8,9 @@
      session (docs/platform-notes.md I5). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <!-- Phase 5's archival test for the Pixel (ArchivalTest.kt; docs/phase5-checklist.md, T8):
-         Google Messages' archival app needs READ_SMS. Debug builds only, granted by policy only
-         while the test is on and denied by policy otherwise (DeviceOwnerSetup), so the dialer role
-         can't grant it either. Hard-restricted: an adb install allowlists it (platform notes I4).
-         The main manifest already says telephony isn't required; lint looks for it here too. -->
-    <uses-permission android:name="android.permission.READ_SMS" />
-    <uses-feature
-        android:name="android.hardware.telephony"
-        android:required="false" />
-
+    <!-- Phase 5's archival test for the Pixel (ArchivalTest.kt; docs/phase5-checklist.md, T8) uses
+         the READ_SMS Phase 5's texts declare in the main manifest: granted by policy while the test
+         or texts are on, and denied by policy otherwise (DeviceOwnerSetup). -->
     <application android:testOnly="${belayTestOnly}">
 
         <!-- ci-emulator-test.sh types the recovery key with adb (DebugRecoveryReceiver.kt).
