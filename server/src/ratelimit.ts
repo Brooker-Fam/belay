@@ -139,6 +139,16 @@ export interface Limiters {
    */
   networkPerPhone: RateLimiter;
   /**
+   * Phase 5's texts: counts and alerts, per phone, counted apart from its other calls, so a phone
+   * sending a backlog never holds back its check-ins.
+   */
+  textsPerPhone: RateLimiter;
+  /**
+   * Phase 5's texts: notices of urgent alerts, per phone, counted apart from the others: a burst of
+   * alerts still shows on the phone's Texts tab, and in the daily summary.
+   */
+  textNoticesPerPhone: RateLimiter;
+  /**
    * New app changes a phone makes the server keep, its own events and the changes found in its
    * app lists together (device/apps.ts). Past it they're accepted and not kept, never answered
    * 429: the phone sends its events in the same queue as the kid's requests, and its next app
@@ -220,6 +230,8 @@ export function createLimiters(now: () => number): Limiters {
     locationsPerPhone: new RateLimiter(600, 60 * MIN, now),
     callsPerPhone: new RateLimiter(30, MIN, now),
     networkPerPhone: new RateLimiter(30, MIN, now),
+    textsPerPhone: new RateLimiter(30, MIN, now),
+    textNoticesPerPhone: new RateLimiter(6, 60 * MIN, now),
     appChangesPerPhone: new RateLimiter(5_000, 60 * MIN, now),
     aiChecks: new RateLimiter(AI_PER_HOUR.checks, 60 * MIN, now),
     aiLocks: new RateLimiter(AI_PER_HOUR.locks, 60 * MIN, now),

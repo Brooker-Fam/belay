@@ -56,7 +56,7 @@ function refusedWords(tool: string, why: string): string {
     case "parents_only":
       return "to turn calls on or off, record them or choose private numbers, which only a parent does";
     case "texts":
-      return "to change who may text, which Belay doesn't manage yet";
+      return "to change who may text, which Belay doesn't decide: Google Messages is the texting app";
     default:
       return "a change to calls that Belay doesn't allow an AI app";
   }
@@ -354,6 +354,17 @@ function what(e: AuditEntry, tz: string): string {
       const why = str(d.proposal) ? " (an AI app's proposal)" : str(d.request) ? " (the kid's request)" : "";
       return `${verb}${device}${why}${changes && e.action === "calls.changed" ? `: ${changes}` : ""}${unblocked}`;
     }
+    case "texts.on":
+    case "texts.off":
+    case "texts.changed": {
+      // Phase 5's texts: what Belay sends about them, by tier (family/texts/words.ts).
+      if (e.action === "texts.off") return `turned texts off${device}: Belay reads no texts`;
+      const tier = ({ 1: "who and when", 2: "alerts", 3: "alerts with the message" } as Record<string, string>)[str(d.tier)] ?? "";
+      const harm = str(d.tier) === "1" ? "" : `, self-harm alerts ${d.self_harm_alerts === true ? "on" : "off"}`;
+      return `${e.action === "texts.on" ? "turned texts on" : "changed what Belay sends about texts"}${device}${tier ? `: ${tier}${harm}` : ""}`;
+    }
+    case "texts.mistake":
+      return `marked a text alert as a mistake${device}`;
     default:
       if (e.action === "ai.read") return `read ${str(d.what) || "data"}${device}`;
       return e.action;

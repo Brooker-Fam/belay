@@ -16,6 +16,7 @@ import type { Changer } from "../family/policy.js";
 import { type AiScope, getSettings } from "../settings.js";
 import { MOBILE_DATA_REMINDER } from "./mobiledata.js";
 import { NETWORK_REMINDER } from "./network.js";
+import { TEXT_ALERTS_REMINDER } from "./texts.js";
 import type { Caller } from "./server.js";
 
 type Scopes = Record<AiScope, boolean>;
@@ -29,6 +30,7 @@ const NAMES: Record<AiScope, string> = {
   agreement: "the stage and agreement",
   location: "location",
   calls: "calls",
+  text_alerts: "text alerts",
   network: "network activity",
   mobile_data: "mobile data use",
 };
@@ -66,7 +68,7 @@ const appsOff =
   "\n\n(A parent turned off AI access to apps in Belay's settings, so Belay says nothing about the apps on that phone, not even whether this one is there: say so. You can still look the app up in public, like its Play Store page, if the parent wants.)";
 
 /** The categories weekly_review reads, in the order of its sections. */
-const WEEKLY: readonly AiScope[] = ["requests", "device_status", "apps", "calls", "location", "network", "mobile_data", "screen_time"];
+const WEEKLY: readonly AiScope[] = ["requests", "device_status", "apps", "calls", "text_alerts", "location", "network", "mobile_data", "screen_time"];
 
 /**
  * weekly_review's words for the categories that are on: what needs the parent first (help no
@@ -85,6 +87,8 @@ function weeklyReviewText(on: Scopes): string {
       `Apps: call get_app_changes for the last 7 days and list_unreviewed_apps. Summarize what changed, briefly. Then review each new or reinstalled app, each app that gained a sensitive permission${on.requests ? ", and each app the kid is asking for" : ""}.\n\n${reviewSteps(true)}${on.requests ? `\n\n${answerSteps(true)}` : ""}`,
     on.calls &&
       `Calls: for each phone whose calls are on (list_devices says), call get_calls for the last 7 days. List the calls from someone who isn't a contact, or with no caller ID, that Belay refused or sent to voicemail: when, and the number as get_calls gives it${on.requests ? "; then the contact requests waiting" : ""}. Show no other numbers, share them only with the parent, and never guess whose a number is or look it up. Belay never records calls with 911, 988, an emergency number or a private number, so read nothing into a call that isn't there.`,
+    on.text_alerts &&
+      `Texts: for each phone whose texts are on (list_devices says), call get_text_alerts for the last 7 days. List the alerts as possible concerns, not facts: what kind, sent or received, with whom (a contact's name, or the number as get_text_alerts gives it) and when; leave out the ones a parent marked a mistake. Share a number only with the parent. ${TEXT_ALERTS_REMINDER}`,
     on.location &&
       "Location: for each phone that shares where it is periodically (list_devices says), call get_place_events for the last 7 days, and list the arrivals and departures as facts: when, and which place. Never guess why, or where the phone was in between. Don't call locate_now: the kid's phone shows a notice for every check.",
     on.network &&
@@ -166,7 +170,7 @@ export function registerPrompts(server: McpServer, deps: Deps, caller: Caller): 
     {
       title: "Weekly review",
       description:
-        "The week on the family's phones, what needs the parent first: help requests, the phones' health, requests and proposals waiting; then app changes and reviews, calls, places, network activity, mobile data use and screen time, as far as the parent lets AI apps read them.",
+        "The week on the family's phones, what needs the parent first: help requests, the phones' health, requests and proposals waiting; then app changes and reviews, calls, text alerts, places, network activity, mobile data use and screen time, as far as the parent lets AI apps read them.",
     },
     () => ({ messages: [{ role: "user", content: { type: "text", text: weeklyReviewText(getSettings(db).aiScopes) } }] }),
   );

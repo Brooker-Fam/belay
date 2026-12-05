@@ -7,6 +7,7 @@ import { pruneMobileData } from "./family/mobiledata/store.js";
 import { pruneNetwork } from "./family/network/store.js";
 import { pruneRequests } from "./family/requests.js";
 import { pruneUsage } from "./family/screentime/usage.js";
+import { pruneTexts } from "./family/texts/store.js";
 import { getSettings } from "./settings.js";
 import { eachFamily } from "./tenancy.js";
 
@@ -18,7 +19,7 @@ const DAY = 24 * 3_600_000;
  * old; and where the phone was, as the family keeps it (Phase 4: periodic fixes 7 days, checks 30,
  * arrivals and departures 90, lost-mode fixes until 7 days after lost mode ends, a help request's
  * fix with its request); call records, as the family keeps them (Phase 5: 90 days by default);
- * network days, as the family keeps them (Phase 3's network logging: 30 days by default); mobile
+ * text alerts after a year, and texts' daily counts after 90 days (Phase 5's texts); network days, as the family keeps them (Phase 3's network logging: 30 days by default); mobile
  * data days, as the family keeps them (Phase 13: 90 days by default); the chat's messages, and
  * what each cost, after 90 days;
  * the kid's requests that wait for no one any more a year after they last changed (help
@@ -120,6 +121,7 @@ function deleteExpired(db: DB, now: number): void {
     pruneLocations(db, now, settings.locationDays);
     pruneRequests(db, now);
     pruneCallRecords(db, now, settings.callDays);
+    pruneTexts(db, now);
     pruneNetwork(db, now, settings.networkDays);
     pruneMobileData(db, now, settings.mobileDataDays);
     // The chat's messages, and what each cost, after 90 days (chat/store.ts).

@@ -27,10 +27,12 @@ export const WITHHELD_WORDS: Record<CallAction, string> = {
 };
 
 /**
- * Phase 5's texts aren't built yet: a contact's `texts` is kept for when they are, and the phone
- * ignores it, so wherever it's shown or chosen, it says so.
+ * Belay doesn't decide who may text (Phase 5's texts, Option A: Google Messages stays the texting
+ * app, and Belay only reads texts for possible dangers, while a parent has texts on): a contact's
+ * `texts` is kept for when Belay is the texting app (Option B), and the phone ignores it, so
+ * wherever it's shown or chosen, it says so. Every contact counts as known to texts' alerts.
  */
-export const TEXTS_NOT_ENFORCED = "not enforced yet: for now, texting works with anyone";
+export const TEXTS_NOT_ENFORCED = "not enforced: Google Messages is the texting app, so texting works with anyone";
 
 const name = (text: string) => `"${oneLine(text, 60)}"`;
 const list = (numbers: string[]) => (numbers.length <= 3 ? numbers.join(", ") : `${numbers.slice(0, 3).join(", ")} and ${numbers.length - 3} more`);

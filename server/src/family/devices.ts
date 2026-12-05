@@ -46,6 +46,8 @@ export interface DeviceRow {
   calls_on: number | null;
   /** Phase 3: whether network logging is on; null: never turned on. */
   net_on: number | null;
+  /** Phase 5's texts: whether Belay reads the kid's texts for possible dangers (1); null: never turned on. */
+  texts_on: number | null;
 }
 
 const DEVICE_SELECT = `SELECT d.*, p.version AS policy_version, p.changed_at AS policy_changed_at,
@@ -56,14 +58,16 @@ const DEVICE_SELECT = `SELECT d.*, p.version AS policy_version, p.changed_at AS 
     COALESCE(st.if_unmeasured, json_extract(sg.rules, '$.if_unmeasured'), 'pause_limited') AS st_if_unmeasured,
     ls.mode AS loc_mode, ls.keep_on AS loc_keep_on, ls.lost_since AS loc_lost_since,
     cs.enabled AS calls_on,
-    ns.enabled AS net_on
+    ns.enabled AS net_on,
+    ts.enabled AS texts_on
   FROM devices d LEFT JOIN policies p ON p.family_id = d.family_id AND p.device_id = d.id
   LEFT JOIN agent_offers o ON o.family_id = d.family_id AND o.device_id = d.id LEFT JOIN agent_files f ON f.family_id = o.family_id AND f.sha256 = o.sha256
   LEFT JOIN screen_time_rules st ON st.family_id = d.family_id AND st.device_id = d.id
   LEFT JOIN phone_stages ps ON ps.family_id = d.family_id AND ps.device_id = d.id LEFT JOIN stages sg ON sg.family_id = ps.family_id AND sg.id = ps.stage_id
   LEFT JOIN location_settings ls ON ls.family_id = d.family_id AND ls.device_id = d.id
   LEFT JOIN call_settings cs ON cs.family_id = d.family_id AND cs.device_id = d.id
-  LEFT JOIN network_settings ns ON ns.family_id = d.family_id AND ns.device_id = d.id`;
+  LEFT JOIN network_settings ns ON ns.family_id = d.family_id AND ns.device_id = d.id
+  LEFT JOIN text_settings ts ON ts.family_id = d.family_id AND ts.device_id = d.id`;
 
 /** Phase 6: the update a parent offered the phone, and what the phone last said about it. */
 export interface UpdateView {
@@ -112,6 +116,7 @@ export interface Problem {
     | "location_permission"
     | "location_off"
     | "calls_not_dialer"
+    | "texts_not_reading"
     | "network_log_paused";
   text: string;
   /** For phone_reported: what Belay on the phone said, as it said it. It comes from the kid's phone: untrusted. */
@@ -252,6 +257,13 @@ export function problemsOf(row: DeviceRow, facts: Device | null, settings: Setti
       problems.push({ code: "calls_not_dialer", text: "Calls are going through the phone's own app, so Belay can't decide who rings or keep a record of calls. Calls, 911 and 988 still work" });
     }
     if (calls?.problem && row.calls_on === 1) problems.push({ code: "phone_reported", text: `Belay on the phone says: ${calls.problem}`, fromPhone: calls.problem });
+    // Phase 5's texts: with texts on, the phone reads new texts for possible dangers. If it can't,
+    // nothing is counted and no alert comes: texting still works, as Google Messages is the texting app.
+    const texts = facts.enforcement?.texts;
+    if (texts && row.texts_on === 1 && !texts.reading) {
+      problems.push({ code: "texts_not_reading", text: "Belay can't read texts on the phone, so it can't count them or find possible dangers. Texting still works" });
+    }
+    if (texts?.problem && row.texts_on === 1) problems.push({ code: "phone_reported", text: `Belay on the phone says: ${texts.problem}`, fromPhone: texts.problem });
     // Phase 3: with network logging on, Android pauses it while another user or profile is on the phone (platform notes W1, V2).
     if (facts.enforcement?.network_log?.paused && row.net_on === 1) {
       problems.push({

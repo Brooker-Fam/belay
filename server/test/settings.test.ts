@@ -21,14 +21,25 @@ describe("AI scopes after an upgrade", () => {
     stored(t, { apps: false, device_status: false });
     expect(getSettings(t.db)).toMatchObject({
       aiScopes: { apps: false, device_status: false, requests: false, screen_time: false, agreement: false },
-      newAiScopes: ["requests", "screen_time", "agreement", "location", "calls", "network", "mobile_data"],
+      newAiScopes: ["requests", "screen_time", "agreement", "location", "calls", "text_alerts", "network", "mobile_data"],
     });
   });
 
   it("so does a family that turned only one off", () => {
     const t = testServer();
     stored(t, { apps: true, device_status: false });
-    expect(getSettings(t.db).aiScopes).toEqual({ apps: true, device_status: false, requests: false, screen_time: false, agreement: false, location: false, calls: false, network: false, mobile_data: false });
+    expect(getSettings(t.db).aiScopes).toEqual({
+      apps: true,
+      device_status: false,
+      requests: false,
+      screen_time: false,
+      agreement: false,
+      location: false,
+      calls: false,
+      text_alerts: false,
+      network: false,
+      mobile_data: false,
+    });
   });
 
   it("a family that left them all on gets the new one on, marked new", () => {
@@ -36,7 +47,7 @@ describe("AI scopes after an upgrade", () => {
     stored(t, { apps: true, device_status: true });
     expect(getSettings(t.db)).toMatchObject({
       aiScopes: { apps: true, device_status: true, requests: true, screen_time: true, agreement: true },
-      newAiScopes: ["requests", "screen_time", "agreement", "location", "calls", "network", "mobile_data"],
+      newAiScopes: ["requests", "screen_time", "agreement", "location", "calls", "text_alerts", "network", "mobile_data"],
     });
   });
 
@@ -45,7 +56,7 @@ describe("AI scopes after an upgrade", () => {
     stored(t, { apps: true, device_status: true, requests: false });
     expect(getSettings(t.db)).toMatchObject({
       aiScopes: { apps: true, device_status: true, requests: false, screen_time: false, agreement: false },
-      newAiScopes: ["screen_time", "agreement", "location", "calls", "network", "mobile_data"],
+      newAiScopes: ["screen_time", "agreement", "location", "calls", "text_alerts", "network", "mobile_data"],
     });
   });
 
@@ -53,7 +64,10 @@ describe("AI scopes after an upgrade", () => {
     const t = testServer();
     expect(getSettings(t.db).aiScopes.location).toBe(false);
     stored(t, { apps: true, device_status: true, requests: true, screen_time: true, agreement: true });
-    expect(getSettings(t.db)).toMatchObject({ aiScopes: { apps: true, location: false, calls: false, network: false }, newAiScopes: ["location", "calls", "network", "mobile_data"] });
+    expect(getSettings(t.db)).toMatchObject({
+      aiScopes: { apps: true, location: false, calls: false, text_alerts: false, network: false },
+      newAiScopes: ["location", "calls", "text_alerts", "network", "mobile_data"],
+    });
     const sam = await signIn(t);
     // Phase 13's mobile data is new too, and on (the family left everything on): the page says which is which.
     const mixed = await (await get(t, "/settings", sam.cookie)).text();
@@ -77,7 +91,8 @@ describe("AI scopes after an upgrade", () => {
     // A family that turned one off (location's own default counts too): off, marked new, until they tick it.
     t.db.prepare("DELETE FROM family_settings WHERE family_id = @family AND key = 'ai_scopes'").run();
     stored(t, { apps: true, device_status: true, requests: true, screen_time: true, agreement: true, location: false, calls: false, network: false });
-    expect(getSettings(t.db)).toMatchObject({ aiScopes: { mobile_data: false }, newAiScopes: ["mobile_data"] });
+    // Phase 5's texts came later still: Text alerts is new too, and off for every family.
+    expect(getSettings(t.db)).toMatchObject({ aiScopes: { mobile_data: false, text_alerts: false }, newAiScopes: ["text_alerts", "mobile_data"] });
     expect(updateSettings(t.db, { aiScopes: { mobile_data: true } })).toMatchObject({ aiScopes: { mobile_data: true }, newAiScopes: [] });
   });
 

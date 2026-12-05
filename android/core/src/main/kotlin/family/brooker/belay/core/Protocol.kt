@@ -15,6 +15,8 @@ import family.brooker.belay.core.screentime.WireNetworkLogStatus
 import family.brooker.belay.core.screentime.WireScreenTime
 import family.brooker.belay.core.screentime.WireScreenTimeStatus
 import family.brooker.belay.core.screentime.WireStage
+import family.brooker.belay.core.texts.WireTexts
+import family.brooker.belay.core.texts.WireTextsStatus
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -184,6 +186,8 @@ data class WireEnforcement(
     val location: WireLocationStatus? = null,
     /** Phase 5: whether Belay is the default dialer; null while the policy's calls is null. */
     val calls: WireCallsStatus? = null,
+    /** Phase 5's texts: whether Belay can read the phone's texts, and how; null while the policy's texts is null. */
+    val texts: WireTextsStatus? = null,
 )
 
 /** Phase 6: where an update is. */
@@ -485,6 +489,12 @@ data class WirePolicy(
     val contacts: List<WireContact> = emptyList(),
     /** Phase 5: E.164 numbers Belay never records or reads (calls or texts), beyond 988 and emergency numbers. */
     @SerialName("private_numbers") val privateNumbers: List<String> = emptyList(),
+    /**
+     * Phase 5's texts (Option A): null, Belay reads no texts, holds no permission for them, and
+     * Google Messages' configuration doesn't name it. Texts with 911, emergency numbers, 988, short
+     * numbers and [privateNumbers] are never read (texts.TextReading).
+     */
+    val texts: WireTexts? = null,
     /** Phase 5: E.164 numbers a parent blocked; Belay adds them to Android's block list as the dialer. */
     @SerialName("blocked_numbers") val blockedNumbers: List<String> = emptyList(),
     /** Phase 11: a parent is handing the phone over to the kid; the phone shows what happens next. */
