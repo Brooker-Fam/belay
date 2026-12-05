@@ -289,9 +289,11 @@ Windows (and Windows' USB driver).
   its own developer account; `family.brooker.belay` itself never changes.
 - **Built:** a server for many families who trust its operator, every query scoped to one family,
   with sign-up by invitation or open, off unless the operator turns it on
-  ([design](docs/design/hosted-belay.md), [server.md](docs/server.md#hosting-families)). **Still
-  open:** a per-family export, so a family can move to its own server; and the phone saying whose
-  server it reports to. Each family's versions of Belay have a quota on a shared disk.
+  ([design](docs/design/hosted-belay.md), [server.md](docs/server.md#hosting-families)); a
+  quota for each family's versions of Belay on the shared disk; and
+  [a download of a family's data](docs/server.md#a-familys-data-as-a-file) as one file. **Still
+  open:** reading that file into another server, so a family can move to its own; and the phone
+  saying whose server it reports to.
 
 ### Phase 10: living with Android's own parental controls ([design](docs/design/phase10-android-parental-controls.md)) (built)
 
