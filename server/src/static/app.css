@@ -317,6 +317,29 @@ pre { background: var(--chip); padding: 10px 12px; border-radius: 12px; overflow
 .day h2 { font-size: 1rem; color: var(--muted); margin: 0 0 6px; }
 .change { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 4px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .change time { color: var(--muted); font-size: 0.9rem; }
+/* Activity: who did it, as a drawing in a small tile beside their name (web/icons.tsx): a parent or a
+   caregiver on teal, an AI app on lilac, a phone on the kid's sky, the server on grey. */
+.event-body { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.event-body > div { flex: 1; min-width: 0; }
+.actor { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; margin-top: -2px; border-radius: 9px; background: var(--chip); color: var(--muted); }
+.actor .icon { width: 18px; height: 18px; }
+.actor.by-parent, .actor.by-caregiver { background: var(--accent-soft); color: var(--link); }
+.actor.by-ai { background: var(--tint-ai); color: var(--text); }
+.actor.by-phone { background: var(--tint-kid); color: var(--text); }
+/* A parent's sign-ins one after another on one kind of browser, on one line: from when to when in the
+   times' column, and each one's time under the words, where its entry's link lands. */
+.change > .range { color: var(--muted); font-size: 0.9rem; }
+.event-times { margin: 2px 0 0; }
+.event-times time { font-size: inherit; }
+/* The entry a tapped notice is about (/activity#entry-…): on a teal wash, so it's the one you see, a
+   little below the top; on a shared line, its time ringed, and the line's words above it in view. */
+.change.event { scroll-margin-top: 16px; }
+.event-times time { scroll-margin-top: 6rem; }
+.change.event:target { margin-inline: -8px; padding-inline: 8px; border-radius: 12px; background: var(--accent-soft); }
+.change.event:has(:target) { margin-inline: -8px; padding-inline: 8px; border-radius: 12px; background: var(--accent-soft); }
+.event-times time:target { padding: 0 4px; border-radius: 6px; background: var(--card); box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--text); font-weight: 650; }
+.change.event:target .actor.by-parent, .change.event:target .actor.by-caregiver { background: var(--card); }
+.change.event:has(:target) .actor { background: var(--card); }
 /* An app's changes, with no day's heading above them: each time with its date, in a wider column. */
 @media (min-width: 561px) { .change.dated { grid-template-columns: 10.5rem minmax(0, 1fr); } }
 /* An app's reviews, in its card: one under another, a line between. */
@@ -330,6 +353,17 @@ ul.reviews > li:first-child { padding-top: 0; }
 .filters input[type=search] { width: auto; flex: 1; min-width: 160px; }
 /* Beside the search where there's room, as wide as its choices. */
 @media (min-width: 40em) { .filters select { width: auto; flex: 0 1 15rem; min-width: 0; } }
+/* Timeline's filters, as pills 44px tall like a phone's pages: which phone, system app updates (on
+   teal when on), and Show. The checkbox stays a checkbox, inside its pill. */
+.filters.pills select { flex: 0 1 auto; width: auto; max-width: 100%; min-height: var(--tap); padding: 6px 14px; border-radius: 999px; font-weight: 600; }
+.filters.pills label.check {
+  display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap); padding: 6px 16px 6px 12px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--muted); font-size: 0.9375rem; font-weight: 600; cursor: pointer;
+}
+.filters.pills label.check > input[type=checkbox] { position: static; flex: none; }
+.filters.pills label.check:hover { border-color: var(--line-strong); color: var(--text); }
+.filters.pills label.check:has(input:checked) { background: var(--accent-soft); border-color: var(--accent); color: var(--link); }
+.filters.pills button { min-height: var(--tap); padding: 6px 18px; }
 .danger-zone { border-color: var(--bad); }
 .steps li { margin-bottom: 8px; }
 form.inline { display: inline; margin: 0; }
@@ -436,6 +470,12 @@ section.folds > .fold-body { padding-top: 14px; }
 /* Activity's entries, on most phones, keep their times (that day's) in a narrow column. */
 @media (min-width: 22.5em) and (max-width: 560px) {
   .change.event { grid-template-columns: 4.75rem minmax(0, 1fr); gap: 2px 8px; }
+}
+/* On a phone, who did it sits at the start of the words' first line, and the words wrap under it. */
+@media (max-width: 560px) {
+  .event-body { display: block; }
+  .event-body > .actor { float: left; width: 24px; height: 24px; margin: 0 8px 0 0; border-radius: 8px; }
+  .event-body > .actor .icon { width: 16px; height: 16px; }
 }
 /* Phase 3: screen time. One hue for the bars and a hatch for times Belay couldn't count (--bar and
    --gap, with the colours above), and widths as classes, since the CSP allows no inline style. */

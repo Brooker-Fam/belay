@@ -148,6 +148,23 @@ const PATHS = {
       <path d="M5 20.25a7 7 0 0 1 14 0" />
     </>
   ),
+  /* Activity's AI apps: a spark, and a small one. */
+  spark: () => (
+    <>
+      <path d="M10 5c.7 4.3 2.7 6.3 7 7-4.3.7-6.3 2.7-7 7-.7-4.3-2.7-6.3-7-7 4.3-.7 6.3-2.7 7-7z" />
+      <path d="M18.5 2.75c.25 1.5.95 2.25 2.5 2.5-1.55.25-2.25.95-2.5 2.5-.25-1.55-.95-2.25-2.5-2.5 1.55-.25 2.25-.95 2.5-2.5z" />
+    </>
+  ),
+  /* Activity's server: two boxes, one over the other, each with a light. */
+  server: () => (
+    <>
+      <rect x="4" y="3.75" width="16" height="7" rx="2" />
+      <rect x="4" y="13.25" width="16" height="7" rx="2" />
+      <circle cx="8" cy="7.25" r="1.1" class="icon-fill" />
+      <circle cx="8" cy="16.75" r="1.1" class="icon-fill" />
+      <path d="M12 7.25h4.5M12 16.75h4.5" />
+    </>
+  ),
 } as const;
 
 export type IconName = keyof typeof PATHS;

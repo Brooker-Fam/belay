@@ -4,6 +4,7 @@ import { CHAT_CLIENT_NAME } from "../../chat/store.js";
 import { AI_MIN_SCHEDULE_MINUTES } from "../../family/screentime/changes.js";
 import { hourLabel } from "../../ops/words.js";
 import { dayKey, formatDateTime, formatDayKey, formatTime } from "../../time.js";
+import { Icon, type IconName } from "../icons.js";
 import { Layout, Time, type View } from "../ui.js";
 
 function who(e: AuditEntry): string {
@@ -22,6 +23,15 @@ function who(e: AuditEntry): string {
       return `${e.caregiverName ?? "A caregiver"} (caregiver)`;
   }
 }
+
+/** Who did it, as a drawing beside their name: a parent, a caregiver, an AI app (Belay's chat its own), a phone or the server. */
+const ACTOR_ICONS: Record<AuditEntry["actor"], IconName> = { parent: "person", caregiver: "people", ai: "spark", phone: "phone", server: "server" };
+
+const Actor: FC<{ e: AuditEntry }> = ({ e }) => (
+  <span class={`actor by-${e.actor}`}>
+    <Icon name={e.actor === "ai" && e.clientName === CHAT_CLIENT_NAME ? "chat" : ACTOR_ICONS[e.actor]} />
+  </span>
+);
 
 /** Phase 12: what a parent let a caregiver do, in a few words each. */
 const CAN_SHORT: Record<string, string> = { status: "the phone's status", pause: "pause and lock", help: "help requests", locate: "check where it is" };
@@ -350,6 +360,105 @@ function what(e: AuditEntry, tz: string): string {
   }
 }
 
+/**
+ * A parent's sign-in on a kind of browser Belay named, not one to connect an AI app: the same parent's on the same
+ * kind, one after another, share a line. Null for any other entry, which always has a line of its own.
+ */
+function signInKey(e: AuditEntry): string | null {
+  const d = e.detail ?? {};
+  if (e.actor !== "parent" || e.action !== "parent.signed_in" || e.parentId === null || !str(d.browser) || d.to !== undefined) return null;
+  return JSON.stringify([e.parentId, str(d.browser), d.with === "google"]);
+}
+
+type Line = [AuditEntry, ...AuditEntry[]];
+
+/** A day's entries, newest first, as its lines: each entry on its own, but sign-ins that share a line (signInKey) together. */
+function lines(entries: AuditEntry[]): Line[] {
+  const out: { key: string | null; entries: Line }[] = [];
+  for (const e of entries) {
+    const key = signInKey(e);
+    const last = out.at(-1);
+    if (key !== null && last?.key === key) last.entries.push(e);
+    else out.push({ key, entries: [e] });
+  }
+  return out.map((line) => line.entries);
+}
+
+/** "signed in 3 times on Chrome on Android": a parent's sign-ins that share a line (signInKey). */
+function signedInTimes(e: AuditEntry, n: number): string {
+  const d = e.detail ?? {};
+  return `signed in ${n === 2 ? "twice" : `${n} times`}${d.with === "google" ? " with Google" : ""} on ${str(d.browser)}`;
+}
+
+/** A day's times in order, AM or PM only where the next one doesn't share it: "9:02", "9:15", "9:40 AM". */
+function dayTimes(times: string[]): string[] {
+  const half = (time: string | undefined) => (time === undefined ? "" : (/\s[AP]M$/.exec(time)?.[0] ?? ""));
+  return times.map((time, i) => {
+    const h = half(time);
+    return h && half(times[i + 1]) === h ? time.slice(0, -h.length) : time;
+  });
+}
+
+/** One entry's line: when, who (with their drawing) and what. Its id is what a notice links to (`/activity#entry-<id>`). */
+const EntryLine: FC<{ e: AuditEntry; tz: string }> = ({ e, tz }) => (
+  <div class="change event" id={`entry-${e.id}`}>
+    <Time ms={e.at} tz={tz}>
+      {formatTime(e.at, tz)}
+    </Time>
+    <div class="event-body">
+      <Actor e={e} />
+      <div>
+        <strong>{who(e)}</strong> {what(e, tz)}
+      </div>
+    </div>
+  </div>
+);
+
+/**
+ * A parent's sign-ins on one kind of browser, one after another, as one line ("9:02–9:40 AM: Sam on the web signed in
+ * 3 times on Chrome on Android"), then each one's time, which keeps its entry's id: a notice's link still lands on it.
+ */
+const SignInsLine: FC<{ entries: Line; tz: string }> = ({ entries, tz }) => {
+  const newest = entries[0];
+  const oldestFirst = [...entries].reverse();
+  const times = dayTimes(oldestFirst.map((e) => formatTime(e.at, tz)));
+  const from = formatTime(oldestFirst[0]?.at ?? newest.at, tz);
+  const to = formatTime(newest.at, tz);
+  const [start = from] = dayTimes([from, to]);
+  return (
+    <div class="change event">
+      {/* It may wrap after the dash, in a phone's narrow column of times. */}
+      <span class="range">
+        {from === to ? (
+          to
+        ) : (
+          <>
+            {start}–<wbr />
+            {to}
+          </>
+        )}
+      </span>
+      <div class="event-body">
+        <Actor e={newest} />
+        <div>
+          <strong>{who(newest)}</strong> {signedInTimes(newest, entries.length)}
+          <p class="small muted event-times">
+            At{" "}
+            {oldestFirst.map((e, i) => (
+              <>
+                {i === 0 ? "" : i === oldestFirst.length - 1 ? " and " : ", "}
+                <Time ms={e.at} tz={tz} id={`entry-${e.id}`}>
+                  {times[i]}
+                </Time>
+              </>
+            ))}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const ActivityPage: FC<{ view: View; entries: AuditEntry[]; includeReads: boolean; next: number | null }> = ({ view, entries, includeReads, next }) => {
   const days: { key: string; entries: AuditEntry[] }[] = [];
   for (const e of entries) {
@@ -381,16 +490,7 @@ export const ActivityPage: FC<{ view: View; entries: AuditEntry[]; includeReads:
         <section class="day">
           <h2>{formatDayKey(day.key)}</h2>
           <div class="card">
-            {day.entries.map((e) => (
-              <div class="change event" id={`entry-${e.id}`}>
-                <Time ms={e.at} tz={view.tz}>
-                  {formatTime(e.at, view.tz)}
-                </Time>
-                <div>
-                  <strong>{who(e)}</strong> {what(e, view.tz)}
-                </div>
-              </div>
-            ))}
+            {lines(day.entries).map((line) => (line.length === 1 ? <EntryLine e={line[0]} tz={view.tz} /> : <SignInsLine entries={line} tz={view.tz} />))}
           </div>
         </section>
       ))}
