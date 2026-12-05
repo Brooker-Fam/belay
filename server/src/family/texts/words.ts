@@ -68,9 +68,17 @@ export const TIER_WORDS: Record<Tier, { name: string; about: string }> = {
 export const NEVER_READ =
   "Belay never reads, counts or reports texts with 911, emergency numbers, 988 (and its older number), short numbers (like a crisis text line's), names or email addresses, or the private numbers, nor a group text with any of them in it. Nor texts from before texts were turned on.";
 
+/**
+ * Which texts reach Belay, plainly: SMS and MMS through Android's own message store; chats (RCS) only
+ * if Google Messages honors the archival setting Belay gives it, untested on a phone
+ * (docs/platform-notes.md T8). The README, the guide and privacy.md say it in these same words (a test
+ * holds them together).
+ */
+export const RCS_WORDS =
+  "Texts sent as SMS or MMS are read on any phone. Chats (RCS) reach Belay only if Google Messages takes its archival setting, which hasn't been checked on a real phone yet.";
+
 /** What Option A is, for the parent page and the CLI. */
-export const ARCHIVAL_WORDS =
-  "Google Messages stays the kid's texting app, with its chats (RCS), group texts and spam protection. Belay names itself Google Messages' archival app and reads new texts on the phone with simple rules: no cloud service, no AI. It sends you counts and alerts, never conversations, and it can't stop a text from arriving: block a number for that.";
+export const ARCHIVAL_WORDS = `Google Messages stays the kid's texting app, with its chats (RCS), group texts and spam protection. Belay names itself Google Messages' archival app and reads new texts on the phone with simple rules: no cloud service, no AI. ${RCS_WORDS} It sends you counts and alerts, never conversations, and it can't stop a text from arriving: block a number for that.`;
 
 /** The kid sees this on Google Messages' side, so the parents know what it means. */
 export const GOOGLE_MESSAGES_NOTICE =

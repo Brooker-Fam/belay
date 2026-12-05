@@ -1,6 +1,6 @@
 # Pixel day: the checklists, in order
 
-Belay is built, all but Phase 5's texts and Phase 9, and runs end to end on the Android 17
+Belay is built, all but Phase 9, and runs end to end on the Android 17
 emulator in CI ([emulator.md](emulator.md#what-ci-runs)), but none of it has run on a real Pixel.
 This page is the order to run the Pixel checklists on the family's Pixel 8, from a factory-fresh
 phone to handing it to your kid, in as few sittings as the checklists allow: one to get ready, then
@@ -46,7 +46,8 @@ three. If you'd rather not turn them on before your kid has the phone, skip sitt
 sitting 14 says what changes.
 
 Two other choices are your call: registering Belay's package name for Google's developer
-verification (sitting 0), and what texts become, from the archival test's outcome (sitting 2).
+verification (sitting 0), and, if the archival test (sitting 2) finds that chats (RCS) don't reach
+Belay, whether texts sent as SMS and MMS are enough for your family.
 
 ## The sittings at a glance
 
@@ -61,7 +62,7 @@ verification (sitting 0), and what texts become, from the archival test's outcom
 | [6](#sitting-6-network-logging) | day 6, evening | 1.5 hours | Phase 3 §6.2, §7.1 to 7.3 | |
 | [7](#sitting-7-the-end-of-network-logging-and-phase-4) | day 8 | 4 hours | Phase 3 §7.4 to 7.6; Phase 4 §0 to 5 | |
 | | days 9 and 10 | minutes | Phase 4 §6 | |
-| [8](#sitting-8-phase-7-then-phase-5s-calls) | day 11 | 4 hours | Phase 7 §1 to 6; Phase 5 §1 to 10 | |
+| [8](#sitting-8-phase-7-then-phase-5s-calls-and-texts) | day 11 | 4.5 hours | Phase 7 §1 to 6; Phase 5 §1 to 10, §13, §14 | |
 | [9](#sitting-9-the-callback-window-with-caregivers-in-its-waits) | day 12 | 4 hours, half of it waiting | Phase 5 §11; Phase 12 §0 to 5 | |
 | [10](#sitting-10-phase-13-mobile-data) | days 13 and 14 | 3 hours, spread out | Phase 13 §0 to 7 | |
 | [11](#sitting-11-belay-updates-itself-and-androids-own-parental-controls) | day 15 | 2 hours | Phase 6 §1, §2, §4 | newer versions you build |
@@ -103,9 +104,10 @@ The week before, at your computer: 2 to 4 hours, most of it the server.
    ahead (it downloads several GB).
 7. **Claude:** an account, on the web and in the app on your phone. Phase 1 §4 connects it.
 8. **For later sittings:** a second phone that can call and text (a parent's is fine), a third
-   phone for one step (Phase 5 §11.9), a second Android phone with Chrome and a hotspot (Phases 12
-   and 13; it can be the second phone), a laptop, and a stopwatch. If you have them: an iPhone or
-   iPad, a Bluetooth headset or car, and a second SIM or an eSIM.
+   phone for a few steps (Phase 5 §11.9, and §14's texts from a number that isn't a contact), a
+   second Android phone with Chrome and a hotspot (Phases 12 and 13; it can be the second phone), a
+   laptop, and a stopwatch. If you have them: an iPhone or iPad, a Bluetooth headset or car, and a
+   second SIM or an eSIM.
 
 ## Sitting 1: Phase 0's first day
 
@@ -146,7 +148,7 @@ and on; a third phone, if you have one, for one optional message. No server is n
    reset from Settings again. Either way the phone ends freshly reset. **Send Phase 0's results
    now:** Phase 1 starts from them.
 3. **The debug build, for texts' one test:** [Phase 5
-   §12](phase5-checklist.md#12-texts-one-test-google-messages-archival-t8-with-the-debug-build)
+   §12](phase5-checklist.md#12-google-messages-archival-t8-with-the-debug-build)
    (T8), about an hour and a half. Set the phone up as in Phase 0 §1.2 and 1.3 (Wi-Fi, no Google
    account, USB debugging), build the debug build (`(cd android && ./gradlew :app:assembleDebug)`),
    and run `android/scripts/provision.sh --debug` without `--server`: the test needs no server.
@@ -154,11 +156,12 @@ and on; a third phone, if you have one, for one optional message. No server is n
    updated from the Play Store, add the parent-owned account for it; the reset in step 6 takes it
    off again.
 
-   **Stop point, for texts:** §12 ends in one of three outcomes. Archival works: texts get the
-   design's Option A. Updates come but RCS can't be read: Option A covers SMS and MMS only. Google
-   Messages doesn't call Belay: the family chooses between Belay as the default SMS app (Option B,
-   SMS and MMS only) and no text monitoring. Write down which, and send §12's results. Nothing in
-   the later sittings waits on it: texts aren't built.
+   **Stop point, for texts:** §12 ends in one of three outcomes. Archival works: texts work as
+   built, chats (RCS) included. Updates come but RCS can't be read: texts read SMS and MMS only.
+   Google Messages doesn't call Belay: texts read SMS and MMS only too, and the family chooses
+   whether that's enough, Belay as the default SMS app later (Option B, SMS and MMS only), or no
+   text monitoring. Write down which, and send §12's results. Sitting 8 tries texts with the
+   release build (§14) whichever it is.
 4. `android/scripts/unprovision.sh`: the debug build comes off without a reset.
 5. Optional, [Phase 6
    §5](phase6-checklist.md#5-provisionsh-on-a-phone-with-androids-parental-controls-optional),
@@ -273,23 +276,24 @@ until it's added.
 
 **Record:** Phase 3's rows 7.4 to 7.6; Phase 4's table.
 
-## Sitting 8: Phase 7, then Phase 5's calls
+## Sitting 8: Phase 7, then Phase 5's calls and texts
 
-Day 11, about 4 hours.
+Day 11, about 4 and a half hours.
 
 **Have ready:** location on (Phase 7 §5.1); the second phone, to call from and to call (as a
 contact with a made-up name); the computer with adb; if you have them, a Bluetooth headset or car
-and two SIMs (Phase 5 §9).
+and two SIMs (Phase 5 §9). For texts (§14): your own phone, which can turn RCS off and on, as in
+sitting 2, and a third phone whose number isn't a contact (another adult's).
 
 **Run:** [Phase 7](phase7-checklist.md) §1 to §6, then [Phase 5](phase5-checklist.md) §1 to §10,
-then Phase 5 §13 (Gemini in Google Messages, about 15 minutes).
+then Phase 5 §13 (Gemini in Google Messages, about 15 minutes) and §14 (texts, about 30 minutes).
 
 - Phase 7 §1.1 needs each state in turn: a pause, a bedtime, a limit used up, lost mode. Set each
   from the parent page.
 - Calls go on for the first time here, after the archival test (which needs Belay not to be the
   phone app).
 
-**Record:** Phase 7's table; Phase 5's rows 1.1 to 10.2, and 13.1 to 13.6.
+**Record:** Phase 7's table; Phase 5's rows 1.1 to 10.2, 13.1 to 13.6 and 14.1 to 14.9.
 
 ## Sitting 9: the callback window, with caregivers in its waits
 
@@ -411,7 +415,7 @@ set it up as above.
 | Sitting | Section | Result | What changes |
 |---|---|---|---|
 | 1, 2 | Phase 0 §1, §2 | The Pixel refuses Belay as device owner over adb, or drops it | **Stop.** The plan changes (P2). |
-| 2 | Phase 5 §12 | Archival works; or SMS only; or Google Messages doesn't call Belay | The texts design: Option A; Option A for SMS and MMS; or Option B or no text monitoring, the family's choice (T8). |
+| 2 | Phase 5 §12 | Archival works; or SMS only; or Google Messages doesn't call Belay | Texts as built, chats (RCS) included; or texts read SMS and MMS only, and the family chooses whether that's enough, Option B later, or no text monitoring (T8). |
 | 7 | Phase 3 §7.6 | A name that isn't 988's own, on 988's chat page | It goes on 988's list on both sides before network logging is relied on. |
 | 9 | Phase 5 §11 | The second phone doesn't ring at once, or a phone mentions an emergency | **Stop §11**, clear the test number. |
 | 11 | Phase 6 §2.4 | Android refuses Belay's own update | Updates go over adb in maintenance mode (I3). |

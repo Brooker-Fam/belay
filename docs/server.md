@@ -813,6 +813,18 @@ Numbers are E.164 (`+`, the country code, the number). `block-number` refuses 91
 every emergency number, a contact's number, one on the emergency card and a private one, with
 why.
 
+And for texts (Phase 5), as the phone's Texts tab sets them:
+
+```bash
+docker compose exec belay node dist/cli.js texts "Sam's phone" --on --tier 2 --self-harm-alerts on   # turns texts on
+docker compose exec belay node dist/cli.js texts "Sam's phone" --tier 1                              # once they're on
+docker compose exec belay node dist/cli.js texts "Sam's phone" --off
+```
+
+`texts --on` starts at tier 2 with self-harm alerts on unless told otherwise; with texts on, it
+changes only what it's given. `--off` keeps the tier and the self-harm choice for next time, and
+says how long what the server kept stays.
+
 And for caregivers (Phase 12), as the Caregivers page adds, renews and ends them:
 
 ```bash
@@ -1160,9 +1172,10 @@ rules are kept for next time.
   refused; whom the kid can call (any number, or only contacts); quiet times (during bedtime and
   school schedules, only parents ring); and whether Belay keeps a record of calls.
 - **Contacts** (at most 500, each with a name the kid sees, at most 60 characters, and 1 to 5
-  numbers in E.164, each one contact's): whether they can call and text (texts aren't managed
-  yet: the phone ignores that part until Phase 5's texts are built), and whether they're a
-  parent, who always rings and is on the kid's emergency card. The page warns when a number on
+  numbers in E.164, each one contact's): whether they can call and text (Belay doesn't decide
+  who may text: Google Messages is the texting app, so the phone ignores that part; with texts
+  on, every contact counts as known, below), and whether they're a parent, who always rings and
+  is on the kid's emergency card. The page warns when a number on
   the emergency card isn't a contact, with a button to add it as a parent. Belay keeps contacts
   in its own storage on the phone; it never writes them into Android's Contacts.
 - **Blocked numbers** (at most 500): Belay, as the phone app, puts them on Android's block list,
@@ -1193,6 +1206,57 @@ approve too.
 the hourly clean-up. A record counts from its own time, or from when it arrived if the phone's
 clock was ahead. Records sent while Belay doesn't record calls aren't kept, and are counted on
 the Calls page; at most 1000 are kept a day per phone.
+
+## Texts (Phase 5)
+
+Texts are off until a parent turns them on, on the phone's **Texts** tab: until then the
+policy's `texts` is `null`, and Belay reads no texts and doesn't hold `READ_SMS`. Turned on
+(Option A of [the design](design/phase5-calls-texts.md#texts)), Google Messages stays the texting
+app, and Belay names itself Google Messages' archival app and reads new texts on the phone from
+then on, with simple word rules: no cloud service, no AI. Texts sent as SMS or MMS are read on any
+phone. Chats (RCS) reach Belay only if Google Messages takes its archival setting, which hasn't
+been checked on a real phone yet. Belay can't stop a text from arriving (a blocked number, with
+calls on, can't text), and doesn't decide who may text. Turned off, `texts` is `null` again (the
+tier and the self-harm choice are kept for next time), and the phone gives up `READ_SMS` and
+deletes what it kept about texts.
+
+- **What Belay sends**, the tier: **Who and when** (1): how many texts the kid sent and got each
+  day with each contact or number, and the first text from a number that isn't a contact's.
+  **Alerts** (2, the default): also the kind of each possible danger the rules find, which way,
+  with whom and when; never the words. **Alerts with the message** (3): also the one message, at
+  most 280 characters; never a self-harm alert's. **Self-harm alerts** (on by default) decide
+  whether the parents hear that a text the kid sent may be about hurting themselves (at tiers 2
+  and 3, which read texts); the kid sees 988's number at once either way.
+- **Never read**, in the phone's own code, never from the policy: texts with 911, emergency
+  numbers, 988 and its older number, short numbers, names or email addresses, or the family's
+  private numbers (on the Calls tab), and a group text with any of them. The server drops any
+  count or alert naming one, or a private number, or a contact who has one.
+- **Contacts count as known** to the rules, whatever their texts says: adding the kid's friends as
+  contacts keeps alerts about new numbers and strangers quiet for them.
+- **Alerts**, newest first. One the rules found has **This was a mistake** (a parent's: it marks
+  the alert and deletes its message); a new number's has **Add as contact**; and one from a number
+  that isn't a contact's has **Block** while calls are on (Android's block list stops its calls and
+  texts). The urgent ones (a request for photos, self-harm) reach the parents' browsers at once,
+  by kind, never the message or the number, at most 6 notices an hour per phone; the daily summary
+  counts them all.
+- **Who the kid texts:** the last 7 days' counts, with each contact and each number that isn't a
+  contact's.
+- **What the phone says:** with texts on, `reading: false` shows as "Belay can't read texts on the
+  phone…" (in the daily summary too), and Belay's own words for anything in the way are quoted,
+  like Google Messages missing or not the texting app. The guide's
+  [Texts don't reach Belay](guide.md#texts-dont-reach-belay) says what to do.
+- **What the kid sees:** the tab shows the phone's words under "What your parent can see", word
+  for word.
+
+Only a parent turns texts on or off, chooses the tier and self-harm alerts, marks a mistake or
+adds a contact from an alert, there or with the CLI (above): AI apps can't, and can't propose
+it, and nor can caregivers. An AI app reads alerts only with the Text alerts category on (it
+starts off), and never the counts.
+
+**Kept:** alerts a year, counts 90 days, then deleted by the hourly clean-up; at most 500 alerts
+and 500 count rows a day per phone. Making a number private deletes what was kept about its
+texts, and a contact's who has it. Stop collecting, on the phone's page, deletes both and turns
+texts off.
 
 ## Off belay (Phase 11)
 
@@ -1302,6 +1366,10 @@ phone can send anything a phone may. Whatever it sends, the server keeps at most
 - **Screen time:** one day per date and zone, for dates the phone can have counted (up to
   tomorrow in its zone), in at most 3 zones, and for no longer than the family keeps it.
 - **Calls** (Phase 5): records only while Belay records calls, at most 1000 a day.
+- **Texts** (Phase 5): only while a parent has texts on, and only what the tier asks for; at most
+  500 alerts and 500 count rows a day (a day's count with one contact or number, sent again,
+  replaces the stored one); `POST /texts` is limited to 30 calls a minute per phone, apart from its
+  other calls, and 128 KB a call.
 - **Network activity** (Phase 3): only while a parent has network logging on, one day per date
   (sent again, it replaces the stored one), for dates the phone can have counted and no longer
   than the family keeps it, at most 5000 entries a day; `POST /network` is limited to 30 calls a

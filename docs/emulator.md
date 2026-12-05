@@ -92,8 +92,8 @@ repository, and by hand (`workflow_dispatch`).
   and release builds (the release build unsigned: the release key never leaves the family's
   computer), `:app:lintDebug` and `:app:lintRelease`, and the fixture app's two versions. Then a
   check that the release APK has no debug-only parts: no debug receiver, no part of the archival
-  test (T8), no `READ_SMS` or `WRITE_SMS` and no `testOnly` in its manifest, and no debug-only
-  class. Last, a second debug build of Belay, for the self-update test (below).
+  test (T8) and no `testOnly` in its manifest, and no debug-only class. (Texts' own archival
+  service and receiver, and `READ_SMS`, are in every build.) Last, a second debug build of Belay, for the self-update test (below).
 - *The emulator job,* on two images: `system-images;android-37.0;aosp_atd;x86_64`, the Automated
   Test Device image (no Google services), which must pass, and `google_apis`, closer to a phone,
   informational for now (see platform-notes.md). It starts a real Belay server on the runner,
@@ -109,8 +109,10 @@ own, it checks:
   owner, the bound `DeviceAdminService`, the foreground service, the managed notice (it can't be
   dismissed), the exempt standby bucket, the battery exemption, usage access, and that Belay can't
   be uninstalled;
-- the archival test's switch (T8, a Pixel test): neither image has Google Messages, so the
-  debug-only switch must say so and set nothing (no archival configuration, no `READ_SMS`);
+- the archival test's switch (T8, a Pixel test): on the ATD image, which has no Google Messages,
+  the debug-only switch must say so and set nothing (no archival configuration, no `READ_SMS`); the
+  Google APIs image has Google Messages, so the switch isn't tried there (it changes the phone for
+  an hour);
 - that installing, updating and removing an app are noticed;
 - the instrumented tests (below), and that they leave no global proxy behind;
 - a restart: Belay comes back by itself, and its log survives; then `unprovision.sh`.
@@ -155,6 +157,17 @@ server's view, and `BELAY_E2E_CLI` (the server's CLI) sets the rules. Then, in t
   `unblock-number` takes it off; and `calls --off` gives the dialer back (on the ATD image, which
   has no preloaded dialer, to nobody, platform notes T15), and Belay comes back after Android
   restarts it, holding no `CALL_PHONE`.
+- **Phase 5's texts** (on an image with telephony): `texts --on --tier 2` has Belay hold
+  `READ_SMS` by policy and say it reads texts (on the Google APIs image, named Google Messages'
+  archival app). Made-up texts reach Android's message store: those the kid gets over the
+  emulator's modem (`adb emu sms send`) where the texting app writes them, as Google Messages does
+  on the Google APIs image, and the rest written by the shell (on the ATD image, whose texting app
+  is a stand-in that writes nothing, all of them). Texts from and to 988 are never read: nothing
+  with 988 reaches the server. A stranger's scam reaches the server as a scam alert and as their
+  first text, by number and without its words; a contact's texts are counted by contact id; the
+  kid's text to them about hurting themselves is an urgent self-harm alert and shows 988's card.
+  `texts --off` takes `READ_SMS` back (Android restarts Belay, which comes back), and the phone
+  keeps nothing about texts.
 - **Phase 3's network logging:** `network --on` turns Android's network logging on (its admin dump
   says so), and the phone reports it; the fixture app looks up a made-up name under `example.com`,
   `dpm force-network-logs` hands Belay the batch at once, and the server's network activity lists
@@ -181,8 +194,11 @@ server's view, and `BELAY_E2E_CLI` (the server's CLI) sets the rules. Then, in t
   none of its locks held, and reset protection left alone (a debug build never sets it, and says
   so).
 
-Every phone number is a made-up 555-01xx one: nothing ever calls or simulates 911 or 988. A part
-the server doesn't have yet (an older server's status) is skipped, and the log says so.
+Every phone number is a made-up 555-01xx one but 988's in the texts check, which shows Belay never
+reads a text with 988: one "from" 988 is simulated on the emulator's own modem, and one "to" it is
+only written to the message store. Nothing ever calls or texts 911 or 988, and nothing leaves the
+emulator. A part the server doesn't have yet (an older server's status) is skipped, and the log
+says so.
 
 The instrumented tests (`android/app/src/androidTest`, run with `am instrument`): Belay's Room store
 and its migration from version 7 (`AgentStoreInstrumentedTest`, `MigrationInstrumentedTest`), the

@@ -59,7 +59,8 @@ export type RefusingTool = "change_calls" | "change_screen_time";
  * Why the server refused an AI app's change, for the activity log (web/pages/activity.tsx words
  * each): it named phone numbers while a parent keeps calls from AI apps (`numbers`), or apps while
  * a parent keeps apps from them (`apps`), it was a parent's alone (`parents_only`), it was about
- * texts, which Belay doesn't manage yet (`texts`), a schedule was too short (`short_schedule`), or
+ * who may text, which Belay doesn't decide (`texts`: Google Messages is the texting app), a
+ * schedule was too short (`short_schedule`), or
  * anything else Belay doesn't allow it (`other`).
  */
 export type RefusedWhy = "numbers" | "apps" | "parents_only" | "texts" | "short_schedule" | "other";

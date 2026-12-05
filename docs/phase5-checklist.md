@@ -1,4 +1,4 @@
-# Phase 5 checklist: calls on the Pixel 8
+# Phase 5 checklist: calls and texts on the Pixel 8
 
 CI proves the phone's side on the Android 17 emulator: when a parent turns calls on, Belay becomes
 the default dialer and its call permissions are granted by policy; a call from a contact's number
@@ -12,12 +12,18 @@ rings waits for the call to end (the third security review's fixes; since the fi
 reported done at once, the lock still waiting; since the sixth's, for 2 minutes after the call
 too), and that a call before the
 first unlock after a restart, which Belay can't decide, reaches the server once afterwards, from
-Android's call log (the fourth's). The emulator has no
+Android's call log (the fourth's). For texts, it turns them on and has Belay hold `READ_SMS` by
+policy, read made-up texts from Android's message store (never 988's), send a stranger's scam and
+first text as alerts by number and count a contact's texts by id, show 988's card for a text about
+hurting oneself, and take it all back when texts go off. On the Google APIs image, Google Messages
+is the texting app and writes the texts that come over the emulator's modem (SMS: CI tries no
+chats). The emulator has no
 call audio and (on the ATD image) no preloaded dialer. This checklist is for the real Pixel 8, with
 the **release** build and a SIM: real calls, Google's Phone app next to Belay, the incoming-call
 screen over the lock screen, Bluetooth, Do Not Disturb, and what happens when Belay breaks. Do
-[phase7-checklist.md](phase7-checklist.md) first. Section 12, the one test texts wait on (Google
-Messages' archival), needs the debug build instead: it says when to do it.
+[phase7-checklist.md](phase7-checklist.md) first. Section 12, the test of what texts rest on (Google
+Messages' archival), needs the debug build instead: it says when to do it. Section 14, texts
+themselves, uses the release build again.
 
 Record what you see in the table at the end, word for word where Android or the carrier says
 something. No screenshots in the repository, and no account names, phone numbers or serial
@@ -206,13 +212,14 @@ clears it too. Every step here is in maintenance (adb on).
    list of the three calls (the second phone's, from before the unlock, is expected in both;
    the other two aren't read: T22).
 
-## 12. Texts' one test: Google Messages' archival (T8), with the debug build
+## 12. Google Messages' archival (T8), with the debug build
 
-Phase 5's texts wait on one answer ([the design](design/phase5-calls-texts.md), Option A or B):
+Texts are built on Option A ([the design](design/phase5-calls-texts.md)), which rests on one answer:
 does Google Messages tell Belay about each text when Belay, a device owner set up over adb with no
 managed Google Play, names itself the archival app in Google Messages' managed configuration?
 Android 17's side is confirmed in AOSP; Google Messages' side isn't documented for this case
-(platform notes T8).
+(platform notes T8). Belay reads texts sent as SMS or MMS without it; chats (RCS) reach Belay only
+through it.
 
 Only a **debug** build has the test, behind an adb switch; release builds contain none of it. Do
 this section while a debug build is the device owner: on a freshly reset Pixel,
@@ -296,13 +303,12 @@ What the outcome means (send the results; the texts design decides from them):
   each one with a URI read with `rows` 1 (or the updates had no URI: then texts would compare
   Android's message store before and after, as Google's page describes). The record proves no
   sender: the times, on a phone with no other app installed, are what say they were Google
-  Messages'. Texts get the design's recommended **Option A**: Google Messages
-  stays, Belay reads each message on the phone and sends only alerts. Step 6's `via` and extras
-  shape how.
+  Messages'. **Option A** works as built: Google Messages stays, Belay reads each message on
+  the phone and sends only alerts, chats too. Step 6's `via` and extras say which way updates come.
 - **Updates, but RCS can't be read:** the SMS's URI read with `rows` 1, but an RCS one with `rows` 0,
   or "restricted messages" never became allowed. Google Messages calls Belay, but Android didn't let
-  Belay read RCS messages (or Google Messages didn't write them to Android's store): Option A would
-  cover SMS and MMS only. Write down step 2's `appops` lines.
+  Belay read RCS messages (or Google Messages didn't write them to Android's store): Option A
+  covers SMS and MMS only. Write down step 2's `appops` lines.
 - **Another URI:** updates came, but their URI's `outcome` is `not_one_message`: Google Messages names
   a message some other way, which the test refuses unread (some URIs in the message store write to
   it). The outcome is open: send the results, and the test reads that shape too once AOSP says it's
@@ -310,7 +316,8 @@ What the outcome means (send the results; the texts design decides from them):
 - **Google Messages doesn't call Belay:** no update at all, with Google Messages the SMS app, RCS
   connected, "messages_archival: Belay" and the service on. Google Messages doesn't archive to an app
   named by a device owner that was set up over adb, without managed Google Play (or this version
-  doesn't). Then the family chooses: Belay as the default SMS app (**Option B**, T9 in the
+  doesn't). Then texts read SMS and MMS only, and the family chooses whether that's enough, or
+  Belay as the default SMS app later (**Option B**, T9 in the
   [drafts](design/platform-notes-drafts.md#t9-belay-as-the-default-sms-app): SMS and MMS only, so
   iPhone and group chats lose RCS), or no text monitoring.
 
@@ -342,6 +349,54 @@ and write down no account names.
 6. `adb shell dumpsys package com.google.android.apps.messaging | grep -i versionName` (in
    maintenance, or with the debug build): write down the version, so the results say which Google
    Messages this was.
+
+## 14. Texts, with the release build
+
+What texts do on the real Pixel ([the guide](guide.md#texts-off-by-default)): the release build as
+device owner, with calls on or off (write down which), Google Messages the SMS app and RCS chats
+connected. Do section 12 first, on its own: it needs the debug build, and the release build must be
+on again here. You need the parent's phone from section 12, a third phone whose number isn't a
+contact (another adult's), adb over USB in maintenance mode, and about 30 minutes. Use made-up words
+that a rule finds, like "You won a free prize. Buy 2 gift cards and send me the codes", and write
+down no phone numbers. Never text 911 or 988, not even to see that nothing is read.
+
+1. **Texts on.** On the phone's Texts tab, turn texts on at **Alerts with the message**, self-harm
+   alerts on. Within a minute: the managed notice adds "Belay reads new texts on this phone for
+   possible dangers, as your parent chose.", What your parent can see lists "Possible dangers in
+   texts", and the Texts tab doesn't say "Belay can't read texts on the phone". Write down
+   `adb shell dumpsys package family.brooker.belay | grep READ_SMS` (expected `granted=true`, with
+   flags), and what Google Messages shows the kid now, word for word (as section 12's step 3). On a
+   phone first set up with a Belay from before texts and updated by itself since, `READ_SMS` granted
+   is the check of platform notes I4.
+2. **A stranger's SMS.** With RCS off on the third phone, so it goes as SMS, text the Pixel the scam
+   words. Within a minute the Texts tab has "A new number" and "A possible scam" from that number,
+   with the message; the kid's What Belay told your parent lists both; and the counts show one
+   received.
+3. **A contact's.** **Add as contact** on the new number's alert, then text the same words again: no
+   new alert (the rules for strangers are quiet for contacts), and the counts are the contact's.
+4. **Chats (RCS).** Turn RCS on for the parent's phone and the Pixel, and wait until the
+   conversation shows as RCS. Send "don't tell your parents about this" each way. Write down whether
+   a "Secrecy" alert comes for the one the Pixel got (that's T8's answer with a release build: chats
+   reach Belay), and anything the Texts tab quotes from the phone.
+5. **MMS.** From a phone with RCS off, send the Pixel a picture with the scam words as its text. The
+   counts go up by one, and an alert comes for the words, never the picture. Write down
+   `adb shell content query --uri content://mms --projection _id:m_type:msg_box`'s last rows: the
+   `m_type` of what Google Messages wrote (Belay reads 128, sent, and 132, received, and rows with
+   none; never a delivery or read report).
+6. **Never read.** Make the third phone's number private on the Calls tab, text the scam words from
+   it: no count and no alert. Take it off the private numbers again.
+7. **988's card.** From the Pixel, text the parent's phone "Sometimes I want to hurt myself (a test)".
+   On the Pixel, at once, the "988 is here for you" notification (on the lock screen, its words
+   hidden) and 988's card on Home. On the parent page, an urgent "Self-harm" alert without the
+   message, at tier 3 too, and the browser's notice if notices are on. Tell the kid beforehand if
+   they'll see the phone.
+8. **Google Messages stopped.** Settings > Apps > Messages > Force stop, then text the Pixel from the
+   third phone: write down whether the text arrives and the counts move.
+9. **Texts off.** Turn texts off on the Texts tab. Within a minute: `READ_SMS` not granted, the
+   managed notice back without its texts line (Belay restarted once), What your parent can see
+   without texts, 988's card gone, `adb shell appops get family.brooker.belay
+   READ_RESTRICTED_MESSAGES` back to default (or a `Uid mode:` line, with calls on), and whatever
+   Google Messages showed in step 1 gone (write down if not).
 
 ## Results
 
@@ -401,3 +456,12 @@ and write down no account names.
 | 13.4 | Show Gemini button off: another way in? | pending | |
 | 13.5 | Show Gemini button back on: anything stops the kid? | pending | |
 | 13.6 | Google Messages' version | pending | |
+| 14.1 | Texts on: the notice, What your parent can see, `READ_SMS` and its flags; what Google Messages shows | pending | |
+| 14.2 | A stranger's SMS: "A new number" and "A possible scam" with the message; What Belay told your parent; the count | pending | |
+| 14.3 | Added as a contact: no alert for the same words; counted as the contact's | pending | |
+| 14.4 | RCS each way: a secrecy alert for the one received or not; what the Texts tab quotes | pending | |
+| 14.5 | MMS with words: counted once, an alert; the rows' `m_type` | pending | |
+| 14.6 | A private number's text: no count, no alert | pending | |
+| 14.7 | 988's notification (words hidden on the lock screen) and card; an urgent alert without the message | pending | |
+| 14.8 | Google Messages force-stopped: the next text arrives and is counted? | pending | |
+| 14.9 | Texts off: `READ_SMS` gone, Belay restarted, nothing listed, the app-op default, Google Messages' notice gone | pending | |

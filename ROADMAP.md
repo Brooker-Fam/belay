@@ -119,8 +119,8 @@ Each has a design in [docs/design/](docs/design/README.md) with what Android 17 
 (checked against AOSP and the docs), the protocol, privacy, threat model changes, tests and the
 family's decisions. The designs' build order was Phase 2; then Phase 10's detection and Phase
 6's self-update and recovery key; then Phase 3 with Phase 7's core; Phase 4; Phase 5 (calls,
-then texts); Phases 8, 9 and 11 when they're needed. All of it is built but Phase 5's texts and
-Phase 9, and Phases 12 and 13 came after.
+then texts); Phases 8, 9 and 11 when they're needed. All of it is built but Phase 9, and Phases
+12 and 13 came after.
 
 **Built since Phase 2** (on `main`, run end to end in CI on two Android 17 emulator images; none
 of it yet on a real Pixel). The contracts are in [docs/protocol.md](docs/protocol.md), and each
@@ -132,6 +132,12 @@ phase's Pixel checklist is in `docs/`.
 - **Phase 4:** location, off by default.
 - **Phase 5:** calls, with Belay as the phone app when a parent turns calls on: approved
   contacts, who rings, call records. 911, emergency numbers and 988 are always allowed, in code.
+  And texts, off until a parent turns them on: Google Messages stays the texting app, and Belay,
+  named its archival app, reads new texts on the phone with simple rules and sends counts and
+  alerts, never conversations; where it reads messages (tiers 2 and 3), it shows the kid 988's
+  card when a text they send talks about hurting themselves. Texts with 911, emergency numbers,
+  988, short numbers or private numbers are never read. Texts sent as SMS or MMS are read on any phone; chats (RCS) reach Belay only if Google
+  Messages takes its archival setting, which hasn't been checked on a real phone yet.
 - **Phase 6:** self-update (a parent adds a new version on the parent page and offers it, and
   the phone installs it by itself), the recovery key, encrypted backups and health checks. CI restores an
   encrypted backup onto a new machine, and builds and runs the server's image on amd64 and arm64.
@@ -190,8 +196,10 @@ phase's Pixel checklist is in `docs/`.
 
 **Next:**
 - the Pixel checklists, in the order of [docs/pixel-day.md](docs/pixel-day.md), starting with
-  [Phase 0's](docs/phase0-checklist.md);
-- Phase 5's texts, after the Pixel test of Google Messages' archival hook;
+  [Phase 0's](docs/phase0-checklist.md); Phase 5's section 12 says whether chats (RCS) reach Belay
+  (T8);
+- texts' Option B, Belay as the default SMS app (SMS and MMS only), for a family that wants only
+  approved contacts to text, or if Google Messages doesn't call Belay;
 - Phase 9, when another family needs it.
 
 ### Phase 3: screen time, schedules and stages ([design](docs/design/phase3-screen-time.md)) (built)
@@ -226,22 +234,26 @@ on the Pixel, including the battery cost per mode.
 - The kid sees every check, from the phone's own record. AI access is off by default; the server
   never calls a map or geocoding service.
 
-### Phase 5: calls and texts ([design](docs/design/phase5-calls-texts.md)) (calls built)
+### Phase 5: calls and texts ([design](docs/design/phase5-calls-texts.md)) (built)
 
 Calls are built and run end to end in CI (a contact's call rings Belay's screen, a stranger's
 is refused and recorded, Belay becomes and stops being the phone app, and a call before the
-first unlock after a restart is recorded from Android's call log). **Still open:**
-[docs/phase5-checklist.md](docs/phase5-checklist.md) on the Pixel, and texts, after the Pixel
-test of Google Messages' archival hook (T8), which debug builds now carry (the checklist's section 12).
+first unlock after a restart is recorded from Android's call log). Texts are built on the design's
+Option A, and run end to end in CI too (made-up texts from Android's message store, 988's never
+read, a stranger's alerts, 988's card, and texts off; on the Google APIs image, Google Messages is
+the texting app and writes the texts that come over the modem). **Still open:**
+[docs/phase5-checklist.md](docs/phase5-checklist.md) on the Pixel: Google Messages' archival hook
+(T8), which debug builds carry (the checklist's section 12) and which decides whether chats (RCS)
+reach Belay, and texts with the release build (section 14). Then Option B, if a family needs it.
 
 
 - **Calls:** Belay as the default dialer, so the family decides who rings, including withheld
   numbers. 911 always goes to the phone's own dialer; 988 is allowed in Belay's code; neither is
   ever recorded.
-- **Texts:** keep Google Messages and use its RCS archival hook for fully managed phones (to be
-  tested on the Pixel), so Belay reads SMS, MMS and RCS on the phone and sends alerts, not
-  transcripts, in tiers the family picks. Being the default SMS app (SMS/MMS only) remains the
-  option for approved-contacts-only texting.
+- **Texts:** keep Google Messages and use its archival hook for fully managed phones, so Belay
+  reads new texts on the phone and sends alerts, not transcripts, in tiers the family picks (built;
+  whether RCS chats come through is T8, to be tested on the Pixel). Being the default SMS app
+  (SMS/MMS only, Option B) remains the option for approved-contacts-only texting.
 
 ### Phase 6: reliability and operations ([design](docs/design/phase6-reliability.md)) (built)
 

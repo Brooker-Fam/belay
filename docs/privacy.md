@@ -252,12 +252,39 @@ Android's call log into its recent calls, and into the records while calls are r
 same rules as its own: never one with 911, 988, an emergency or a private number, and one in the
 2 hours after the kid contacted 911 or 988 only on the phone.
 
+**Texts (Phase 5).** Nothing until a parent turns texts on for the phone. Then Google Messages
+stays the texting app, and Belay, which holds `READ_SMS` only while texts are on, reads new texts
+on the phone from Android's own message store, with simple word rules: no cloud service, no AI,
+and nothing from before texts went on. Texts sent as SMS or MMS are read on any phone. Chats (RCS)
+reach Belay only if Google Messages takes its archival setting, which hasn't been checked on a
+real phone yet. What it sends depends on the tier the parent chose:
+
+- **Every tier:** how many texts the kid sent and got each day with each contact (by the
+  contact's id) or each number that isn't a contact's, and when a number that isn't a contact's
+  texts the kid for the first time, with that number. At tier 1 Belay doesn't read what texts say.
+- **Tier 2,** the default: also each possible danger the rules find in a text: its kind, which
+  way, with whom (a contact's id, or the number) and when. Never the words.
+- **Tier 3:** also the one message where the rules found it, at most 280 characters around what
+  they found. Never the rest of the conversation, and never a self-harm alert's message.
+- **Self-harm alerts,** on unless the parent turns them off, at tiers 2 and 3: that a text the kid
+  sent may be about hurting themselves, without its words. Either way, the kid sees 988's number on
+  the phone at once.
+
+Never read, counted or sent, decided by Belay's code on the phone before a text is read: texts
+with 911, an emergency number, 988 (and its older number), a short number (like a crisis text
+line's), a name or an email address, or one of the family's private numbers, and a group text with
+any of them in it. The server drops any count or alert it gets that names one, or a private
+number, or a contact who has one. Belay reads a text's words only on the phone and keeps none of
+them there; its log on the phone has totals only (how many counts changed, how many alerts), never
+a number, a name or a word.
+
 **Not collected in Phase 1:** messages, calls, contacts, photos, files, browsing, searches,
-location, what's on the screen, or how long apps are used. The phases since, all built but Phase
-5's texts, add some of these, only as this page says and only while a parent has each on: how
-long apps are used (Phase 3), the websites apps look up (Phase 3's network logging), location
-(Phase 4), calls (Phase 5) and mobile data use (Phase 13). Each is shown to the kid on the phone
-first, and location, calls and network activity are off by default for AI.
+location, what's on the screen, or how long apps are used. The phases since, all built, add some
+of these, only as this page says and only while a parent has each on: how long apps are used
+(Phase 3), the websites apps look up (Phase 3's network logging), location (Phase 4), calls and
+possible dangers in texts (Phase 5, never conversations) and mobile data use (Phase 13). Each is
+shown to the kid on the phone first, and location, calls, text alerts and network activity are
+off by default for AI.
 
 ## When it's sent
 
@@ -281,6 +308,12 @@ first, and location, calls and network activity are off by default for AI.
 - Phase 5: each call record after the call, only while the phone's rules record calls; a contact
   request at once. When a parent turns recording or calls off, the phone drops the records it
   hasn't sent yet. Records the server gets while it doesn't record calls are dropped, and only
+  counted.
+- Phase 5's texts: counts and alerts within seconds of a text reaching Android's message store
+  (they wait in the outbox, in a lane of their own, while the phone is offline). What waits goes
+  as the policy allows then: nothing once texts are off, nothing about a number made private
+  since, and below tier 3 an alert without its message. When a parent turns texts off, the phone
+  drops what it hasn't sent; what the server gets while texts are off is dropped, and only
   counted.
 - Phase 3, network logging: each day's list as soon as Android hands Belay a batch of lookups
   (every 90 minutes at most, sooner on a busy phone). When a parent turns it off, the phone drops
@@ -326,7 +359,12 @@ allows it, and only while that screen is open. Camera frames are never stored or
   with USB debugging) says what it did with each call, never why: nothing in it tells a call or
   text with 911, 988 or a private number from any other. It does say when a screen lock began to
   wait for a call, its steps every minute while it waits, and when the screen locked, so it shows
-  how long a call lasted, though not which call it was (the sixth review's I7). Network logging (Phase 3) keeps the
+  how long a call lasted, though not which call it was (the sixth review's I7). Phase 5's texts
+  keep where Belay got to in Android's message store (message ids, and ones it couldn't see yet,
+  for a day), the week's counts, the numbers that aren't contacts' and texted before (at most
+  1,000, so a new one is noticed), how many alerts today, when the kid last saw 988's card, and the
+  counts and alerts not sent yet: never a text's words. All of it goes when texts are turned off.
+  Network logging (Phase 3) keeps the
   counts of today and the two days before (which app looked up which name, how many times), and
   where Android's batches stand; all of it goes, with the days not sent yet, when a parent turns
   it off. Mobile data use (Phase 13) keeps only which days it sent; Android keeps its own
@@ -438,7 +476,11 @@ sends outside the family's server, and the parent page says so where you choose 
   and other people's numbers (contacts', blocked ones, and the one in a contact request) are
   about the kid's relationships, and about people who never agreed to Belay. Until then an AI
   app sees the call rules and the contacts' names, never who called or a number. Which numbers
-  are private is never shown to an AI app, only how many. **Network activity** (Phase 3) is off
+  are private is never shown to an AI app, only how many. **Text alerts** (Phase 5) are off for
+  every family too, until a parent turns them on: the possible dangers Belay's rules found in the
+  kid's texts, by kind, with whom (a contact's name, or the number) and when, and at tier 3 the one
+  message, as untrusted text. Never the counts, with it or without; without it, an AI app doesn't
+  see whether a phone's texts are on. **Network activity** (Phase 3) is off
   for every family too, until a parent turns the "Network" category on: which websites and
   services apps look up says much about a kid. With it on, an AI app reads each day's apps and the
   names they looked up (as untrusted text), never more than the server keeps; the apps' own names
@@ -626,7 +668,26 @@ sends outside the family's server, and the parent page says so where you choose 
   screen says the parent's list stays as it is.
 - When Belay isn't the phone's calling app (it broke, or Android refused), its screen says so:
   "calls go through the phone's own app. Your parent can see this."
-- Debug builds only, for the Pixel test texts wait on (T8, an adb switch): while it's on, an hour
+- **Texts,** once a parent turns them on: the notice that the phone is managed adds "Belay reads
+  new texts on this phone for possible dangers, as your parent chose." (at tier 1, "Belay counts
+  who you text, as your parent chose. It doesn't read your texts."). **What your parent can see**
+  gains "Possible dangers in texts" (at tier 1, "Who you text"), in the words the parent page shows
+  word for word: what's counted, what's read and sent, whether a self-harm alert goes to the
+  parent, and "Texts with 988 are never read. Neither are texts with 911 and other emergency
+  numbers, short numbers (like a crisis text line's), or the numbers your parent made private." It
+  loses it the moment texts go off.
+- **988, at once:** when a text the kid sends may be about hurting themselves, a notification, "988
+  is here for you" (call or text 988, free and private, with a Call 988 button; its words stay off
+  the lock screen), at most once an hour, and a card on Home for a day that says why it's there and
+  whether Belay told the parent ("but not what your text said"). It never waits for a parent.
+- **What Belay told your parent** lists each text alert Belay sent, by kind, from the phone's own
+  record: "Belay told your parent about a possible danger in a text: a possible scam, like gift
+  cards, codes or a prize. Not what the text said.", or that it sent the one message too, never
+  the rest of the conversation.
+- Google Messages may tell the kid that their messages are archived: that's Belay, which keeps no
+  copy of the conversations.
+- Debug builds only, for the Pixel test of Google Messages' archival hook (T8, an adb switch,
+  refused while texts are on): while it's on, an hour
   unless asked, the managed notice says "Belay is testing whether it can tell when a text comes or
   goes. It counts them and never reads them.", and What your parent can see lists "A test about
   texts". It keeps, on the phone only, when Google Messages told Belay of a message event (or any
@@ -647,7 +708,7 @@ sends the rules and contacts they're built from, and nothing else about calls.
 - **On Off belay:** "Belay isn't blocking any apps or websites on this phone any more.", only when
   that's so: nothing held back, paused, filtered or limited, and nothing kept from installing.
   Settings still locked are listed under "This phone's rules".
-- **When a parent stops collecting** screen time, location or calls, "What your parent can see"
+- **When a parent stops collecting** screen time, location, calls or texts, "What your parent can see"
   loses it at once (it follows the policy). The app list and the kid's requests stay listed: the phone keeps
   sending them while Belay is on it.
 - **The hand-over,** first on Home: "This phone is becoming yours. Your parent is handing this phone
@@ -695,7 +756,8 @@ their access ends, by the phone's own clock:
 Until a parent deletes it. Deleting a disconnected phone on its page deletes everything
 recorded about it: its apps, changes and reviews, from Phase 3 its screen time, rules,
 requests and agreement, from Phase 4 where it was and its places, from Phase 5 its contacts,
-private and blocked numbers and call records, and from Phase 11 its hand-over. One kind at a
+private and blocked numbers, call records, text alerts and text counts, and from Phase 11 its
+hand-over. One kind at a
 time, a parent can also stop collecting it and delete it sooner (below). **Delete our family's
 Belay**, at the end of Settings, deletes everything the server keeps about the family at once,
 for every parent: every phone's records, the parents' accounts, caregivers, AI apps'
@@ -739,6 +801,12 @@ does giving a contact a number that's private.
 Turning recording or calls off stops new records; the ones kept stay until they age out.
 Contacts, private and blocked numbers stay until a parent removes them, or deletes the phone.
 The AI scope "calls" is off by default for every family.
+
+Text alerts (Phase 5) are kept a year, and text counts 90 days, then deleted by the hourly
+clean-up. "This was a mistake" deletes an alert's message at once, keeping that it was a mistake.
+Making a number private deletes what was kept about its texts, and about the texts of a contact
+who has it. Turning texts off stops new ones; the ones kept stay until they age out. The AI scope
+"text_alerts" is off by default for every family.
 
 Sign in with Google: a parent's connected Google account (Google's id for it, its email address,
 and when it was connected) stays until they disconnect it, or their account is removed. A
@@ -784,6 +852,9 @@ again). It's in the activity log, with what went. Only a parent does it, never a
 - **Calls (Phase 5):** recording calls turns off, and every call record goes (who called whom,
   when, for how long, and what happened). Calls stay on with their rules if they were, and the
   contacts and the private and blocked numbers stay: they're the phone's rules.
+- **Texts (Phase 5):** texts turn off (Belay stops reading texts on the phone and gives up
+  permission to read them, deleting what it kept about them), and every text alert and day of
+  counts goes. Google Messages stays the texting app: texting works as it did.
 - **Websites and services apps look up (Phase 3):** network logging turns off (the phone turns
   Android's off and deletes what it counted), and every day of network activity goes. The private
   websites stay: they're the phone's rules.

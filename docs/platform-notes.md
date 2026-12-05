@@ -136,7 +136,7 @@ relying on something new, it goes here first, with a source.
 | T20 | Whether a call is on: Telecom's `isInManagedCall` for the dialer, and the audio mode | Confirmed: neither needs a permission; an app's self-managed call isn't a managed one, and only `MODE_IN_CALL` can't be set by an app | AOSP; Emulator (Phase 5 CI); Pixel pending |
 | T21 | `WRITE_SECURE_SETTINGS` granted over adb outlives the debugging lock | Confirmed; it can't turn adb back on | AOSP |
 | T22 | Calls before the first unlock are in Android's call log after it | Confirmed: its direct-boot copy is moved in before the first read | AOSP; Emulator (Phase 5 CI, a restart with a PIN); Pixel pending |
-| T8 | Google Messages' RCS archival for a device owner set up over adb, with no managed Google Play | Confirmed in AOSP for any device owner (both flags on in Android 17); Google Messages' side untested; `WRITE_SMS` keeps no app out, and an update can't show who sent it; releasing device owner or uninstalling leaves the archival tracker naming Belay | Docs; AOSP; Emulator (the debug switch sets nothing without Google Messages); Pixel pending (Phase 5 checklist, 12) |
+| T8 | Google Messages' RCS archival for a device owner set up over adb, with no managed Google Play | Confirmed in AOSP for any device owner (both flags on in Android 17); Google Messages' side untested; `WRITE_SMS` keeps no app out, and an update can't show who sent it; releasing device owner or uninstalling leaves the archival tracker naming Belay | Docs; AOSP; Emulator (the debug switch sets nothing without Google Messages; texts' own test passes on both images, with Google Messages the texting app on Google APIs'); Pixel pending (Phase 5 checklist, 12 and 14) |
 | O1 | Handing over: clearing reset protection, and what a reset from Settings does on a fully managed phone | Confirmed in AOSP; Pixel pending (Phase 11 checklist) | AOSP |
 | Q1 | A device owner keeps apps off metered networks with `setMeteredDataDisabledPackages`; it refuses admins and apps not installed or hidden | Confirmed | AOSP; Docs; Emulator (Phase 13 CI) |
 | Q2 | Android enforces it per uid on every metered network; being in front, Data Saver's exemption and the app's switches don't lift it | Confirmed: uids resolved at each call and at boot | AOSP |
@@ -2711,15 +2711,24 @@ a day after an unlock 10 minutes or more after the restart.
 
 Read on 2026-11-18 in AOSP `android-17.0.0_r1` (`platform/frameworks/base` unless named;
 `platform/build/release` for the flags, `packages/providers/TelephonyProvider`,
-`packages/modules/Permission`) and on developer.android.com. Texts aren't built: they wait on T8's
-Pixel test, which only a debug build carries ([phase5-checklist.md](phase5-checklist.md), section
-12). T7 and T9 are still [drafts](design/platform-notes-drafts.md).
+`packages/modules/Permission`) and on developer.android.com. Texts are built on it (Option A):
+while a parent has texts on, Belay holds `READ_SMS` by policy, names itself Google Messages'
+archival app and reads the message store (`texts/`). CI's emulator test runs them end to end
+with made-up texts (`ci-emulator-test.sh`), on both images since 2026-12-05; the Pixel's checks
+are the [Phase 5 checklist](phase5-checklist.md)'s sections 12 (the archival hook, with a debug
+build) and 14 (texts, with a release build). T7 and T9 are still [drafts](design/platform-notes-drafts.md).
 
 ### T8. Google Messages' RCS archival, for a device owner set up over adb
 
-**Confirmed in the docs and in AOSP; untested on a device.** Verified on: Docs; AOSP; Emulator (only
-that the debug build's switch sets nothing where Google Messages isn't installed:
-`ci-emulator-test.sh`); Pixel pending (Phase 5 checklist, section 12).
+**Confirmed in the docs and in AOSP; untested on a device.** Verified on: Docs; AOSP; Emulator (that
+the debug build's switch sets nothing where Google Messages isn't installed; and texts' own test in
+`ci-emulator-test.sh`, which passed on both CI images on 2026-12-05: Belay holds `READ_SMS` by
+policy and reads made-up SMS rows, never 988's. On the Google APIs image Google Messages is the
+texting app: Belay's `messages_archival` reads back as set, and Google Messages wrote the texts
+that came over the modem to the store, where Belay read them. Whether Google Messages also sent
+Belay an update wasn't recorded in that run. On the ATD image the texting app is a stand-in,
+`com.android.fakesystemapp`, which writes nothing, so the shell writes the texts); Pixel pending
+(Phase 5 checklist, sections 12 and 14).
 
 - developer.android.com/work/dpc/rcs-messages-archival [2026-10-23]: "available only on fully
   managed devices", with Google Messages the default messaging app. Its managed configuration key
@@ -2770,7 +2779,15 @@ that the debug build's switch sets nothing where Google Messages isn't installed
   Belay may not read counts as no row at all. `SqlQueryChecker` refuses only `read_restriction`
   itself in a query, so asking for `_id` alone is fine. The
   one-time-code filter (T7) is off on a fully managed phone (`Telephony.Sms.isOtpRedactionEnabled`
-  is false while `isDeviceManaged()`).
+  is false while `isDeviceManaged()`). An app that isn't the SMS app reads through the restricted
+  view (`sms_restricted`: sent and received messages only, no drafts). Writes are gated by the
+  `WRITE_SMS` app-op (`setAppOps(OP_READ_SMS, OP_WRITE_SMS)`): with any app's default mode but the
+  SMS app's, an insert is turned away without an error. Each insert notifies `content://sms/<id>`
+  (or `mms`) and `content://mms-sms/`, which Belay's observer hears. The emulator test leans on
+  these: the shell, allowed its `WRITE_SMS` app-op only for the test, writes the texts the kid
+  sends (an emulator sends none) and, when no texting app writes what comes over the modem, the
+  ones the kid gets; it says `restricted` is false where the provider takes that, and counts rows
+  by `_id` in the same restricted view as Belay.
 - `PermissionController/res/xml/roles.xml`: the SMS role grants both restricted-messages app-ops, and
   the DIALER role `read_restricted_messages`, as the uid's mode (`AppOp.grantAsUser`), behind the same
   flag: Belay as the phone app holds it anyway. `appops get` tells the two apart: a role's line starts
@@ -2808,19 +2825,24 @@ that the debug build's switch sets nothing where Google Messages isn't installed
   restarts, the SMS role changes or an admin sets the SMS app's restrictions again, the tracker still
   names `family.brooker.belay`, and the next install of that package, a release build too, is
   allowed the op as it's installed. That mode is kept past a restart, since the tracker's rebuilt
-  memory names no package to put back to default. A release build declares no `READ_SMS`, without
-  which TelephonyProvider reads nothing, so it can't use the op. A phone released while the test was
+  memory names no package to put back to default. A release build declares `READ_SMS` since Phase
+  5's texts, but holds it only while the family has texts on (granted by policy then, denied by
+  policy otherwise), when Google Messages' configuration names it and the tracker allows it the op
+  anyway: the stale op gives it nothing it wouldn't have. A phone released while the test was
   on is clean again after uninstalling Belay and restarting before the next install, or a factory
   reset.
 
 Untested: whether Google Messages honors `messages_archival` from a device owner set up over adb
 with no managed Google Play (Android's side reads exactly what `setApplicationRestrictions` stores);
-whether it starts the service or sends a broadcast; whether its updates carry a URI, RCS ones too; and
-what it shows the kid.
+whether it starts the service or sends a broadcast; whether its updates carry a URI, RCS ones too;
+what it shows the kid; how the rows it writes for chats look in the store (marked restricted, and
+an MMS's `m_type`: Belay reads one sent, 128, received, 132, or with none, never a report); and,
+on a phone first set up before texts, `READ_SMS` allowlisted by Belay's own update (I4). The Phase
+5 checklist's sections 12 and 14 answer them.
 
 Belay's consequence: debug builds carry the Pixel test (`ArchivalTest`, switched over adb by
 `DebugArchivalReceiver`; release builds contain none of it, and CI checks the release APK's manifest
-and classes). For a time box, an hour unless asked, it names Belay in Google Messages' configuration
+and classes). For a time box, an hour unless asked, and never while texts are on, it names Belay in Google Messages' configuration
 (keeping any other key), holds `READ_SMS` by policy (DeviceOwnerSetup plans it like a tied permission:
 denied by policy otherwise, so the dialer role can't grant it), and enables the service the docs
 describe and a receiver for the same action. Each update keeps only when it came, how, its extras'
@@ -2837,9 +2859,10 @@ of it, then the service, then `READ_SMS`, last (that restarts Belay, L7). "Relea
 (K3). An answer of `result=0` is Android's default, both for a build with no switch and for a switch
 whose process died before it answered (`goAsync`), so the script then asks for `status`: only no
 answer again means no switch; otherwise it goes on only if the test says it's off with
-`messages_archival` not set (the second bypass audit's C1). The test runs with calls off, since the dialer role would hold the app-op anyway. For texts
-themselves: the archival service must take an update as a hint and read only one message's URI,
-since any app can start it.
+`messages_archival` not set (the second bypass audit's C1). The test runs with calls off, since the dialer role would hold the app-op anyway. Texts
+themselves, built since, take an update as only a hint, since any app can start the service:
+Belay reads nothing an update carries, and each step reads the store past where it got to
+(`TextsStep`, `TextsReader`).
 
 ## Off belay (Phase 11)
 
