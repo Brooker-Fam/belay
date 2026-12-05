@@ -42,6 +42,9 @@ import family.brooker.belay.core.network.WireNetworkDay
 import family.brooker.belay.core.screentime.ScreenTimeState
 import family.brooker.belay.core.screentime.UsageLedger
 import family.brooker.belay.core.screentime.WireUsageDay
+import family.brooker.belay.core.texts.TextsState
+import family.brooker.belay.core.texts.WireTextAlert
+import family.brooker.belay.core.texts.WireTextStat
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.KSerializer
@@ -102,6 +105,20 @@ class AgentStore internal constructor(private val db: BelayDatabase, private val
     data class MobileDataWrite(
         val state: MobileDataState?,
         val days: List<WireMobileDataDay> = emptyList(),
+        val dropUnsent: Boolean = false,
+    )
+
+    /**
+     * Phase 5's texts: what an enforcement step does with texts' row. [state] null: the row goes
+     * (texts are off), and with [dropUnsent] every unsent count and alert too. [stats]: queued for
+     * `POST /texts`, each in place of an unsent count of the same day and person; [alerts] queued
+     * by id; [told]: their lines of "What Belay told your parent".
+     */
+    data class TextsWrite(
+        val state: TextsState?,
+        val stats: List<WireTextStat> = emptyList(),
+        val alerts: List<WireTextAlert> = emptyList(),
+        val told: List<ToldEntry> = emptyList(),
         val dropUnsent: Boolean = false,
     )
 
@@ -258,6 +275,13 @@ class AgentStore internal constructor(private val db: BelayDatabase, private val
     /** Phase 13: the mobile data days' JSON (WireMobileDataDays), in [ids] order. */
     fun mobileDataPayloads(ids: List<Long>): List<String> = payloads(ids, OutboxRow.TYPE_MOBILE_DATA)
 
+    /** Phase 5's texts: the counts' and the alerts' JSON (WireTextStats, WireTextAlerts), each in [ids] order. */
+    fun textsPayloads(ids: List<Long>): Pair<List<String>, List<String>> {
+        val rows = ids.chunked(CHUNK).flatMap { outbox.textPayloads(it) }.sortedBy { it.id }
+        return rows.filter { it.type == OutboxRow.TYPE_TEXT_STAT }.map { it.payload } to
+            rows.filter { it.type == OutboxRow.TYPE_TEXT_ALERT }.map { it.payload }
+    }
+
     private fun payloads(ids: List<Long>, type: String): List<String> =
         ids.chunked(CHUNK).flatMap { outbox.payloads(it, type) }.sortedBy { it.id }.map { it.payload }
 
@@ -312,6 +336,9 @@ class AgentStore internal constructor(private val db: BelayDatabase, private val
 
     /** Phase 13: mobile data days waiting to be sent. */
     fun pendingMobileDataCount(): Int = outbox.pendingMobileDataCount()
+
+    /** Phase 5's texts: counts and alerts waiting to be sent. */
+    fun pendingTextsCount(): Int = outbox.pendingTextsCount()
 
     val pendingCountFlow: Flow<Int> get() = outbox.pendingCountFlow()
 
@@ -374,12 +401,14 @@ class AgentStore internal constructor(private val db: BelayDatabase, private val
         calls: CallsWrite? = null,
         network: NetworkWrite? = null,
         mobileData: MobileDataWrite? = null,
+        texts: TextsWrite? = null,
     ) {
         db.runInTransaction {
             if (location != null) writeLocation(location, at)
             if (calls != null) writeCalls(calls, at)
             if (network != null) writeNetwork(network, at)
             if (mobileData != null) writeMobileData(mobileData, at)
+            if (texts != null) writeTexts(texts, at)
             if (applied != null) {
                 enforcement.setEnforcement(EnforcementRow(applied = json.encodeToString(Applied.serializer(), applied), updatedAt = at))
             }
@@ -560,6 +589,49 @@ class AgentStore internal constructor(private val db: BelayDatabase, private val
 
     /** Phase 13: mobile data's state; null while nothing is Wi-Fi only or measured (no row). */
     fun mobileDataState(): MobileDataState? = enforcement.mobileData()?.let { decode(it.state, MobileDataState.serializer()) }
+
+    /** Phase 5's texts, inside commitEnforcement's transaction. */
+    private fun writeTexts(write: TextsWrite, at: Long) {
+        val state = write.state
+        if (state == null) {
+            enforcement.clearTexts()
+        } else {
+            enforcement.setTexts(TextsRow(state = json.encodeToString(TextsState.serializer(), state), updatedAt = at))
+        }
+        if (write.dropUnsent) {
+            val dropped = outbox.deleteAllPendingTexts()
+            if (dropped > 0) Log.i(Agent.TAG, "texts: off, so $dropped unsent counts and alerts are deleted")
+        }
+        write.stats.forEach { outbox.deletePendingTextStat(textStatPrefix(it)) }
+        val queued = write.stats.map {
+            OutboxRow(
+                type = OutboxRow.TYPE_TEXT_STAT,
+                itemId = textStatPrefix(it) + at,
+                packageName = null,
+                payload = Wire.json.encodeToString(WireTextStat.serializer(), it),
+                createdAt = at,
+            )
+        } + write.alerts.map {
+            OutboxRow(
+                type = OutboxRow.TYPE_TEXT_ALERT,
+                itemId = "text_alert:${it.id}",
+                packageName = null,
+                payload = Wire.json.encodeToString(WireTextAlert.serializer(), it),
+                createdAt = at,
+            )
+        }
+        if (queued.isNotEmpty()) {
+            outbox.insert(queued)
+            outbox.capPendingTexts(OutboxPolicy.MAX_PENDING_TEXTS)
+        }
+        if (write.told.isNotEmpty()) {
+            enforcement.upsertTold(write.told.map { ToldRow(it.id, Told.lastAt(it), json.encodeToString(ToldEntry.serializer(), it)) })
+            enforcement.pruneTold(Told.keepFrom(at))
+        }
+    }
+
+    /** Phase 5's texts: their state on the phone; null while texts are off (no row). */
+    fun textsState(): TextsState? = enforcement.texts()?.let { decode(it.state, TextsState.serializer()) }
 
     // Phase 3: network logging.
 
@@ -795,6 +867,12 @@ class AgentStore internal constructor(private val db: BelayDatabase, private val
 
         /** Phase 13: the start of a mobile data day's outbox item id: the day, so a newer report replaces it (the server keeps one per day). */
         fun mobileDataPrefix(day: String): String = "mobile_data:$day:"
+
+        /**
+         * Phase 5's texts: the start of a day's count's outbox item id: the day and the contact (or the
+         * number), so a newer count replaces it (the server keeps one per day and person).
+         */
+        fun textStatPrefix(stat: WireTextStat): String = "text_stat:${stat.day}:" + (stat.contactId?.let { "c:$it" } ?: "n:${stat.number}") + ":"
 
         /** Well under SQLite's limit on bound parameters. */
         private const val CHUNK = 500

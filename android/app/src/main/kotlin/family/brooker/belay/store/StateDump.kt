@@ -1,7 +1,9 @@
 package family.brooker.belay.store
 
+import android.Manifest
 import android.app.admin.DevicePolicyManager
 import android.content.Context
+import android.content.pm.PackageManager
 import family.brooker.belay.DeviceOwnerSetup
 import family.brooker.belay.calls.CallFlow
 import family.brooker.belay.calls.Dialer
@@ -18,7 +20,9 @@ import family.brooker.belay.core.location.WireLocationStatus
 import family.brooker.belay.core.mobiledata.WireMobileDataStatus
 import family.brooker.belay.core.screentime.WireNetworkLogStatus
 import family.brooker.belay.core.screentime.WireScreenTimeStatus
+import family.brooker.belay.core.texts.WireTextsStatus
 import family.brooker.belay.settings.Connection
+import family.brooker.belay.texts.TextsArchival
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -41,7 +45,9 @@ import kotlinx.serialization.json.putJsonObject
  * days, and how many private websites the policy lists, as counts, never a name, and (Phase 13)
  * the Wi-Fi-only apps, as the policy lists them, as Belay last asked Android and as Android has
  * them (getMeteredDataDisabledPackages), and mobile data use's uploads, never how much an app used,
- * and (Phase 12) the caregivers the kid's screens list, and who set the pause, as they name them.
+ * and (Phase 12) the caregivers the kid's screens list, and who set the pause, as they name them,
+ * and (Phase 5's texts) Google Messages' archival setup and where Belay got to in the stores, as
+ * counts and ids, never a number or a word of a text.
  * Debug builds write it after every step (DebugTools.afterStep), for android/scripts/ci-emulator-test.sh.
  */
 object StateDump {
@@ -206,6 +212,30 @@ object StateDump {
             put("so_far_counted_to", mobileData?.uploads?.lastAt)
             put("days_sent_complete", JsonArray(mobileData?.uploads?.complete.orEmpty().map(::JsonPrimitive)))
             put("unsent", store.pendingMobileDataCount())
+        }
+        // Phase 5's texts: Google Messages' archival setup, READ_SMS, where Belay got to in each store and
+        // what it keeps, as counts, ids and times: never a number, a contact or a word of a text.
+        val texts = store.textsState()
+        putJsonObject("texts") {
+            put("on", store.policy()?.texts != null)
+            put("tier", store.policy()?.texts?.level)
+            put("google_messages", TextsArchival.installed(context))
+            put("google_messages_texting_app", runCatching { TextsArchival.isTextingApp(context) }.getOrNull())
+            put("archival_named", TextsArchival.named(context))
+            put("components_on", TextsArchival.componentsOn(context))
+            put("read_sms", context.checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED)
+            texts?.report?.let { put("report", Json.encodeToJsonElement(WireTextsStatus.serializer(), it)) }
+            put("started", texts?.started == true)
+            put("since", texts?.since)
+            put("sms_last", texts?.sms?.last)
+            put("sms_gaps", texts?.sms?.gaps?.size ?: 0)
+            put("mms_last", texts?.mms?.last)
+            put("mms_gaps", texts?.mms?.gaps?.size ?: 0)
+            put("known", texts?.known?.size ?: 0)
+            put("counts", texts?.counts?.size ?: 0)
+            put("alerts_today", texts?.alertsToday ?: 0)
+            put("card_988_at", texts?.card988At)
+            put("unsent", store.pendingTextsCount())
         }
         // Phase 12: the caregivers the kid's screens list now (core's kid.Caregivers, by this phone's own
         // clock): each name as the kid reads it, until when, and what they may see and do.

@@ -51,6 +51,7 @@ import family.brooker.belay.store.StateDump
 import family.brooker.belay.sync.PolicyPoll
 import family.brooker.belay.sync.Sync
 import family.brooker.belay.sync.SyncWork
+import family.brooker.belay.texts.TextsWatcher
 import family.brooker.belay.update.AgentUpdater
 import family.brooker.belay.work.WatchdogWorker
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -161,6 +162,12 @@ enum class Trigger(
 
     /** Phase 2: a proxy was set on the phone's network, or taken off (PolicyPoll's network callback). */
     PROXY_CHANGED("network proxy changed", false, setup = false),
+
+    /**
+     * Phase 5's texts: Android's message store changed, Google Messages sent its archival update, or a
+     * step left texts waiting (texts/TextsWatcher.kt).
+     */
+    TEXTS("texts changed", false, setup = false),
 }
 
 /** Everything the main screen shows from the agent's last step. */
@@ -283,6 +290,10 @@ object Agent {
             AgentUpdater.offered(app, enforcement.view.policy?.agentUpdate)
             // Phase 3: screen time is read every minute the screen is on, while the policy has it.
             ScreenWatcher.want(app, enforcement.view.policy?.screenTime != null)
+            // Phase 5's texts: Android's message store is watched while the policy has texts on, and a
+            // step that left texts waiting brings another.
+            TextsWatcher.want(app, enforcement.view.policy?.texts != null)
+            if (enforcement.textsMore) TextsWatcher.changed(app)
             sharing = store.locationState()?.help != null
             // Phase 5: calls decide from what this step applied, until the next one.
             CallsGate.publish(DebugTools.policyOverride ?: store.policy(), store.callsState())

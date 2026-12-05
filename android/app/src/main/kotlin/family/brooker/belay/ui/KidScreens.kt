@@ -145,6 +145,28 @@ internal fun EmergencyCard(numbers: List<WireParentNumber>, actions: KidActions)
     }
 }
 
+/**
+ * Phase 5's texts: 988's card, on Home for a day after a text the kid sent may be about hurting
+ * themselves (core's TextsWork.card988Showing), whatever the family chose about telling a parent.
+ * It never quotes the text, and it says whether a parent is told ([told]: the policy's
+ * texts.selfHarmAlerts).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun Card988(told: Boolean, actions: KidActions) {
+    var failed by remember { mutableStateOf(false) }
+    KidCard(stringResource(R.string.texts_988_title)) {
+        Text(stringResource(R.string.texts_988_card_text), style = MaterialTheme.typography.bodyLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { failed = !actions.call(NUMBER_988) }) { Text(stringResource(R.string.emergency_call_988)) }
+            OutlinedButton(onClick = { failed = !actions.text(NUMBER_988) }) { Text(stringResource(R.string.emergency_text_988)) }
+        }
+        Text(stringResource(R.string.texts_988_card_why), style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(if (told) R.string.texts_988_card_told else R.string.texts_988_card_not_told), style = MaterialTheme.typography.bodySmall)
+        if (failed) Text(stringResource(R.string.emergency_no_app), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
 /** A row that opens another of Belay's screens. */
 @Composable
 internal fun NavRow(title: String, onClick: () -> Unit) {

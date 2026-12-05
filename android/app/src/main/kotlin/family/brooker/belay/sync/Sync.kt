@@ -16,8 +16,10 @@ import family.brooker.belay.core.PolicyTooLarge
 import family.brooker.belay.core.SyncPolicy
 import family.brooker.belay.core.Verdict
 import family.brooker.belay.core.WirePolicy
+import family.brooker.belay.core.calls.CallContacts
 import family.brooker.belay.core.network.Domains
 import family.brooker.belay.core.network.NetworkDigest
+import family.brooker.belay.core.texts.TextsWork
 import family.brooker.belay.enroll.Enroller
 import family.brooker.belay.health.DeviceStatus
 import family.brooker.belay.health.HealthReader
@@ -261,10 +263,11 @@ private class SyncRun(private val app: Context) {
      * Sends what waits, strictly in order (OutboxDrain): the server applies events and
      * inventories as they arrive. Usage days (Phase 3) go in a lane of their own after it,
      * fixes and place events (Phase 4) in a third, call records (Phase 5) in a fourth, network
-     * days (Phase 3's network logging) in a fifth, and mobile data days (Phase 13) in a sixth, so a
-     * server without `POST /usage`, `POST /locations`, `POST /calls`, `POST /network` or
-     * `POST /mobile-data` yet (it answers 404, which waits and tries again) holds back nothing
-     * else. Returns false if the server disconnected the phone.
+     * days (Phase 3's network logging) in a fifth, mobile data days (Phase 13) in a sixth, and
+     * texts' counts and alerts (Phase 5's texts) in a seventh, so a server without `POST /usage`,
+     * `POST /locations`, `POST /calls`, `POST /network`, `POST /mobile-data` or `POST /texts` yet
+     * (it answers 404, which waits and tries again) holds back nothing else. Returns false if the
+     * server disconnected the phone.
      */
     private fun drain(api: DeviceApi, token: String): Boolean {
         val queue = store.queue()
@@ -312,6 +315,7 @@ private class SyncRun(private val app: Context) {
             OutboxType.CALL -> "call records"
             OutboxType.NETWORK -> "network days"
             OutboxType.MOBILE_DATA -> "mobile data days"
+            OutboxType.TEXT_STAT, OutboxType.TEXT_ALERT -> "text counts and alerts"
             else -> "items"
         }
         if (result.sent.isNotEmpty()) Log.i(Agent.TAG, "sent ${result.sent.size} $what in ${result.requests} requests")
@@ -347,6 +351,8 @@ private class SyncRun(private val app: Context) {
         OutboxRow.TYPE_CALL -> OutboxType.CALL
         OutboxRow.TYPE_NETWORK -> OutboxType.NETWORK
         OutboxRow.TYPE_MOBILE_DATA -> OutboxType.MOBILE_DATA
+        OutboxRow.TYPE_TEXT_STAT -> OutboxType.TEXT_STAT
+        OutboxRow.TYPE_TEXT_ALERT -> OutboxType.TEXT_ALERT
         else -> OutboxType.EVENT
     }
 
@@ -401,6 +407,22 @@ private class SyncRun(private val app: Context) {
                 val payloads = store.mobileDataPayloads(ids)
                 if (payloads.isEmpty()) return Verdict.Sent
                 api.mobileData(token, payloads)
+            }
+            OutboxType.TEXT_STAT, OutboxType.TEXT_ALERT -> {
+                // Phase 5's texts. Gone when texts went off, or a newer count of the same day and person
+                // replaced one, meanwhile. Each goes as the policy allows now (core's TextsWork.sendable):
+                // nothing once texts are off or about a number made private since, no line below tier 3.
+                val policy = store.policy()
+                val private = CallContacts.private(policy)
+                val (queuedStats, queuedAlerts) = store.textsPayloads(ids)
+                val stats = queuedStats.mapNotNull { TextsWork.sendableStat(it, policy?.texts, private) }
+                val alerts = queuedAlerts.mapNotNull { TextsWork.sendableAlert(it, policy?.texts, private) }
+                if (stats.isEmpty() && alerts.isEmpty()) {
+                    // None of them may go now: deleted, never sent.
+                    store.markSent(ids, System.currentTimeMillis())
+                    return Verdict.Sent
+                }
+                api.texts(token, stats, alerts)
             }
         }
         return when (answer) {

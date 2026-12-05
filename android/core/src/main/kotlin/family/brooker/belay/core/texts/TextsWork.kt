@@ -1,10 +1,12 @@
 package family.brooker.belay.core.texts
 
+import family.brooker.belay.core.Wire
 import family.brooker.belay.core.calls.CallContacts
 import family.brooker.belay.core.calls.EmergencyNumbers
 import family.brooker.belay.core.calls.WireContact
 import family.brooker.belay.core.location.ToldEntry
 import family.brooker.belay.core.location.ToldKind
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import java.time.Instant
 import java.time.LocalDate
@@ -146,8 +148,10 @@ object TextsWork {
     }
 
     /** Whether the kid's screen shows 988's card now. */
-    fun card988Showing(state: TextsState?, now: Long): Boolean =
-        state?.card988At?.let { now - it in 0 until CARD_988_SHOWS_MS } == true
+    fun card988Showing(state: TextsState?, now: Long): Boolean = card988Showing(state?.card988At, now)
+
+    /** Whether the kid's screen shows 988's card now, when it last showed at [at] (TextsState.card988At). */
+    fun card988Showing(at: Long?, now: Long): Boolean = at?.let { now - it in 0 until CARD_988_SHOWS_MS } == true
 
     /**
      * Looks at [rows] (each store's messages past its cursor, and the ones in its gaps, as the store
@@ -318,4 +322,28 @@ object TextsWork {
     /** A day's counts as they may go now: none once texts are off, or for a number made private since. */
     fun sendable(stat: WireTextStat, texts: WireTexts?, privateNumbers: Set<String>): WireTextStat? =
         stat.takeIf { texts != null && (it.number == null || it.number !in privateNumbers) }
+
+    /**
+     * A queued count's JSON (the outbox keeps what was made then) as it may go now ([sendable]); null
+     * for one that may not go, or that can't be read.
+     */
+    fun sendableStat(payload: String, texts: WireTexts?, privateNumbers: Set<String>): String? {
+        val stat = decode(payload, WireTextStat.serializer()) ?: return null
+        val now = sendable(stat, texts, privateNumbers) ?: return null
+        return if (now == stat) payload else Wire.json.encodeToString(WireTextStat.serializer(), now)
+    }
+
+    /** A queued alert's JSON as it may go now ([sendable]): without its line below tier 3; null for one that may not go, or that can't be read. */
+    fun sendableAlert(payload: String, texts: WireTexts?, privateNumbers: Set<String>): String? {
+        val alert = decode(payload, WireTextAlert.serializer()) ?: return null
+        val now = sendable(alert, texts, privateNumbers) ?: return null
+        return if (now == alert) payload else Wire.json.encodeToString(WireTextAlert.serializer(), now)
+    }
+
+    private fun <T> decode(payload: String, serializer: KSerializer<T>): T? = try {
+        Wire.json.decodeFromString(serializer, payload)
+    } catch (e: IllegalArgumentException) {
+        // kotlinx's SerializationException is one: Belay wrote it, so it never goes rather than as something else.
+        null
+    }
 }

@@ -14,9 +14,11 @@ import java.time.format.DateTimeParseException
  * goes after the fix it names. Call records have a fourth (`POST /calls`, idempotent by id), so a
  * server from before Phase 5 (404, tried again later) holds back nothing else. Network days (Phase 3's
  * network logging) have a fifth (`POST /network`, each day replacing the server's), and mobile data
- * days (Phase 13) a sixth (`POST /mobile-data`, each day replacing the server's).
+ * days (Phase 13) a sixth (`POST /mobile-data`, each day replacing the server's). Phase 5's texts
+ * have a seventh: a day's counts with one person (a newer one replaces it) and alerts (idempotent by
+ * id) share `POST /texts`, like fixes and place events.
  */
-enum class OutboxType { EVENT, SNAPSHOT, REQUEST, USAGE, FIX, PLACE_EVENT, CALL, NETWORK, MOBILE_DATA }
+enum class OutboxType { EVENT, SNAPSHOT, REQUEST, USAGE, FIX, PLACE_EVENT, CALL, NETWORK, MOBILE_DATA, TEXT_STAT, TEXT_ALERT }
 
 /**
  * One item waiting to be sent. [id]s grow in the order the agent made the items, and
@@ -125,6 +127,18 @@ object OutboxPolicy {
     /** Unsent mobile data days kept: one per day (a newer report of a day replaces it), the newest. */
     const val MAX_PENDING_MOBILE_DATA = 31
 
+    /** Phase 5's texts: well under the server's 128 KB limit for `POST /api/v1/texts`. */
+    const val MAX_TEXTS_BODY_BYTES = 96 * 1024
+
+    /** `{"stats":[`, `],"alerts":[` and `]}` around the two comma-separated lists. */
+    const val TEXTS_WRAPPER_BYTES = 24
+
+    /** The server takes at most 500 counts and 200 alerts in one request: 200 in all is always within both. */
+    const val MAX_TEXTS_PER_REQUEST = 200
+
+    /** Unsent counts and alerts kept, the newest; older ones give way (weeks offline). */
+    const val MAX_PENDING_TEXTS = 2000
+
     /**
      * The lanes the outbox is sent in: everything in order, then usage on its own (Phase 3), then
      * fixes and place events (Phase 4), then call records (Phase 5), then network days (Phase 3's
@@ -137,11 +151,16 @@ object OutboxPolicy {
         OutboxType.CALL -> 3
         OutboxType.NETWORK -> 4
         OutboxType.MOBILE_DATA -> 5
+        OutboxType.TEXT_STAT, OutboxType.TEXT_ALERT -> 6
         else -> 0
     }
 
-    /** Fixes and place events go in the same request; every other type in requests of its own. */
-    private fun batchKind(type: OutboxType): OutboxType = if (type == OutboxType.PLACE_EVENT) OutboxType.FIX else type
+    /** Fixes and place events go in the same request, and so do texts' counts and alerts; every other type in requests of its own. */
+    private fun batchKind(type: OutboxType): OutboxType = when (type) {
+        OutboxType.PLACE_EVENT -> OutboxType.FIX
+        OutboxType.TEXT_ALERT -> OutboxType.TEXT_STAT
+        else -> type
+    }
 
     const val BACKOFF_FIRST_MS = 30_000L
     const val BACKOFF_MAX_MS = 60L * 60 * 1000
@@ -230,6 +249,7 @@ object OutboxPolicy {
             OutboxType.CALL -> MAX_CALLS_PER_REQUEST
             OutboxType.NETWORK -> MAX_NETWORK_DAYS_PER_REQUEST
             OutboxType.MOBILE_DATA -> MAX_MOBILE_DATA_DAYS_PER_REQUEST
+            OutboxType.TEXT_STAT -> MAX_TEXTS_PER_REQUEST
             else -> WireLimits.MAX_REQUESTS_PER_REQUEST
         }
         val byteLimit = maxBytes ?: when (type) {
@@ -239,6 +259,7 @@ object OutboxPolicy {
             OutboxType.CALL -> MAX_CALLS_BODY_BYTES
             OutboxType.NETWORK -> MAX_NETWORK_BODY_BYTES
             OutboxType.MOBILE_DATA -> MAX_MOBILE_DATA_BODY_BYTES
+            OutboxType.TEXT_STAT -> MAX_TEXTS_BODY_BYTES
             else -> MAX_REQUESTS_BODY_BYTES
         }
         var count = 0
@@ -249,6 +270,7 @@ object OutboxPolicy {
             OutboxType.CALL -> CALLS_WRAPPER_BYTES
             OutboxType.NETWORK -> NETWORK_WRAPPER_BYTES
             OutboxType.MOBILE_DATA -> MOBILE_DATA_WRAPPER_BYTES
+            OutboxType.TEXT_STAT -> TEXTS_WRAPPER_BYTES
             else -> REQUESTS_WRAPPER_BYTES
         }.toLong()
         while (from + count < queue.size && count < maxCount) {

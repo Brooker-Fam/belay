@@ -32,6 +32,7 @@ import family.brooker.belay.archival.UriRead
 import family.brooker.belay.calls.Dialer
 import family.brooker.belay.core.DataCategory
 import family.brooker.belay.service.ManagedNotice
+import family.brooker.belay.store.AgentStore
 import family.brooker.belay.ui.KidWords
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -54,8 +55,10 @@ import java.util.concurrent.TimeUnit
  * - Google Messages' managed configuration gets `messages_archival` = Belay's package name
  *   (setApplicationRestrictions, keeping any other key). Android 17 then grants Belay the
  *   restricted-messages app-op while Google Messages is the SMS app (RcsArchivalAppTracker).
- * - Belay holds READ_SMS, granted by policy: DeviceOwnerSetup's plan wants it only while the test is
- *   on, and denies it by policy otherwise. An adb install allowlists it (platform notes I4).
+ * - Belay holds READ_SMS, granted by policy: DeviceOwnerSetup's plan wants it only while the test (or
+ *   Phase 5's texts) is on, and denies it by policy otherwise. An adb install allowlists it (platform
+ *   notes I4). The test starts only with texts off, which name Belay the same way (texts/TextsArchival),
+ *   and a stop while texts are on leaves Google Messages naming Belay for them.
  * - The archival service, and a receiver for the same update (the docs call it a broadcast too),
  *   are enabled; the manifest has them disabled.
  *
@@ -244,6 +247,8 @@ object ArchivalTest {
         val pkg = app.packageName
         if (!dpm.isDeviceOwnerApp(pkg)) return Answer(false, "Belay isn't the device owner.")
         if (googleMessages(app) == null) return Answer(false, "Google Messages isn't installed.")
+        // Phase 5's texts name Belay the same way, for real: the test counts updates only with texts off.
+        if (textsOn(app)) return Answer(false, "Texts are on in the family's policy, so Belay is Google Messages' archival app already. Turn texts off to run the test.")
         val now = System.currentTimeMillis()
         // First: from here on a step's permission plan wants READ_SMS (DeviceOwnerSetup), so none takes it.
         save(app, ArchivalLog.start(state(app), now, minutes))
@@ -276,8 +281,10 @@ object ArchivalTest {
         val pkg = app.packageName
         val owner = dpm.isDeviceOwnerApp(pkg)
         val problems = mutableListOf<String>()
+        // Texts turned on while the test was on (Phase 5) keep Google Messages naming Belay, and READ_SMS.
+        val texts = textsOn(app)
         // First: Google Messages stops naming Belay.
-        if (owner) {
+        if (owner && !texts) {
             try {
                 config(dpm, DeviceOwnerSetup.admin(app), pkg, on = false)
             } catch (e: RuntimeException) {
@@ -293,6 +300,7 @@ object ArchivalTest {
         views(app, state)
         Log.i(Agent.TAG, "archival test: off (${why.name.lowercase()})")
         val readSms = when {
+            texts -> "; texts are on, so Google Messages still names Belay, and Belay keeps READ_SMS, for them"
             !granted(app) -> ""
             owner && why != ArchivalStop.RELEASED -> "; READ_SMS is denied by policy next, and Android restarts Belay"
             else -> "; Belay still holds READ_SMS (uninstalling it takes it)"
@@ -390,6 +398,7 @@ object ArchivalTest {
                     }
                 }
             },
+            fact("texts") { "texts: " + if (textsOn(app)) "on" else "off" },
             fact("READ_SMS") { "READ_SMS: " + if (granted(app)) "granted" else "not granted" },
             "restricted messages: ${restrictedMessages(app)}",
             "Belay is the phone app: " + if (Dialer.isDialer(app)) "yes" else "no",
@@ -443,6 +452,9 @@ object ArchivalTest {
     }
 
     private fun granted(app: Context): Boolean = app.checkSelfPermission(READ_SMS) == PackageManager.PERMISSION_GRANTED
+
+    /** Whether the family's policy has Phase 5's texts on (the test policy, in an instrumented test). */
+    private fun textsOn(app: Context): Boolean = (DebugTools.policyOverride ?: AgentStore.get(app).policy())?.texts != null
 
     /** Nothing may escape the test's thread: an uncaught exception would crash Belay. */
     private inline fun safely(what: String, block: () -> Unit) {

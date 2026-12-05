@@ -561,7 +561,7 @@
 
     <!-- What Belay told your parent: from the phone's own record. -->
     <string name="told_intro">Every time Belay told your parent where this phone is, or about a possible danger in a text, in the last 30 days. Belay keeps this list itself, so nothing is left out.</string>
-    <string name="told_empty">Nothing yet. When your parent checks where this phone is, it shows up here.</string>
+    <string name="told_empty">Nothing yet. When your parent checks where this phone is, or Belay tells them about a text, it shows up here.</string>
     <string name="told_check">Your parent checked where this phone is.</string>
     <string name="told_check_via">Your parent checked where this phone is, using %1$s.</string>
     <string name="told_check_not_sent">Your parent asked where this phone is. Belay didn\'t send it.</string>
@@ -583,6 +583,22 @@
     <string name="text_kind_personal_info">your address, school or phone number, sent to someone who isn\'t a contact</string>
     <string name="text_kind_scam">a possible scam, like gift cards, codes or a prize</string>
     <string name="text_kind_bullying">possible bullying or a threat</string>
+    <!-- Phase 5's texts: 988's card, at once, when a text the kid sends may be about hurting
+         themselves (core's TextsWork), whatever the family chose about telling a parent. It never
+         quotes the text. On Home for a day, and as a notification (texts/TextsNotice.kt). -->
+    <string name="texts_988_title">988 is here for you</string>
+    <string name="texts_988_notice">If you\'re going through something hard, you don\'t have to handle it alone. You can call or text 988 any time. It\'s free and private.</string>
+    <string name="texts_988_card_text">If you\'re going through something hard, you don\'t have to handle it alone. You can call or text 988 any time, for yourself or a friend. It\'s free and private, and Belay never reads texts with 988.</string>
+    <string name="texts_988_card_why">Belay shows you this because a text you sent may be about hurting yourself.</string>
+    <string name="texts_988_card_told">Belay tells your parent it found that, but not what your text said.</string>
+    <string name="texts_988_card_not_told">Belay doesn\'t tell your parent about it.</string>
+    <string name="texts_channel_name">988 when you need it</string>
+    <string name="texts_channel_description">Shows 988\'s number when a text you send may be about hurting yourself.</string>
+    <!-- Google Messages' archival update starts Belay's service for a moment (texts/TextsArchivalService.kt). -->
+    <string name="texts_checking">Belay is checking for new texts.</string>
+    <!-- The managed notice's line while the family has texts on (ManagedNotice). -->
+    <string name="notice_texts_counted">Belay counts who you text, as your parent chose. It doesn\'t read your texts.</string>
+    <string name="notice_texts_read">Belay reads new texts on this phone for possible dangers, as your parent chose.</string>
 
     <!-- Phase 7: a quiet notice while the phone is paused, with "I need help". -->
     <string name="pause_notice_title">Paused by your parent</string>

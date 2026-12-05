@@ -56,13 +56,14 @@ jobs:
           cp android/fixture/build/outputs/apk/v1/debug/fixture-v1-debug.apk apks/
           cp android/fixture/build/outputs/apk/v2/debug/fixture-v2-debug.apk apks/
       # Debug-only parts (src/debug) must never reach a release build: not in its manifest (with
-      # Phase 5's archival test: its switch, service, receivers and READ_SMS), and not in its classes.
+      # Phase 5's archival test: its switch, service and receivers), and not in its classes. Texts'
+      # own archival service and receiver (texts/), and READ_SMS, are in every build.
       - name: The release build has no debug-only parts
         run: |
           apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
           aapt2="$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort | tail -n 1)"
           manifest="$("$aapt2" dump xmltree --file AndroidManifest.xml "$apk")"
-          if grep -qE 'DebugRecoveryReceiver|DEBUG_RECOVER|DebugUsageReceiver|DEBUG_UPLOAD_USAGE|DebugHelpReceiver|DEBUG_HELP|DebugArchivalReceiver|DEBUG_ARCHIVAL|Archival|GOOGLE_MESSAGES_ARCHIVAL_UPDATE|READ_SMS|WRITE_SMS|testOnly' <<<"$manifest"; then
+          if grep -qE 'DebugRecoveryReceiver|DEBUG_RECOVER|DebugUsageReceiver|DEBUG_UPLOAD_USAGE|DebugHelpReceiver|DEBUG_HELP|DebugArchivalReceiver|DEBUG_ARCHIVAL|\.Archival|testOnly' <<<"$manifest"; then
             echo "::error::The release APK's manifest has debug-only parts."
             exit 1
           fi

@@ -19,6 +19,7 @@ import family.brooker.belay.core.location.LocationsResponse
 import family.brooker.belay.core.mobiledata.MobileDataResponse
 import family.brooker.belay.core.network.NetworkResponse
 import family.brooker.belay.core.screentime.UsageResponse
+import family.brooker.belay.core.texts.TextsResponse
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import okhttp3.Call
@@ -102,6 +103,15 @@ class DeviceApi(private val origin: String, private val client: OkHttpClient = H
     /** Phase 13. [days] are WireMobileDataDays as queued, oldest first. */
     fun mobileData(token: String, days: List<String>): Answer<MobileDataResponse> =
         post("mobile-data", token, days.joinToString(",", prefix = "{\"days\":[", postfix = "]}"), MobileDataResponse.serializer())
+
+    /** Phase 5's texts. [stats] are WireTextStats and [alerts] WireTextAlerts as they may go now, oldest first. */
+    fun texts(token: String, stats: List<String>, alerts: List<String>): Answer<TextsResponse> =
+        post(
+            "texts",
+            token,
+            stats.joinToString(",", prefix = "{\"stats\":[", postfix = "],") + alerts.joinToString(",", prefix = "\"alerts\":[", postfix = "]}"),
+            TextsResponse.serializer(),
+        )
 
     /**
      * Phase 2, the long-poll: `GET /api/v1/policy?have=&wait=`. The server answers at once
