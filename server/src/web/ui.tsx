@@ -203,8 +203,15 @@ export const Layout: FC<PropsWithChildren<{ view: View; title: string; narrow?: 
         {view.parentName === null && <DoorMark />}
         {children}
       </main>
+      {/* Before signing in, no family is known: no timezone of theirs, and no times to read in it. */}
       <footer class={narrow ? "narrow" : undefined}>
-        Times are in {view.tz} ({offsetLabel(view.now, view.tz)}). Belay keeps this family's data on this server only.
+        {view.parentName !== null ? (
+          <>
+            Times are in {view.tz} ({offsetLabel(view.now, view.tz)}). Belay keeps this family's data on this server only.
+          </>
+        ) : (
+          "Belay keeps each family's data on this server only."
+        )}
         <LegalLinks view={view} />
       </footer>
     </body>
