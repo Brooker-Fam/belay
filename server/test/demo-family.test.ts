@@ -16,6 +16,7 @@ import { recentRequests } from "../src/family/requests.js";
 import { currentAgreement } from "../src/family/screentime/agreement.js";
 import { listStages, phoneRules, phoneStage } from "../src/family/screentime/rules.js";
 import { usageDays } from "../src/family/screentime/usage.js";
+import { listTextAlerts, textCounts, textSettings } from "../src/family/texts/store.js";
 import { setOpsOptions } from "../src/ops/options.js";
 import { getSettings } from "../src/settings.js";
 import { markDatabase } from "../demo/dir.js";
@@ -103,6 +104,20 @@ describe("the demo's family", () => {
     for (const d of days) expect(d.apps.filter((a) => games.has(a.package)).reduce((n, a) => n + a.minutes, 0), d.day).toBeLessThanOrEqual(105);
   });
 
+  it("has a week of texts at tier 2: counts with contacts, and alerts for a stranger's scam and a new number, without the words", () => {
+    expect(textSettings(t.db, seeded.deviceId)).toMatchObject({ enabled: true, via: "archival", tier: 2, selfHarmAlerts: true, dropped: 0 });
+    const counts = textCounts(t.db, seeded.deviceId, "2000-01-01");
+    expect(counts[0]?.contactName).toBe("Mia");
+    expect((counts[0]?.sent ?? 0) + (counts[0]?.received ?? 0)).toBeGreaterThan(40);
+    const alerts = listTextAlerts(t.db, seeded.deviceId);
+    expect(alerts.map((a) => a.category).sort()).toEqual(["scam", "unknown_contact", "unknown_contact"]);
+    for (const a of alerts) {
+      expect(a.line).toBeNull();
+      expect(a.contactId).toBeNull();
+      expect(a.number).toMatch(/^\+155555501\d\d$/);
+    }
+  });
+
   it("leaves location and network logging off, for a parent to turn on", () => {
     expect(locationSettings(t.db, seeded.deviceId)?.mode ?? "off").toBe("off");
     expect(networkSettings(t.db, seeded.deviceId)?.enabled ?? false).toBe(false);
@@ -110,7 +125,7 @@ describe("the demo's family", () => {
 
   it("was made through the device API with only what its schemas accept", () => {
     expect(sent.filter((s) => s.problem !== null)).toEqual([]);
-    expect(new Set(sent.map((s) => s.endpoint))).toEqual(new Set(["enroll", "checkin", "inventory", "events", "requests", "usage", "calls", "policy"]));
+    expect(new Set(sent.map((s) => s.endpoint))).toEqual(new Set(["enroll", "checkin", "inventory", "events", "requests", "usage", "calls", "texts", "policy"]));
   });
 
   it("leaves the phone with the rules the server has, applied", () => {
@@ -148,6 +163,7 @@ describe("the demo's family", () => {
       ["Agreement", `${base}/agreement`],
       ["Location and help", `${base}/location`],
       ["Calls", `${base}/calls`],
+      ["Texts", `${base}/texts`],
       ["Network", `${base}/network`],
       ["Mobile data", `${base}/mobile-data`],
       ["what's kept of a data category", `${base}/collection/apps`],

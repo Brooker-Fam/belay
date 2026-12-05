@@ -210,6 +210,8 @@ export const NUMBERS = {
   grandma: "+15555550102",
   coach: "+15555550103",
   mia: "+15555550104",
+  /** A friend from robotics, texting from a new number: not a contact. */
+  sam: "+15555550105",
   kid: "+15555550120",
   stranger: "+15555550177",
 } as const;

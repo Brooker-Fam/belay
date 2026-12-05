@@ -14,6 +14,7 @@ import {
   NetworkRequest,
   PolicyQuery,
   RequestsRequest,
+  TextsRequest,
   UsageRequest,
 } from "../src/device/schemas.js";
 import type { TestServer } from "./helpers.js";
@@ -29,6 +30,7 @@ const SCHEMAS: Record<string, z.ZodType> = {
   locations: LocationsRequest,
   network: NetworkRequest,
   "mobile-data": MobileDataRequest,
+  texts: TextsRequest,
 };
 
 export interface Sent {

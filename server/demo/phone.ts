@@ -14,7 +14,7 @@
  * (docs/demo.md says why).
  */
 import { randomUUID } from "node:crypto";
-import type { CallRecord, Device, Enforcement, Event, Package, Policy, Request, UsageDay } from "../src/device/schemas.js";
+import type { CallRecord, Device, Enforcement, Event, Package, Policy, Request, TextAlert, TextCategory, TextStat, UsageDay } from "../src/device/schemas.js";
 import { addDays, at, clockMinutes, dateIn, dayAt, dayClock, endOf, startOf, weekdayOf } from "../src/family/screentime/days.js";
 import { isValidTimeZone, zoned } from "../src/time.js";
 import { BELAY_APP, type DemoApp, KEPT_OPEN, NEVER_BLOCKED, packageOf } from "./family.js";
@@ -64,7 +64,7 @@ export interface PhoneState {
   lastBootAt: number;
   apps: Package[];
   /** Waiting to be sent, in the order made (docs/protocol.md, "Order"). */
-  outbox: { events: Event[]; requests: Request[]; usage: UsageDay[]; calls: CallRecord[] };
+  outbox: { events: Event[]; requests: Request[]; usage: UsageDay[]; calls: CallRecord[]; texts: TextsOutbox };
   /** The policy applied last, and when. */
   policy: Policy | null;
   appliedAt: number | null;
@@ -75,7 +75,20 @@ export interface PhoneState {
   usage: Record<string, UsageDay>;
   lastCheckinAt: number | null;
   lastInventoryAt: number | null;
+  /**
+   * Phase 5's texts, while they're on (deleted when they go off): the week's counts so far, and the
+   * numbers that aren't contacts and texted before. Never a text's words.
+   */
+  texts: { counts: TextStat[]; known: string[] } | null;
 }
+
+/** Texts' counts and alerts waiting to be sent (`POST /api/v1/texts`). */
+export interface TextsOutbox {
+  stats: TextStat[];
+  alerts: TextAlert[];
+}
+
+export const noTexts = (): TextsOutbox => ({ stats: [], alerts: [] });
 
 export function newPhoneState(opts: { now: number; bootCount: number; lastBootAt: number; apps: Package[] }): PhoneState {
   return {
@@ -85,7 +98,7 @@ export function newPhoneState(opts: { now: number; bootCount: number; lastBootAt
     bootCount: opts.bootCount,
     lastBootAt: opts.lastBootAt,
     apps: opts.apps,
-    outbox: { events: [], requests: [], usage: [], calls: [] },
+    outbox: { events: [], requests: [], usage: [], calls: [], texts: noTexts() },
     policy: null,
     appliedAt: null,
     results: [],
@@ -93,6 +106,7 @@ export function newPhoneState(opts: { now: number; bootCount: number; lastBootAt
     usage: {},
     lastCheckinAt: null,
     lastInventoryAt: null,
+    texts: null,
   };
 }
 
@@ -334,7 +348,7 @@ export class SimPhone {
     }
   }
 
-  /** Sends what waits in the outbox: app changes, the kid's requests, screen time and calls. */
+  /** Sends what waits in the outbox: app changes, the kid's requests, screen time, calls and texts. */
   async flush(): Promise<void> {
     await this.sendEvents();
     const { outbox } = this.state;
@@ -357,6 +371,16 @@ export class SimPhone {
       const batch = outbox.calls.slice(0, 500);
       await this.call("POST", "/api/v1/calls", { calls: batch });
       outbox.calls.splice(0, batch.length);
+      this.save(this.state);
+    }
+    // Texts only while they're on.
+    if (!this.state.policy?.texts) outbox.texts = noTexts();
+    if (outbox.texts.stats.length || outbox.texts.alerts.length) {
+      const stats = outbox.texts.stats.slice(0, 500);
+      const alerts = outbox.texts.alerts.slice(0, 200);
+      await this.call("POST", "/api/v1/texts", { stats, alerts });
+      outbox.texts.stats.splice(0, stats.length);
+      outbox.texts.alerts.splice(0, alerts.length);
       this.save(this.state);
     }
   }
@@ -412,9 +436,14 @@ export class SimPhone {
     // Days not sent yet are dropped when measuring goes off, and calls not sent when recording does.
     if (!policy.screen_time?.measure) this.state.outbox.usage = [];
     if (!policy.calls?.log) this.state.outbox.calls = [];
+    // Texts off: the phone deletes all it kept about them.
+    if (!policy.texts) {
+      this.state.outbox.texts = noTexts();
+      this.state.texts = null;
+    }
     this.save(this.state);
     const e = this.enforced(now);
-    const news = [...this.changes(before, e, first), ...this.wifiOnly(offBefore, policy), ...this.cannot(was, policy), ...this.caregivers(was, policy, now), ...ran];
+    const news = [...this.changes(before, e, first), ...this.wifiOnly(offBefore, policy), ...this.cannot(was, policy), ...this.caregivers(was, policy, now), ...this.textsNews(was, policy), ...ran];
     this.held = { suspended: e.suspended, schedule: e.schedule?.id ?? null };
     if (answered.length) news.push(`${this.kid()} sees your answer: ${answered.join("; ")}`);
     // A new version can change nothing the phone shows: a lock's result, reported, leaves the rules, say.
@@ -444,6 +473,14 @@ export class SimPhone {
     if (off.length) words.push(`${names(off)} can't use mobile data now (Wi-Fi only)`);
     if (back.length) words.push(`${names(back)} can use mobile data again`);
     return words;
+  }
+
+  /** Phase 5: what Belay sends about texts, as the kid's "What your parent can see" lists it. */
+  private textsNews(was: Policy | null, policy: Policy): string[] {
+    const tier = (p: Policy | null) => p?.texts?.tier ?? 0;
+    if (tier(was) === tier(policy)) return [];
+    const what = ["no texts: Belay reads none", "who they text and when", "alerts about possible dangers in texts", "alerts with the one message"][tier(policy)] ?? "";
+    return [`${this.kid()} sees what you can see about texts now: ${what}`];
   }
 
   /** Phase 12: the kid's screen always lists who else a parent let look after the phone. */
@@ -592,6 +629,7 @@ export class SimPhone {
       mobile_data: this.keptOffMobileData(policy),
       location: location ? { permission: true, location_on: true, last_fix_at: null, problem: SAYS.noGps } : null,
       calls: policy.calls ? { dialer: true, problem: null } : null,
+      texts: policy.texts ? { reading: true, via: "archival", problem: null } : null,
     };
   }
 
@@ -710,6 +748,44 @@ export class SimPhone {
       outcome: call.outcome,
       reason: call.reason ?? null,
     });
+    this.save(this.state);
+  }
+
+  /**
+   * A text, as Belay on the phone takes it while texts are on (core's TextsWork, simplified): counted
+   * for its day with the contact, or the number of someone who isn't one; a first text from a number
+   * that isn't a contact's is an alert at every tier; and from tier 2, each possible danger in it
+   * ([kinds]: the demo has no rules, so it says which), with the one message at tier 3. Made-up 555
+   * numbers only: the real phone never reads 911, 988 or a short number, whatever the policy says.
+   */
+  recordText(text: { at: number; direction: "in" | "out"; number: string; words?: string; kinds?: TextCategory[] }): void {
+    const policy = this.state.policy;
+    const settings = policy?.texts;
+    if (!policy || !settings || !/^\+155555501\d\d$/.test(text.number)) return;
+    const seen = (this.state.texts ??= { counts: [], known: [] });
+    const contact = policy.contacts.find((c) => c.numbers.includes(text.number));
+    const who = { contact_id: contact?.id ?? null, number: contact ? null : text.number };
+    const day = dateIn(text.at, this.zone);
+    const same = (c: TextStat) => c.day === day && c.contact_id === who.contact_id && c.number === who.number;
+    const was = seen.counts.find(same) ?? { day, ...who, sent: 0, received: 0 };
+    const count = { ...was, [text.direction === "in" ? "received" : "sent"]: was[text.direction === "in" ? "received" : "sent"] + 1 };
+    // A week of counts, as the phone keeps them; the newest total takes the place of one not sent yet.
+    seen.counts = [...seen.counts.filter((c) => !same(c) && c.day >= addDays(day, -6)), count];
+    this.state.outbox.texts.stats = [...this.state.outbox.texts.stats.filter((c) => !same(c)), count];
+    const alert = (category: TextCategory, line: string | null) => {
+      const severity = category === "unknown_contact" ? "info" : category === "explicit_request" || category === "self_harm" ? "urgent" : "concern";
+      this.state.outbox.texts.alerts.push({ id: randomUUID(), at: text.at, category, severity, direction: text.direction, ...who, rules_version: 1, line });
+    };
+    if (text.direction === "in" && !contact && !seen.known.includes(text.number)) {
+      seen.known.push(text.number);
+      alert("unknown_contact", null);
+    }
+    if (settings.tier >= 2) {
+      for (const kind of text.kinds ?? []) {
+        if (kind === "self_harm" && !settings.self_harm_alerts) continue;
+        alert(kind, settings.tier >= 3 && kind !== "self_harm" ? (text.words ?? "").slice(0, 280) || null : null);
+      }
+    }
     this.save(this.state);
   }
 

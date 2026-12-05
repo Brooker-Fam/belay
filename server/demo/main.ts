@@ -27,7 +27,7 @@ import { createFamily, operatorFamily } from "../src/tenancy.js";
 import { isValidTimeZone, zoned } from "../src/time.js";
 import { DB_FILE, type DemoDir, NotADemoDir, PHONE_FILE, STATE_FILE, markDatabase, openDemoDir, readJson, writeJson } from "./dir.js";
 import { FALLBACK_ZONE, KID, PARENT, PHONE_NAME } from "./family.js";
-import { type PhoneState, SimPhone } from "./phone.js";
+import { type PhoneState, SimPhone, type TextsOutbox, noTexts } from "./phone.js";
 import { seedDemo } from "./seed.js";
 
 const USAGE = `npm run demo [-- [--port <port>] [--dir <directory>]]
@@ -128,7 +128,10 @@ function phoneStateOf(value: unknown): PhoneState | null {
     Array.isArray(s.outbox.requests) &&
     Array.isArray(s.outbox.usage) &&
     Array.isArray(s.outbox.calls);
-  return whole ? (s as PhoneState) : null;
+  if (!whole) return null;
+  // A demo from before texts kept nothing about them.
+  const outbox = s.outbox as Omit<PhoneState["outbox"], "texts"> & { texts?: TextsOutbox };
+  return { ...(s as PhoneState), outbox: { ...outbox, texts: outbox.texts ?? noTexts() }, texts: s.texts ?? null };
 }
 
 const clockOf = (zone: string) => () => {

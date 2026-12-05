@@ -16,6 +16,7 @@ import { createEnrollmentCode } from "../src/device/enroll.js";
 import type { Package, UsageDay } from "../src/device/schemas.js";
 import { markReviewed } from "../src/family/apps.js";
 import { putContact, setCalls } from "../src/family/calls/changes.js";
+import { setTexts } from "../src/family/texts/changes.js";
 import { changeFamilySettings, setKidNumber } from "../src/family/kidside-changes.js";
 import { type PolicyContext, answerRequest, protect } from "../src/family/policy.js";
 import { moveToStage, saveAgreement, saveStage, setPhoneSettings } from "../src/family/screentime/changes.js";
@@ -276,7 +277,10 @@ export async function seedDemo(opts: SeedOptions): Promise<Seeded> {
     setCalls(ctx(), deviceId, { enabled: true, mode: "contacts", unknown: "voicemail", withheld: "reject", outgoing: "contacts", quiet: true, log: true }, parent());
     for (const c of CONTACTS) putContact(ctx(), deviceId, { name: c.name, number: c.number, calls: true, texts: true, parent: c.parent }, parent());
     setKidNumber(ctx(), deviceId, NUMBERS.kid, parent());
-    clock += 5 * MINUTE;
+    clock += 2 * MINUTE;
+    // Texts at tier 2: who and when, and alerts that say what kind, never the words.
+    setTexts(ctx(), deviceId, { enabled: true, tier: 2, selfHarmAlerts: true }, parent());
+    clock += 3 * MINUTE;
     await phone.sync();
   });
   step(T(7, "19:30"), async () => {
@@ -338,6 +342,27 @@ export async function seedDemo(opts: SeedOptions): Promise<Seeded> {
     if (ago < 7) step(T(ago, "03:10"), () => phone.sendInventory());
   }
 
+  // ── Texts: an afternoon's back and forth with Mia, a few with Jordan, Grandma at the weekend ──
+  const texting: [ago: number, mia: number, jordan: number, grandma: number][] = [
+    [6, 6, 2, 0],
+    [5, 9, 3, 2],
+    [4, 4, 1, 0],
+    [3, 12, 2, 0],
+    [2, 7, 4, 0],
+    [1, 10, 2, 2],
+    [0, 5, 1, 0],
+  ];
+  for (const [ago, mia, jordan, grandma] of texting) {
+    onPhone(T(ago, "16:30"), () => {
+      const people: [string, number][] = [
+        [NUMBERS.mia, mia],
+        [NUMBERS.jordan, jordan],
+        [NUMBERS.grandma, grandma],
+      ];
+      for (const [number, n] of people) for (let i = 0; i < n; i++) phone.recordText({ at: clock - (n - i) * 2 * MINUTE, direction: i % 2 === 0 ? "out" : "in", number });
+    });
+  }
+
   // ── Six days ago: Trail Maps updates; a call with Grandma ─────────────
   onPhone(T(6, "15:40"), () => {
     phone.update(APPS.trailMaps.package, "3.2.0", 320);
@@ -379,7 +404,7 @@ export async function seedDemo(opts: SeedOptions): Promise<Seeded> {
     phone.update(APPS.lyricLoop.package, "2.13.0", 2130);
   });
 
-  // ── Three days ago: a restart; Clip Stream removed; a stranger's call ─
+  // ── Three days ago: a restart; Clip Stream removed; a stranger texts, then calls ─
   step(T(3, "07:31"), async () => {
     phone.reboot();
     await phone.flush();
@@ -388,6 +413,9 @@ export async function seedDemo(opts: SeedOptions): Promise<Seeded> {
   });
   onPhone(T(3, "16:20"), () => {
     phone.remove(APPS.clipStream.package);
+  });
+  onPhone(T(3, "16:41"), () => {
+    phone.recordText({ at: clock, direction: "in", number: NUMBERS.stranger, words: "Congrats!! You won a $500 gift card. Reply with your address to claim it", kinds: ["scam"] });
   });
   onPhone(T(3, "16:45"), () => {
     phone.recordCall({ at: clock, direction: "in", number: NUMBERS.stranger, seconds: 0, outcome: "voicemail", reason: "unknown" });
@@ -409,9 +437,13 @@ export async function seedDemo(opts: SeedOptions): Promise<Seeded> {
     phone.recordCall({ at: clock, direction: "in", number: NUMBERS.coach, seconds: 0, outcome: "missed" });
   });
 
-  // ── Yesterday: a withheld number; a chat app and more time, waiting ───
+  // ── Yesterday: a withheld number; a new number texts; a chat app and more time, waiting ─
   onPhone(T(1, "17:15"), () => {
     phone.recordCall({ at: clock, direction: "in", number: null, seconds: 0, outcome: "rejected", reason: "withheld" });
+  });
+  onPhone(T(1, "19:20"), () => {
+    phone.recordText({ at: clock - 4 * MINUTE, direction: "in", number: NUMBERS.sam, words: "hey it's Sam from robotics, this is my new number" });
+    phone.recordText({ at: clock, direction: "out", number: NUMBERS.sam, words: "hi Sam!" });
   });
   onPhone(T(1, "19:45"), () => {
     asked.lanternChat = phone.install(APPS.lanternChat);
