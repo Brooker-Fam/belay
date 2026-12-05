@@ -5,18 +5,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,15 +49,20 @@ class CallActions(
 /**
  * The incoming call (Answer and Decline, large), or the call going on: who, how long, and Mute,
  * Speaker, Bluetooth (when there's a headset or a car), Keypad, Hold (when the network allows it)
- * and End call. The first ringing call comes first. Contact names are the family's words.
+ * and End call. The first ringing call comes first. Contact names are the family's words. On
+ * Belay's page: Answer in green, Decline and End call in urgent red, a switch that's on in teal.
  */
 @Composable
 fun CallScreen(calls: List<CallFlow.CallUi>, audio: CallFlow.AudioUi, actions: CallActions) {
     val call = calls.firstOrNull { it.incoming && it.state == Call.STATE_RINGING } ?: calls.firstOrNull() ?: return
     var keypad by rememberSaveable { mutableStateOf(false) }
-    Scaffold { padding ->
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp).verticalScroll(rememberScrollState()),
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -68,7 +72,7 @@ fun CallScreen(calls: List<CallFlow.CallUi>, audio: CallFlow.AudioUi, actions: C
                 style = MaterialTheme.typography.displaySmall,
                 textAlign = TextAlign.Center,
             )
-            if (call.name != null) actions.display(call.number)?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
+            if (call.name != null) actions.display(call.number)?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = BelayTheme.colors.ink2) }
             Text(stateWords(call), style = MaterialTheme.typography.titleLarge)
             if (call.incoming && call.state == Call.STATE_RINGING) {
                 Incoming(call, actions)
@@ -106,16 +110,8 @@ private fun elapsed(since: Long?): String {
 @Composable
 private fun Incoming(call: CallFlow.CallUi, actions: CallActions) {
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
-        Button(
-            onClick = { actions.decline(call.id) },
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
-            modifier = Modifier.weight(1f).heightIn(min = 72.dp),
-        ) { Text(stringResource(R.string.calls_decline), style = MaterialTheme.typography.titleLarge) }
-        Button(
-            onClick = { actions.answer(call.id) },
-            colors = ButtonDefaults.buttonColors(containerColor = CALL_GREEN),
-            modifier = Modifier.weight(1f).heightIn(min = 72.dp),
-        ) { Text(stringResource(R.string.calls_answer), style = MaterialTheme.typography.titleLarge) }
+        UrgentButton(stringResource(R.string.calls_decline), { actions.decline(call.id) }, Modifier.weight(1f).heightIn(min = CallButtonHeight), big = true)
+        CallGreenButton(stringResource(R.string.calls_answer), { actions.answer(call.id) }, Modifier.weight(1f).heightIn(min = CallButtonHeight), big = true)
     }
 }
 
@@ -138,28 +134,32 @@ private fun Ongoing(call: CallFlow.CallUi, audio: CallFlow.AudioUi, actions: Cal
             DIGITS.forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     row.forEach { digit ->
-                        FilledTonalButton(onClick = { actions.dtmf(call.id, digit) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
-                            Text(digit.toString(), style = MaterialTheme.typography.headlineSmall)
-                        }
+                        SecondaryButton(
+                            digit.toString(),
+                            { actions.dtmf(call.id, digit) },
+                            Modifier.weight(1f).heightIn(min = 56.dp),
+                            contentPadding = TightPadding,
+                            style = MaterialTheme.typography.headlineSmall,
+                        )
                     }
                 }
             }
         }
-        Button(
-            onClick = { actions.hangUp(call.id) },
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
-        ) { Text(stringResource(R.string.calls_end), style = MaterialTheme.typography.titleLarge) }
+        UrgentButton(stringResource(R.string.calls_end), { actions.hangUp(call.id) }, Modifier.fillMaxWidth().heightIn(min = CallButtonHeight), big = true)
     }
 }
 
+/** Mute, Speaker, Keypad, Hold, Bluetooth: teal while on, white while off. */
 @Composable
 private fun Toggle(label: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
     if (on) {
-        Button(onClick = onClick, modifier = modifier.heightIn(min = 56.dp)) { Text(label) }
+        PrimaryButton(label, onClick, modifier.heightIn(min = 56.dp), contentPadding = TightPadding)
     } else {
-        OutlinedButton(onClick = onClick, modifier = modifier.heightIn(min = 56.dp)) { Text(label) }
+        SecondaryButton(label, onClick, modifier.heightIn(min = 56.dp), contentPadding = TightPadding)
     }
 }
+
+/** Answer, Decline and End call: the tallest buttons Belay has. */
+private val CallButtonHeight = 72.dp
 
 private val DIGITS = listOf(listOf('1', '2', '3'), listOf('4', '5', '6'), listOf('7', '8', '9'), listOf('*', '0', '#'))

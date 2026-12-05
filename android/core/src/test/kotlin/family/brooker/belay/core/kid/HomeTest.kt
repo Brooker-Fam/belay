@@ -112,6 +112,21 @@ class HomeTest {
     }
 
     @Test
+    fun `the first card's tone follows its line`() {
+        assertEquals(HomeTone.NORMAL, home(limits = listOf(open)).tone)
+        assertEquals(HomeTone.NORMAL, home(held = 2).tone, "an app waiting for a parent leaves everything else normal")
+        assertEquals(HomeTone.PAUSED, home(pause = pause).tone)
+        assertEquals(HomeTone.PAUSED, home(schedules = listOf(bedtime)).tone)
+        assertEquals(HomeTone.PAUSED, home(limits = listOf(total)).tone)
+        assertEquals(HomeTone.LOOK, home(limits = listOf(games)).tone)
+        assertEquals(HomeTone.LOOK, home(limits = listOf(games, video)).tone)
+        assertEquals(HomeTone.LOOK, home(unmeasured = true).tone)
+        // Lost mode's line comes first, whatever else is paused.
+        assertEquals(HomeTone.LOOK, home(lost = true).tone)
+        assertEquals(HomeTone.LOOK, home(pause = pause, lost = true).tone)
+    }
+
+    @Test
     fun `can't count, and apps waiting, leave the other apps working`() {
         val state = home(unmeasured = true)
         assertEquals(KidMessage.HOME_UNMEASURED, state.line.message)

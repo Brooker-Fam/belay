@@ -109,6 +109,14 @@ adding one tightens, removing one is a proposal. Mobile data use: per app per da
 `NetworkStatsManager` (a device owner reads every app's), with the day's Wi-Fi total, never which
 websites or networks; AI access on by default, like screen time's.
 
+## The kid app's look
+
+**[The kid app's look](kid-app.md).** Not a phase: how Belay's screens on the kid's phone wear the
+parent pages' look. brand.css's colours on Material 3's roles, light and dark; what each card's
+colour means; the buttons, type and spacing; the mark and the holds; motion; edge to edge; and
+every colour pair's contrast, which [kid-app-contrast.py](kid-app-contrast.py) works out from the
+app's code.
+
 ## The build order
 
 The order these designs recommended, and where each step stands:

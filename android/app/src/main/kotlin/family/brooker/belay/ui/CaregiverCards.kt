@@ -1,11 +1,13 @@
 package family.brooker.belay.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import family.brooker.belay.R
 import family.brooker.belay.core.DataCategories
 import family.brooker.belay.core.kid.Caregivers
@@ -26,10 +28,13 @@ internal fun CaregiversCard(caregivers: List<ShownCaregiver>, words: KidWords) {
     val now = System.currentTimeMillis()
     KidCard(stringResource(R.string.section_caregivers)) {
         Text(stringResource(R.string.caregivers_intro), style = MaterialTheme.typography.bodyMedium)
-        caregivers.forEach { caregiver ->
+        caregivers.forEachIndexed { i, caregiver ->
+            if (i > 0) Hairline()
             val card = DataCategories.caregiver(caregiver, caregiverUntil(words, caregiver.until, now))
-            Text(card.title, style = MaterialTheme.typography.titleSmall)
-            card.details.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(card.title, style = MaterialTheme.typography.titleMedium)
+                card.details.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
+            }
         }
     }
 }
@@ -42,7 +47,7 @@ internal fun CaregiversHomeCard(caregivers: List<ShownCaregiver>, words: KidWord
         caregivers.forEach {
             Text(stringResource(R.string.home_caregiver, it.name, caregiverUntil(words, it.until, now)), style = MaterialTheme.typography.bodyLarge)
         }
-        TextButton(onClick = onOpen) { Text(stringResource(R.string.home_caregivers_open)) }
+        QuietButton(stringResource(R.string.home_caregivers_open), onOpen, QuietEdge)
     }
 }
 

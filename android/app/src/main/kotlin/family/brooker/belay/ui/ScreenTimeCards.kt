@@ -2,20 +2,21 @@ package family.brooker.belay.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -24,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -65,7 +67,8 @@ private val MORE_TIME_CHOICES = listOf(15, 30, 60)
 /**
  * Today: Belay can't count (and how to fix it), the schedules on now, each limit's time left
  * with "Ask for more time" (and self-serve when the family allows it), every schedule, and what
- * always works. [askFor]: a limit to ask about at once (from a time's-up notification).
+ * always works. [askFor]: a limit to ask about at once (from a time's-up notification). Sky, as
+ * screen time is on the parent pages.
  */
 @Composable
 internal fun TodayCard(kid: KidView, unsent: Set<String>, actions: ScreenTimeActions, askFor: String?, onAsked: () -> Unit) {
@@ -75,33 +78,33 @@ internal fun TodayCard(kid: KidView, unsent: Set<String>, actions: ScreenTimeAct
     val decision = screenTime.decision
     var asking by rememberSaveable { mutableStateOf<String?>(null) }
     val pendingAsk = askFor?.takeIf { id -> decision.limits.any { it.id == id } }
-    KidSection(stringResource(R.string.section_today)) {
+    KidCard(stringResource(R.string.section_today), tint = Tint.SKY) {
         Text(
             stringResource(if (screenTime.policy.measure) R.string.today_intro_measured else R.string.today_intro),
             style = MaterialTheme.typography.bodyMedium,
         )
         decision.unmeasured?.let { text ->
             Text(words.text(text), style = MaterialTheme.typography.bodyLarge)
-            Button(onClick = actions.openUsageAccess) { Text(stringResource(R.string.usage_access_button)) }
+            PrimaryButton(stringResource(R.string.usage_access_button), actions.openUsageAccess)
         }
         decision.schedules.forEach { Text(words.text(it.kidText), style = MaterialTheme.typography.bodyLarge) }
         if (decision.limits.isNotEmpty()) {
-            Text(stringResource(R.string.today_limits), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.today_limits), style = MaterialTheme.typography.titleMedium)
             decision.limits.forEachIndexed { i, limit ->
-                if (i > 0) HorizontalDivider()
+                if (i > 0) Hairline()
                 LimitRow(screenTime, limit, words, kid, unsent, actions) { asking = limit.id }
             }
             decision.selfServe?.kidText?.let { Text(words.text(it), style = MaterialTheme.typography.bodyMedium) }
         }
         val schedules = screenTime.policy.schedules
         if (schedules.isNotEmpty()) {
-            Text(stringResource(R.string.today_schedules), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.today_schedules), style = MaterialTheme.typography.titleMedium)
             schedules.forEach { ScheduleLine(it, words) }
         }
         if (decision.limits.isEmpty() && schedules.isEmpty()) {
             Text(stringResource(R.string.today_no_rules), style = MaterialTheme.typography.bodyMedium)
         }
-        Text(stringResource(R.string.today_always_open), style = MaterialTheme.typography.bodySmall)
+        Note(stringResource(R.string.today_always_open))
     }
     val open = asking ?: pendingAsk
     val limit = decision.limits.firstOrNull { it.id == open }
@@ -131,32 +134,48 @@ private fun LimitRow(
     actions: ScreenTimeActions,
     onAsk: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(words.text(limit.kidText), style = MaterialTheme.typography.bodyLarge)
         val allowed = limit.baseMillis + limit.extraMillis
         if (allowed > 0 && screenTime.decision.measured) {
             val used = (limit.usedMillis.toFloat() / allowed).coerceIn(0f, 1f)
-            LinearProgressIndicator(progress = { used }, modifier = Modifier.fillMaxWidth())
+            Meter(used)
         }
         val request = kid.requests.firstOrNull {
             it.request.kind == WireRequestKind.MORE_TIME && it.request.limitId == limit.id && it.request.askedAt >= screenTime.todayStart
         }
         request?.let { MoreTimeAnswer(it, limit, words, unsent) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (request == null || !request.open) TextButton(onClick = onAsk) { Text(stringResource(R.string.ask_more_time)) }
+        Buttons {
+            if (request == null || !request.open) QuietButton(stringResource(R.string.ask_more_time), onAsk, QuietEdge)
             val selfServe = screenTime.decision.selfServe
             if (selfServe != null && selfServe.timesLeft > 0 && limit.state == WireLimitState.USED_UP) {
                 // A new id per take, so a double tap takes once.
                 val id = remember(limit.id, selfServe.taken) { UUID.randomUUID().toString() }
-                OutlinedButton(onClick = { actions.takeMinutes(limit.id, limit.packages.singleOrNull(), id) }) {
-                    Text(stringResource(R.string.self_serve_button, words.duration(selfServe.minutes)))
-                }
+                SecondaryButton(
+                    stringResource(R.string.self_serve_button, words.duration(selfServe.minutes)),
+                    { actions.takeMinutes(limit.id, limit.packages.singleOrNull(), id) },
+                )
             }
         }
     }
 }
 
-/** Where the kid's request for more time stands, and the parent's answer. */
+/** How much of a limit is used: Belay's teal on a light track, the teal at 3:1 or more against the track and the card. */
+@Composable
+private fun Meter(used: Float) {
+    val c = BelayTheme.colors
+    LinearProgressIndicator(
+        progress = { used },
+        modifier = Modifier.fillMaxWidth().height(10.dp),
+        color = c.accent,
+        trackColor = if (c.dark) c.sunken else c.surface,
+        strokeCap = StrokeCap.Round,
+        gapSize = 0.dp,
+        drawStopIndicator = {},
+    )
+}
+
+/** Where the kid's request for more time stands, and the parent's answer, in a white well. */
 @Composable
 private fun MoreTimeAnswer(request: AnsweredRequest, limit: LimitStatus, words: KidWords, unsent: Set<String>) {
     val asked = words.duration(request.request.minutes ?: 0)
@@ -168,10 +187,10 @@ private fun MoreTimeAnswer(request: AnsweredRequest, limit: LimitStatus, words: 
         WireRequestStatus.DECLINED -> stringResource(R.string.more_time_no, limit.name)
         WireRequestStatus.TALK -> stringResource(R.string.more_time_talk, limit.name)
     }
-    Text(text, style = MaterialTheme.typography.bodyMedium)
-    answer?.note?.takeIf { it.isNotBlank() }?.let { Text(stringResource(R.string.answer_note, it), style = MaterialTheme.typography.bodyMedium) }
-    if (request.open && request.request.id in unsent) {
-        Text(stringResource(R.string.ask_more_time_waiting), style = MaterialTheme.typography.bodySmall)
+    Well(BelayTheme.colors.surface) {
+        Text(text, style = MaterialTheme.typography.bodyMedium)
+        answer?.note?.takeIf { it.isNotBlank() }?.let { Text(stringResource(R.string.answer_note, it), style = MaterialTheme.typography.bodyMedium) }
+        if (request.open && request.request.id in unsent) Note(stringResource(R.string.ask_more_time_waiting))
     }
 }
 
@@ -180,7 +199,7 @@ private fun MoreTimeAnswer(request: AnsweredRequest, limit: LimitStatus, words: 
 private fun ScheduleLine(schedule: WireSchedule, words: KidWords) {
     val start = LocalTimes.clock(schedule.start) ?: return
     val end = LocalTimes.clock(schedule.end) ?: return
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
             stringResource(
                 R.string.today_schedule_line,
@@ -191,13 +210,11 @@ private fun ScheduleLine(schedule: WireSchedule, words: KidWords) {
             ),
             style = MaterialTheme.typography.bodyMedium,
         )
-        if (schedule.allow.isNotEmpty()) {
-            Text(stringResource(R.string.today_schedule_allows, words.apps(schedule.allow)), style = MaterialTheme.typography.bodySmall)
-        }
+        if (schedule.allow.isNotEmpty()) Note(stringResource(R.string.today_schedule_allows, words.apps(schedule.allow)))
     }
 }
 
-/** "Ask for more time": how many minutes, and why if the kid wants to say. */
+/** "Ask for more time": how many minutes, and why if the kid wants to say. It scrolls when the words are large. */
 @Composable
 private fun AskMoreTimeDialog(limit: LimitStatus, onSend: (minutes: Int, reason: String) -> Unit, onDismiss: () -> Unit) {
     var minutes by rememberSaveable(limit.id) { mutableIntStateOf(MORE_TIME_CHOICES.first()) }
@@ -208,11 +225,11 @@ private fun AskMoreTimeDialog(limit: LimitStatus, onSend: (minutes: Int, reason:
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ask_more_time_title, limit.name)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.ask_more_time_how_much), style = MaterialTheme.typography.bodyMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Buttons {
                     MORE_TIME_CHOICES.forEach { choice ->
-                        FilterChip(selected = minutes == choice, onClick = { minutes = choice }, label = { Text(words.duration(choice)) })
+                        Choice(words.duration(choice), selected = minutes == choice) { minutes = choice }
                     }
                 }
                 OutlinedTextField(
@@ -222,11 +239,45 @@ private fun AskMoreTimeDialog(limit: LimitStatus, onSend: (minutes: Int, reason:
                     supportingText = { Text(stringResource(R.string.why_counter, reason.length, WireLimits.MAX_REASON)) },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 2,
+                    colors = fieldColors(),
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { onSend(minutes, reason.trim()) }) { Text(stringResource(R.string.ask_more_time_send)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        confirmButton = { QuietButton(stringResource(R.string.ask_more_time_send), { onSend(minutes, reason.trim()) }) },
+        dismissButton = { QuietButton(stringResource(R.string.cancel), onDismiss) },
+    )
+}
+
+/** One of the more-time choices: a pill, white with an edge at 3:1, or mint with a teal edge and a tick when chosen. */
+@Composable
+private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
+    val c = BelayTheme.colors
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+        modifier = Modifier.heightIn(min = TapHeight),
+        leadingIcon = if (selected) {
+            { Icon(Tick, contentDescription = null, modifier = Modifier.size(18.dp)) }
+        } else {
+            null
+        },
+        shape = RoundedCornerShape(percent = 50),
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = c.surface,
+            labelColor = c.ink,
+            selectedContainerColor = c.accentSoft,
+            selectedLabelColor = c.ink,
+            selectedLeadingIconColor = c.accentFg,
+        ),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = c.control,
+            selectedBorderColor = c.accent,
+            borderWidth = 1.5.dp,
+            selectedBorderWidth = 2.dp,
+        ),
     )
 }
 
@@ -237,43 +288,46 @@ internal fun StageCard(kid: KidView) {
     val stage = policy.stage ?: return
     val context = LocalContext.current
     val words = remember(kid.labels) { KidWords(context) { kid.labels[it] ?: it } }
-    KidSection(stringResource(R.string.section_stage, stage.name)) {
-        Text(stringResource(R.string.stage_since, formatTime(stage.since)), style = MaterialTheme.typography.bodySmall)
-        val next = stage.next ?: return@KidSection
-        Text(stringResource(R.string.stage_next, next.name), style = MaterialTheme.typography.titleSmall)
+    KidCard(stringResource(R.string.section_stage, stage.name)) {
+        Note(stringResource(R.string.stage_since, formatTime(stage.since)))
+        val next = stage.next ?: return@KidCard
+        Text(stringResource(R.string.stage_next, next.name), style = MaterialTheme.typography.titleMedium)
         val changes = Stages.next(policy).map { words.text(it.kidText) }.ifEmpty { next.unlocks }
-        changes.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            changes.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
+        }
         next.how?.takeIf { it.isNotBlank() }?.let { how ->
-            Text(stringResource(R.string.stage_how), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.stage_how), style = MaterialTheme.typography.titleMedium)
             Text(how, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
 
-/** Your family agreement: the family's sections, and "I agree" or "I want to talk about it". */
+/** Your family agreement: the family's sections, and "I agree" or "I want to talk about it"; what the kid said, in sage or sky. */
 @Composable
 internal fun AgreementCard(kid: KidView, unsent: Set<String>, actions: ScreenTimeActions) {
     val agreement = kid.policy?.agreement ?: return
     var reason by rememberSaveable(agreement.version) { mutableStateOf("") }
-    KidSection(stringResource(R.string.section_agreement)) {
+    KidCard(stringResource(R.string.section_agreement)) {
         Text(stringResource(R.string.agreement_intro), style = MaterialTheme.typography.bodyMedium)
         agreement.sections.forEach { section ->
-            Column {
-                Text(section.title, style = MaterialTheme.typography.titleSmall)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(section.title, style = MaterialTheme.typography.titleMedium)
                 Text(section.text, style = MaterialTheme.typography.bodyMedium)
             }
         }
-        agreement.kidAgreedAt?.let { Text(stringResource(R.string.agreement_kid_agreed, formatTime(it)), style = MaterialTheme.typography.bodySmall) }
-        agreement.parentsAgreedAt?.let { Text(stringResource(R.string.agreement_parents_agreed, formatTime(it)), style = MaterialTheme.typography.bodySmall) }
+        agreement.kidAgreedAt?.let { Note(stringResource(R.string.agreement_kid_agreed, formatTime(it))) }
+        agreement.parentsAgreedAt?.let { Note(stringResource(R.string.agreement_parents_agreed, formatTime(it))) }
         val answered = kid.requests.firstOrNull { it.request.kind == WireRequestKind.AGREEMENT && it.request.version == agreement.version }
         answered?.let { request ->
-            Text(
-                stringResource(if (request.request.answer == WireAgreementAnswer.AGREE) R.string.agreement_said_agree else R.string.agreement_said_talk),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            request.answer?.note?.takeIf { it.isNotBlank() }?.let { Text(stringResource(R.string.answer_note, it), style = MaterialTheme.typography.bodyMedium) }
-            if (request.open && request.request.id in unsent) {
-                Text(stringResource(R.string.why_waiting_to_send), style = MaterialTheme.typography.bodySmall)
+            val agreed = request.request.answer == WireAgreementAnswer.AGREE
+            Well(if (agreed) BelayTheme.colors.sage else BelayTheme.colors.sky) {
+                Text(
+                    stringResource(if (agreed) R.string.agreement_said_agree else R.string.agreement_said_talk),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                request.answer?.note?.takeIf { it.isNotBlank() }?.let { Text(stringResource(R.string.answer_note, it), style = MaterialTheme.typography.bodyMedium) }
+                if (request.open && request.request.id in unsent) Note(stringResource(R.string.why_waiting_to_send))
             }
         }
         OutlinedTextField(
@@ -283,24 +337,11 @@ internal fun AgreementCard(kid: KidView, unsent: Set<String>, actions: ScreenTim
             supportingText = { Text(stringResource(R.string.why_counter, reason.length, WireLimits.MAX_REASON)) },
             modifier = Modifier.fillMaxWidth(),
             minLines = 2,
+            colors = fieldColors(),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { actions.answerAgreement(agreement.version, WireAgreementAnswer.AGREE, reason.trim()) }) {
-                Text(stringResource(R.string.agreement_agree))
-            }
-            OutlinedButton(onClick = { actions.answerAgreement(agreement.version, WireAgreementAnswer.TALK, reason.trim()) }) {
-                Text(stringResource(R.string.agreement_talk))
-            }
-        }
-    }
-}
-
-@Composable
-private fun KidSection(title: String, content: @Composable () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            content()
+        Buttons {
+            PrimaryButton(stringResource(R.string.agreement_agree), { actions.answerAgreement(agreement.version, WireAgreementAnswer.AGREE, reason.trim()) })
+            SecondaryButton(stringResource(R.string.agreement_talk), { actions.answerAgreement(agreement.version, WireAgreementAnswer.TALK, reason.trim()) })
         }
     }
 }

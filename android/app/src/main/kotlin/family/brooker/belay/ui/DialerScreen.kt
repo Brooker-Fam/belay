@@ -1,9 +1,9 @@
 package family.brooker.belay.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,23 +11,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -77,7 +70,8 @@ private enum class DialerTab { KEYPAD, CONTACTS, RECENT }
 /**
  * Belay's dialer, in large print: "Emergency (911)" and "988: Call or text for crisis support"
  * always at the top, then the dial pad, the approved contacts with "Ask to add a contact", and the
- * recent calls. Contact names are the family's words, shown as text.
+ * recent calls. Contact names are the family's words, shown as text. On Belay's page, as its other
+ * screens: 911 in urgent red, the keys white with an edge at 3:1, Call in green.
  */
 @Composable
 fun DialerScreen(
@@ -96,45 +90,27 @@ fun DialerScreen(
         refused = null
         actions.call(number) { result -> if (result is CallPlacer.Result.NotAllowed) refused = number }
     }
-    Scaffold { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        BelayList(rememberLazyListState()) {
+            card("title") {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    BelayMark(32.dp)
                     Text(stringResource(R.string.calls_title), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onClose) { Text(stringResource(R.string.calls_close)) }
+                    QuietButton(stringResource(R.string.calls_close), onClose)
                 }
             }
-            item { AlwaysButtons(onEmergency = actions.emergency, onCrisis = { crisis = true }) }
+            card("always") { AlwaysButtons(onEmergency = actions.emergency, onCrisis = { crisis = true }) }
             if (calls == null) {
-                item { Text(stringResource(R.string.calls_off_now), style = MaterialTheme.typography.bodyLarge) }
-                item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                return@LazyColumn
-            }
-            if (!calls.isDialer) item { Text(stringResource(R.string.calls_not_dialer), style = MaterialTheme.typography.bodyMedium) }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    DialerTab.entries.forEach { t ->
-                        val label = stringResource(
-                            when (t) {
-                                DialerTab.KEYPAD -> R.string.calls_tab_keypad
-                                DialerTab.CONTACTS -> R.string.calls_tab_contacts
-                                DialerTab.RECENT -> R.string.calls_tab_recent
-                            },
-                        )
-                        if (t == tab) {
-                            Button(onClick = {}, modifier = Modifier.weight(1f)) { Text(label) }
-                        } else {
-                            OutlinedButton(onClick = { tab = t }, modifier = Modifier.weight(1f)) { Text(label) }
-                        }
-                    }
+                card("off") { Text(stringResource(R.string.calls_off_now), style = MaterialTheme.typography.bodyLarge) }
+                card("loading") {
+                    LinearProgressIndicator(Modifier.fillMaxWidth(), color = BelayTheme.colors.accent, trackColor = BelayTheme.colors.sunken)
                 }
+                return@BelayList
             }
+            if (!calls.isDialer) card("not-dialer") { Text(stringResource(R.string.calls_not_dialer), style = MaterialTheme.typography.bodyMedium) }
+            card("tabs") { Tabs(tab) { tab = it } }
             refused?.let { number ->
-                item {
+                card("refused") {
                     NotAllowedCard(calls, number, actions) {
                         asking = number
                         tab = DialerTab.CONTACTS
@@ -143,28 +119,26 @@ fun DialerScreen(
                 }
             }
             when (tab) {
-                DialerTab.KEYPAD -> item { Keypad(typed, onTyped, actions, calls, onCall = call) }
+                DialerTab.KEYPAD -> card("keypad") { Keypad(typed, onTyped, actions, calls, onCall = call) }
                 DialerTab.CONTACTS -> {
-                    item { RulesText(calls) }
+                    card("rules") { BelayCard { RulesText(calls) } }
                     val callable = CallContacts.callable(calls.contacts)
-                    if (callable.isEmpty()) item { Text(stringResource(R.string.calls_contacts_none), style = MaterialTheme.typography.bodyLarge) }
+                    if (callable.isEmpty()) card("no-contacts") { EmptyState(stringResource(R.string.calls_contacts_none)) }
                     callable.forEach { contact ->
                         item {
-                            Card(Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(contact.name, style = MaterialTheme.typography.headlineSmall)
-                                    if (contact.parent) Text(stringResource(R.string.calls_parent), style = MaterialTheme.typography.labelLarge)
-                                    contact.numbers.forEach { number ->
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(actions.display(number) ?: number, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                                            CallButton { call(number) }
-                                        }
+                            BelayCard {
+                                Text(contact.name, style = MaterialTheme.typography.headlineSmall)
+                                if (contact.parent) Text(stringResource(R.string.calls_parent), style = MaterialTheme.typography.labelLarge, color = BelayTheme.colors.accentFg)
+                                contact.numbers.forEach { number ->
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Text(actions.display(number) ?: number, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                                        CallButton { call(number) }
                                     }
                                 }
                             }
                         }
                     }
-                    item { AskToAdd(asking, actions) { asking = null } }
+                    card("ask") { AskToAdd(asking, actions) { asking = null } }
                 }
                 DialerTab.RECENT -> recentItems(this, calls, privateCalls, actions, call)
             }
@@ -176,32 +150,52 @@ fun DialerScreen(
             title = { Text(stringResource(R.string.calls_988_title)) },
             text = { Text(stringResource(R.string.calls_988_text)) },
             confirmButton = {
-                TextButton(onClick = {
+                QuietButton(stringResource(R.string.emergency_call_988), {
                     crisis = false
                     actions.call988()
-                }) { Text(stringResource(R.string.emergency_call_988)) }
+                })
             },
             dismissButton = {
-                TextButton(onClick = {
+                QuietButton(stringResource(R.string.emergency_text_988), {
                     crisis = false
                     actions.text988()
-                }) { Text(stringResource(R.string.emergency_text_988)) }
+                })
             },
         )
     }
 }
 
-/** The two buttons that are always there. */
+/** The two buttons that are always there: 911 in urgent red, then 988. */
 @Composable
 private fun AlwaysButtons(onEmergency: () -> Unit, onCrisis: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(
-            onClick = onEmergency,
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-        ) { Text(stringResource(R.string.calls_emergency_911), style = MaterialTheme.typography.titleLarge) }
-        OutlinedButton(onClick = onCrisis, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-            Text(stringResource(R.string.calls_988), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        UrgentButton(stringResource(R.string.calls_emergency_911), onEmergency, Modifier.fillMaxWidth(), big = true)
+        SecondaryButton(
+            stringResource(R.string.calls_988),
+            onCrisis,
+            Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            style = MaterialTheme.typography.titleMedium,
+        )
+    }
+}
+
+/** Keypad, Contacts and Recent: the one showing in teal, the others white. */
+@Composable
+private fun Tabs(tab: DialerTab, onTab: (DialerTab) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        DialerTab.entries.forEach { t ->
+            val label = stringResource(
+                when (t) {
+                    DialerTab.KEYPAD -> R.string.calls_tab_keypad
+                    DialerTab.CONTACTS -> R.string.calls_tab_contacts
+                    DialerTab.RECENT -> R.string.calls_tab_recent
+                },
+            )
+            if (t == tab) {
+                PrimaryButton(label, {}, Modifier.weight(1f), contentPadding = TightPadding)
+            } else {
+                SecondaryButton(label, { onTab(t) }, Modifier.weight(1f), contentPadding = TightPadding)
+            }
         }
     }
 }
@@ -227,27 +221,33 @@ internal fun CallRulesText(rules: WireCalls) {
         )
         if (rules.quiet) Text(stringResource(R.string.calls_rule_quiet), style = MaterialTheme.typography.bodyMedium)
         if (rules.log) Text(stringResource(R.string.calls_rule_log), style = MaterialTheme.typography.bodyMedium)
-        Text(stringResource(R.string.calls_rule_always), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Text(stringResource(R.string.calls_rule_always), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
     }
 }
 
+/** The dial pad: big white keys with an edge at 3:1, Delete, and Call in green. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Keypad(typed: String, onTyped: (String) -> Unit, actions: DialerActions, calls: CallsView, onCall: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+    val c = BelayTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         Text(
             if (typed.isEmpty()) stringResource(R.string.calls_type_number) else typed,
             style = MaterialTheme.typography.headlineLarge,
+            color = if (typed.isEmpty()) c.ink2 else c.ink,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
         KEYS.forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 row.forEach { (digit, letters) ->
+                    val shape = MaterialTheme.shapes.large
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.weight(1f).heightIn(min = 64.dp).combinedClickable(
+                        shape = shape,
+                        color = c.surface,
+                        contentColor = c.ink,
+                        border = BorderStroke(1.5.dp, c.control),
+                        modifier = Modifier.weight(1f).heightIn(min = 64.dp).clip(shape).combinedClickable(
                             onClick = { if (typed.length < MAX_TYPED) onTyped(typed + digit) },
                             // A long press on 0 types +, as on any phone.
                             onLongClick = { if (digit == '0' && typed.length < MAX_TYPED) onTyped("$typed+") },
@@ -255,46 +255,42 @@ private fun Keypad(typed: String, onTyped: (String) -> Unit, actions: DialerActi
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(8.dp)) {
                             Text(digit.toString(), style = MaterialTheme.typography.headlineMedium)
-                            Text(letters, style = MaterialTheme.typography.labelSmall)
+                            Text(letters, style = MaterialTheme.typography.labelSmall, color = c.ink2)
                         }
                     }
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = { onTyped(typed.dropLast(1)) }, enabled = typed.isNotEmpty(), modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
-                Text(stringResource(R.string.calls_delete))
-            }
-            Button(
-                onClick = { onCall(typed) },
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            SecondaryButton(
+                stringResource(R.string.calls_delete),
+                { onTyped(typed.dropLast(1)) },
+                Modifier.weight(1f).heightIn(min = BigButtonHeight),
                 enabled = typed.isNotEmpty(),
-                colors = ButtonDefaults.buttonColors(containerColor = CALL_GREEN),
-                modifier = Modifier.weight(2f).heightIn(min = 56.dp),
-            ) { Text(stringResource(R.string.calls_call), style = MaterialTheme.typography.titleLarge) }
+                contentPadding = TightPadding,
+            )
+            CallGreenButton(stringResource(R.string.calls_call), { onCall(typed) }, Modifier.weight(2f), enabled = typed.isNotEmpty(), big = true)
         }
         if (calls.calls.outgoing == WireOutgoing.CONTACTS) {
             Text(stringResource(R.string.calls_rule_call_contacts), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
         }
         // So the kid sees what was typed, the way it'll be dialed.
-        actions.display(typed)?.takeIf { it != typed }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        actions.display(typed)?.takeIf { it != typed }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.ink2) }
     }
 }
 
 @Composable
 private fun CallButton(onClick: () -> Unit) {
-    Button(onClick = onClick, colors = ButtonDefaults.buttonColors(containerColor = CALL_GREEN), modifier = Modifier.heightIn(min = 48.dp)) {
-        Text(stringResource(R.string.calls_call))
-    }
+    CallGreenButton(stringResource(R.string.calls_call), onClick)
 }
 
+/** A call a parent hasn't allowed: butter, something to look at, with a way to ask. */
 @Composable
 private fun NotAllowedCard(calls: CallsView, number: String, actions: DialerActions, onAsk: () -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.calls_not_allowed, actions.display(number) ?: number), style = MaterialTheme.typography.bodyLarge)
-            if (calls.calls.outgoing == WireOutgoing.CONTACTS) Text(stringResource(R.string.calls_rule_call_contacts), style = MaterialTheme.typography.bodyMedium)
-            OutlinedButton(onClick = onAsk) { Text(stringResource(R.string.calls_ask_this_one)) }
-        }
+    BelayCard(tint = Tint.BUTTER) {
+        Text(stringResource(R.string.calls_not_allowed, actions.display(number) ?: number), style = MaterialTheme.typography.bodyLarge)
+        if (calls.calls.outgoing == WireOutgoing.CONTACTS) Text(stringResource(R.string.calls_rule_call_contacts), style = MaterialTheme.typography.bodyMedium)
+        SecondaryButton(stringResource(R.string.calls_ask_this_one), onAsk)
     }
 }
 
@@ -313,6 +309,7 @@ private fun AskToAdd(prefill: String?, actions: DialerActions, onSent: () -> Uni
             label = { Text(stringResource(R.string.calls_ask_name)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
+            colors = fieldColors(),
         )
         OutlinedTextField(
             value = number,
@@ -321,6 +318,7 @@ private fun AskToAdd(prefill: String?, actions: DialerActions, onSent: () -> Uni
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
             modifier = Modifier.fillMaxWidth(),
+            colors = fieldColors(),
         )
         OutlinedTextField(
             value = why,
@@ -329,8 +327,10 @@ private fun AskToAdd(prefill: String?, actions: DialerActions, onSent: () -> Uni
             supportingText = { Text(stringResource(R.string.why_counter, why.length, WireLimits.MAX_REASON)) },
             minLines = 2,
             modifier = Modifier.fillMaxWidth(),
+            colors = fieldColors(),
         )
-        Button(
+        PrimaryButton(
+            stringResource(R.string.calls_ask_send),
             onClick = {
                 actions.askContact(name.trim(), number.trim(), why.trim().ifEmpty { null }) { ok ->
                     sent = ok
@@ -343,32 +343,30 @@ private fun AskToAdd(prefill: String?, actions: DialerActions, onSent: () -> Uni
                 }
             },
             enabled = name.isNotBlank() && number.isNotBlank(),
-        ) { Text(stringResource(R.string.calls_ask_send)) }
-        when (sent) {
-            true -> Text(stringResource(R.string.calls_ask_sent), style = MaterialTheme.typography.bodyMedium)
-            false -> Text(stringResource(R.string.calls_ask_failed), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-            null -> {}
-        }
+        )
+        Appear(sent == true) { Confirm(stringResource(R.string.calls_ask_sent)) }
+        if (sent == false) Text(stringResource(R.string.calls_ask_failed), color = BelayTheme.colors.danger, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
-/** Belay's recent calls and, while Android's own call log has them, the calls with 911, 988 and private numbers. */
+/** Belay's recent calls and, while Android's own call log has them, the calls with 911, 988 and private numbers: a white card each. */
 private fun recentItems(
-    scope: androidx.compose.foundation.lazy.LazyListScope,
+    scope: LazyListScope,
     calls: CallsView,
     privateCalls: List<PrivateCall>,
     actions: DialerActions,
     call: (String) -> Unit,
 ) {
-    scope.item { Text(stringResource(R.string.calls_recent_private_note), style = MaterialTheme.typography.bodySmall) }
+    scope.item { Note(stringResource(R.string.calls_recent_private_note)) }
     val rows = calls.recents.map { it.at to RecentRow.Belay(it) } + privateCalls.map { it.at to RecentRow.Private(it) }
-    if (rows.isEmpty()) scope.item { Text(stringResource(R.string.calls_recent_none), style = MaterialTheme.typography.bodyLarge) }
-    rows.sortedByDescending { it.first }.forEachIndexed { i, (_, row) ->
+    if (rows.isEmpty()) scope.item { EmptyState(stringResource(R.string.calls_recent_none)) }
+    rows.sortedByDescending { it.first }.forEach { (_, row) ->
         scope.item {
-            if (i > 0) HorizontalDivider()
-            when (row) {
-                is RecentRow.Belay -> BelayRecent(row.entry, calls, actions, call)
-                is RecentRow.Private -> PrivateRecent(row.call, actions, call)
+            CardSurface(BelayTheme.colors.surface, contentPadding = PaddingValues(16.dp)) {
+                when (row) {
+                    is RecentRow.Belay -> BelayRecent(row.entry, calls, actions, call)
+                    is RecentRow.Private -> PrivateRecent(row.call, actions, call)
+                }
             }
         }
     }
@@ -392,14 +390,14 @@ private fun BelayRecent(entry: CallEntry, calls: CallsView, actions: DialerActio
     val shownContact = entry.unverified && calls.contacts.any { entry.number != null && entry.number in it.numbers }
     val what = stringResource(if (shownContact) R.string.calls_recent_missed else recentWords(entry))
     val callBack = contact?.numbers?.firstOrNull() ?: entry.number
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.weight(1f)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(name, style = MaterialTheme.typography.titleLarge)
             val duration = if (entry.durationS > 0) " · " + KidWords(context) { it }.duration(maxOf(1, (entry.durationS + 59) / 60)) else ""
             Text("$what$duration", style = MaterialTheme.typography.bodyMedium)
             if (entry.unverified) Text(stringResource(R.string.calls_recent_unverified), style = MaterialTheme.typography.bodyMedium)
-            Text(KidWords(context) { it }.at(entry.at, now), style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { removing = true }) { Text(stringResource(R.string.calls_recent_remove)) }
+            Note(KidWords(context) { it }.at(entry.at, now))
+            QuietButton(stringResource(R.string.calls_recent_remove), { removing = true }, QuietEdge)
         }
         if (callBack != null) CallButton { call(callBack) }
     }
@@ -409,12 +407,12 @@ private fun BelayRecent(entry: CallEntry, calls: CallsView, actions: DialerActio
             title = { Text(stringResource(R.string.calls_recent_remove_title)) },
             text = { Text(stringResource(if (calls.calls.log) R.string.calls_recent_remove_text_log else R.string.calls_recent_remove_text)) },
             confirmButton = {
-                TextButton(onClick = {
+                QuietButton(stringResource(R.string.calls_recent_remove), {
                     removing = false
                     actions.removeCall(entry.id)
-                }) { Text(stringResource(R.string.calls_recent_remove)) }
+                })
             },
-            dismissButton = { TextButton(onClick = { removing = false }) { Text(stringResource(R.string.calls_recent_remove_keep)) } },
+            dismissButton = { QuietButton(stringResource(R.string.calls_recent_remove_keep), { removing = false }) },
         )
     }
 }
@@ -423,8 +421,8 @@ private fun BelayRecent(entry: CallEntry, calls: CallsView, actions: DialerActio
 private fun PrivateRecent(entry: PrivateCall, actions: DialerActions, call: (String) -> Unit) {
     val context = LocalContext.current
     val now = System.currentTimeMillis()
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.weight(1f)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 when (entry.kind) {
                     AlwaysAllowedKind.EMERGENCY, AlwaysAllowedKind.CRISIS_988 -> entry.number
@@ -437,9 +435,9 @@ private fun PrivateRecent(entry: PrivateCall, actions: DialerActions, call: (Str
                     stringResource(R.string.calls_recent_only_here),
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Text(KidWords(context) { it }.at(entry.at, now), style = MaterialTheme.typography.bodySmall)
+            Note(KidWords(context) { it }.at(entry.at, now))
         }
-        Box { CallButton { call(entry.number) } }
+        CallButton { call(entry.number) }
     }
 }
 
@@ -471,6 +469,3 @@ private val KEYS = listOf(
 )
 
 private const val MAX_TYPED = 40
-
-/** The answer and call green, the same in light and dark. */
-internal val CALL_GREEN = androidx.compose.ui.graphics.Color(0xFF1B7F3A)

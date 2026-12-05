@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="window_background">#FFF7F9F8</color>
+    <!-- Belay's warm chalk (brand.css's bg, ui/Theme.kt's LightColors): the window behind Compose,
+         under the see-through status and navigation bars, and the splash screen. -->
+    <color name="window_background">#FFF7F1E6</color>
+    <!-- The outline of Belay's drawings (art.css's art-line; ink-3 in the dark, values-night). -->
+    <color name="art_line">#FF23202B</color>
     <!-- The launcher icon's tile: Belay's teal, and its climbing wall's t-nuts. -->
     <color name="icon_background">#FF1F6F5C</color>
     <color name="icon_tnut">#FF1A6151</color>

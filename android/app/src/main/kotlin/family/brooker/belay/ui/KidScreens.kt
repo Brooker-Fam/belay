@@ -1,23 +1,13 @@
 package family.brooker.belay.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +29,7 @@ import family.brooker.belay.core.WireParentNumber
 import family.brooker.belay.core.WireRequestKind
 import family.brooker.belay.core.WireRequestStatus
 import family.brooker.belay.core.kid.HomeState
+import family.brooker.belay.core.kid.HomeTone
 import family.brooker.belay.core.kid.Told
 import family.brooker.belay.core.location.LocationRules
 import family.brooker.belay.core.location.ToldEntry
@@ -77,71 +68,74 @@ class KidActions(
     val openCalls: () -> Unit = {},
 )
 
-/** Home's first card: the phone's state in one line, and what works now. */
+/**
+ * Home's first card: the phone's state in one line, and what works now. Its colour says the same as
+ * its line (core's HomeState.tone): sage when everything's normal, lilac while every other app is
+ * paused, butter when there's something to look at; it eases from one to the next.
+ */
 @Composable
 internal fun HomeStateCard(home: HomeState, words: KidWords) {
-    val paused = home.allPaused
-    Card(
-        colors = if (paused) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer) else CardDefaults.cardColors(),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.home_now), style = MaterialTheme.typography.labelLarge)
-            Text(words.text(home.line), style = MaterialTheme.typography.headlineSmall)
-            home.worksNow.forEach { Text(words.text(it), style = MaterialTheme.typography.bodyLarge) }
-        }
+    val c = BelayTheme.colors
+    val fill by animateColorAsState(c.fill(home.tone.tint), BelayTheme.motion.slow(), label = "right now")
+    CardSurface(fill, gap = 8.dp) {
+        Text(stringResource(R.string.home_now), style = MaterialTheme.typography.labelLarge, color = c.ink2)
+        Text(words.text(home.line), style = MaterialTheme.typography.headlineSmall)
+        home.worksNow.forEach { Text(words.text(it), style = MaterialTheme.typography.bodyLarge) }
     }
 }
 
-/** The big "I need help" button: one tap sends a help request, no words needed. */
+private val HomeTone.tint: Tint
+    get() = when (this) {
+        HomeTone.NORMAL -> Tint.SAGE
+        HomeTone.PAUSED -> Tint.LILAC
+        HomeTone.LOOK -> Tint.BUTTER
+    }
+
+/** The big "I need help" button: one tap sends a help request, no words needed. The reddest thing on Home. */
 @Composable
 internal fun HelpButton(onHelp: () -> Unit) {
-    Button(
-        onClick = onHelp,
-        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(R.string.help_button), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 8.dp))
-    }
+    UrgentButton(stringResource(R.string.help_button), onHelp, Modifier.fillMaxWidth(), big = true)
 }
 
 /**
  * The emergency card: 911 and 988 (call or text), the parents (Phase 5: the `parent` contacts, else
  * the policy's `parent_numbers`; core's CallContacts.emergencyCard), and Android's own emergency
  * information. Always on Home and Help, also while the phone is paused: Belay, the dialer and the
- * texting app are never blocked.
+ * texting app are never blocked. A rose card: Call 911 in urgent red, Text 911 in red words, 988 in
+ * Belay's teal, and the parents in white.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EmergencyCard(numbers: List<WireParentNumber>, actions: KidActions) {
     var failed by remember { mutableStateOf(false) }
     fun go(started: Boolean) {
         failed = !started
     }
-    KidCard(stringResource(R.string.emergency_title)) {
-        Text(stringResource(R.string.help_danger), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { go(actions.call(NUMBER_911)) }) { Text(stringResource(R.string.emergency_call_911)) }
-            OutlinedButton(onClick = { go(actions.text(NUMBER_911)) }) { Text(stringResource(R.string.emergency_text_911)) }
+    KidCard(stringResource(R.string.emergency_title), tint = Tint.ROSE) {
+        Text(stringResource(R.string.help_danger), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+        Buttons {
+            UrgentButton(stringResource(R.string.emergency_call_911), { go(actions.call(NUMBER_911)) })
+            SoftUrgentButton(stringResource(R.string.emergency_text_911), { go(actions.text(NUMBER_911)) })
         }
-        Text(stringResource(R.string.emergency_text_911_note), style = MaterialTheme.typography.bodySmall)
+        Note(stringResource(R.string.emergency_text_911_note))
         Text(stringResource(R.string.help_988), style = MaterialTheme.typography.bodyLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { go(actions.call(NUMBER_988)) }) { Text(stringResource(R.string.emergency_call_988)) }
-            OutlinedButton(onClick = { go(actions.text(NUMBER_988)) }) { Text(stringResource(R.string.emergency_text_988)) }
+        Buttons {
+            PrimaryButton(stringResource(R.string.emergency_call_988), { go(actions.call(NUMBER_988)) })
+            SecondaryButton(stringResource(R.string.emergency_text_988), { go(actions.text(NUMBER_988)) })
         }
         numbers.take(WireLimits.MAX_PARENT_NUMBERS).forEach { parent ->
             val name = parent.name.take(WireLimits.MAX_PARENT_NAME)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { go(actions.call(parent.number)) }) { Text(stringResource(R.string.emergency_call, name)) }
-                OutlinedButton(onClick = { go(actions.text(parent.number)) }) { Text(stringResource(R.string.emergency_text, name)) }
+            Buttons {
+                SecondaryButton(stringResource(R.string.emergency_call, name), { go(actions.call(parent.number)) })
+                SecondaryButton(stringResource(R.string.emergency_text, name), { go(actions.text(parent.number)) })
             }
         }
         actions.emergencyInfo?.let { info ->
-            TextButton(onClick = { go(info()) }) { Text(stringResource(R.string.emergency_info)) }
-            Text(stringResource(R.string.emergency_info_detail), style = MaterialTheme.typography.bodySmall)
+            Column {
+                QuietButton(stringResource(R.string.emergency_info), { go(info()) }, QuietEdge)
+                Note(stringResource(R.string.emergency_info_detail))
+            }
         }
-        if (failed) Text(stringResource(R.string.emergency_no_app), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        if (failed) Text(stringResource(R.string.emergency_no_app), color = BelayTheme.colors.danger, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -149,29 +143,20 @@ internal fun EmergencyCard(numbers: List<WireParentNumber>, actions: KidActions)
  * Phase 5's texts: 988's card, on Home for a day after a text the kid sent may be about hurting
  * themselves (core's TextsWork.card988Showing), whatever the family chose about telling a parent.
  * It never quotes the text, and it says whether a parent is told ([told]: the policy's
- * texts.selfHarmAlerts).
+ * texts.selfHarmAlerts). Rose, like the emergency card.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun Card988(told: Boolean, actions: KidActions) {
     var failed by remember { mutableStateOf(false) }
-    KidCard(stringResource(R.string.texts_988_title)) {
+    KidCard(stringResource(R.string.texts_988_title), tint = Tint.ROSE) {
         Text(stringResource(R.string.texts_988_card_text), style = MaterialTheme.typography.bodyLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { failed = !actions.call(NUMBER_988) }) { Text(stringResource(R.string.emergency_call_988)) }
-            OutlinedButton(onClick = { failed = !actions.text(NUMBER_988) }) { Text(stringResource(R.string.emergency_text_988)) }
+        Buttons {
+            PrimaryButton(stringResource(R.string.emergency_call_988), { failed = !actions.call(NUMBER_988) })
+            SecondaryButton(stringResource(R.string.emergency_text_988), { failed = !actions.text(NUMBER_988) })
         }
-        Text(stringResource(R.string.texts_988_card_why), style = MaterialTheme.typography.bodySmall)
-        Text(stringResource(if (told) R.string.texts_988_card_told else R.string.texts_988_card_not_told), style = MaterialTheme.typography.bodySmall)
-        if (failed) Text(stringResource(R.string.emergency_no_app), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
-/** A row that opens another of Belay's screens. */
-@Composable
-internal fun NavRow(title: String, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Text(title, modifier = Modifier.fillMaxWidth())
+        Note(stringResource(R.string.texts_988_card_why))
+        Note(stringResource(if (told) R.string.texts_988_card_told else R.string.texts_988_card_not_told))
+        if (failed) Text(stringResource(R.string.emergency_no_app), color = BelayTheme.colors.danger, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -192,32 +177,36 @@ internal fun TalkCard(actions: KidActions) {
             supportingText = { Text(stringResource(R.string.why_counter, text.length, WireLimits.MAX_REASON)) },
             modifier = Modifier.fillMaxWidth(),
             minLines = 2,
+            colors = fieldColors(),
         )
-        Button(
+        PrimaryButton(
+            stringResource(R.string.talk_send),
             onClick = {
                 actions.talk(text.trim())
                 text = ""
                 sent = true
             },
             enabled = text.isNotBlank(),
-        ) { Text(stringResource(R.string.talk_send)) }
-        if (sent) Text(stringResource(R.string.talk_sent), style = MaterialTheme.typography.bodySmall)
+        )
+        Appear(sent) { Confirm(stringResource(R.string.talk_sent)) }
     }
 }
 
 /**
  * Every request the kid made (apps, more time, the agreement, help, talk), newest first, with its
- * answer, the parent's note and who answered; an open one can be changed or taken back.
+ * answer, the parent's note and who answered; an open one can be changed or taken back. Where each
+ * stands is in a well: sage for yes or seen, sky to talk, grey for no or taken back, butter while
+ * it waits. With none yet, a bare wall of holds.
  */
 @Composable
 internal fun RequestsCard(kid: KidView, unsent: Set<String>, words: KidWords, actions: KidActions) {
     KidCard(stringResource(R.string.screen_requests)) {
         if (kid.requests.isEmpty()) {
-            Text(stringResource(R.string.requests_empty), style = MaterialTheme.typography.bodyMedium)
+            EmptyState(stringResource(R.string.requests_empty))
             return@KidCard
         }
         kid.requests.forEachIndexed { i, request ->
-            if (i > 0) HorizontalDivider()
+            if (i > 0) Hairline()
             RequestRow(request, kid, request.request.id in unsent, words, actions)
         }
     }
@@ -226,20 +215,20 @@ internal fun RequestsCard(kid: KidView, unsent: Set<String>, words: KidWords, ac
 @Composable
 private fun RequestRow(request: AnsweredRequest, kid: KidView, unsent: Boolean, words: KidWords, actions: KidActions) {
     val r = request.request
+    val c = BelayTheme.colors
     val now = System.currentTimeMillis()
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(requestTitle(request, kid, words), style = MaterialTheme.typography.titleSmall)
-        Text(stringResource(R.string.request_asked, words.at(r.askedAt, now)), style = MaterialTheme.typography.bodySmall)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(requestTitle(request, kid, words), style = MaterialTheme.typography.titleMedium)
+        Note(stringResource(R.string.request_asked, words.at(r.askedAt, now)))
         r.reason?.let { Text(stringResource(R.string.request_words, it), style = MaterialTheme.typography.bodyMedium) }
         if (r.location != null) Text(stringResource(R.string.request_shared_location), style = MaterialTheme.typography.bodyMedium)
         when {
-            r.withdrawnAt != null -> Text(stringResource(R.string.request_withdrawn, words.at(r.withdrawnAt ?: now, now)), style = MaterialTheme.typography.bodyMedium)
-            unsent -> Text(stringResource(R.string.why_waiting_to_send), style = MaterialTheme.typography.bodySmall)
-            r.kind == WireRequestKind.HELP -> Text(
-                request.seen?.let { stringResource(R.string.help_seen, words.at(it.at, now)) } ?: stringResource(R.string.help_not_seen),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            request.open -> Text(stringResource(R.string.not_answered), style = MaterialTheme.typography.bodyMedium)
+            r.withdrawnAt != null -> StatusWell(stringResource(R.string.request_withdrawn, words.at(r.withdrawnAt ?: now, now)), c.sunken)
+            unsent -> StatusWell(stringResource(R.string.why_waiting_to_send), c.butter)
+            r.kind == WireRequestKind.HELP -> request.seen
+                ?.let { StatusWell(stringResource(R.string.help_seen, words.at(it.at, now)), c.sage) }
+                ?: StatusWell(stringResource(R.string.help_not_seen), c.butter)
+            request.open -> StatusWell(stringResource(R.string.not_answered), c.butter)
             else -> ParentAnswer(request, words)
         }
         val canWithdraw = request.open && !(r.kind == WireRequestKind.AGREEMENT && r.answer == WireAgreementAnswer.AGREE)
@@ -267,28 +256,31 @@ private fun requestTitle(request: AnsweredRequest, kid: KidView, words: KidWords
     }
 }
 
-/** The parent's answer: what they said, their note, who and when. */
+/** The parent's answer, in a well of its colour: what they said, their note, who and when. */
 @Composable
 private fun ParentAnswer(request: AnsweredRequest, words: KidWords) {
     val answer = request.answer ?: return
-    Text(
-        stringResource(
-            when (answer.status) {
-                WireRequestStatus.APPROVED -> R.string.answer_yes
-                WireRequestStatus.DECLINED -> R.string.answer_no
-                WireRequestStatus.TALK -> R.string.answer_talk
-                WireRequestStatus.PENDING -> R.string.not_answered
-            },
-        ),
-        style = MaterialTheme.typography.bodyLarge,
-    )
-    answer.note?.takeIf { it.isNotBlank() }?.let { Text(stringResource(R.string.answer_note, it), style = MaterialTheme.typography.bodyMedium) }
-    val at = answer.answeredAt?.let { words.at(it, System.currentTimeMillis()) }
-    val by = answer.answeredBy?.takeIf { it.isNotBlank() }
-    when {
-        by != null && at != null -> Text(stringResource(R.string.answer_by, by, at), style = MaterialTheme.typography.bodySmall)
-        by != null -> Text(by, style = MaterialTheme.typography.bodySmall)
-        at != null -> Text(at, style = MaterialTheme.typography.bodySmall)
+    Well(BelayTheme.colors.answer(answer.status)) {
+        Text(
+            stringResource(
+                when (answer.status) {
+                    WireRequestStatus.APPROVED -> R.string.answer_yes
+                    WireRequestStatus.DECLINED -> R.string.answer_no
+                    WireRequestStatus.TALK -> R.string.answer_talk
+                    WireRequestStatus.PENDING -> R.string.not_answered
+                },
+            ),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.SemiBold,
+        )
+        answer.note?.takeIf { it.isNotBlank() }?.let { Text(stringResource(R.string.answer_note, it), style = MaterialTheme.typography.bodyMedium) }
+        val at = answer.answeredAt?.let { words.at(it, System.currentTimeMillis()) }
+        val by = answer.answeredBy?.takeIf { it.isNotBlank() }
+        when {
+            by != null && at != null -> Note(stringResource(R.string.answer_by, by, at))
+            by != null -> Note(by)
+            at != null -> Note(at)
+        }
     }
 }
 
@@ -307,17 +299,18 @@ private fun ChangeAndWithdraw(request: AnsweredRequest, canWithdraw: Boolean, ac
             supportingText = { Text(stringResource(R.string.why_counter, text.length, WireLimits.MAX_REASON)) },
             modifier = Modifier.fillMaxWidth(),
             minLines = 2,
+            colors = fieldColors(),
         )
         val trimmed = text.trim()
         val allowed = trimmed != r.reason.orEmpty() && (r.kind != WireRequestKind.TALK || trimmed.isNotEmpty())
-        Button(onClick = {
+        PrimaryButton(stringResource(R.string.request_change_send), {
             actions.edit(r.id, trimmed)
             changing = false
-        }, enabled = allowed) { Text(stringResource(R.string.request_change_send)) }
+        }, enabled = allowed)
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!changing) TextButton(onClick = { changing = true }) { Text(stringResource(R.string.request_change)) }
-        if (canWithdraw) TextButton(onClick = { confirming = true }) { Text(stringResource(R.string.request_withdraw)) }
+    Buttons(QuietEdge) {
+        if (!changing) QuietButton(stringResource(R.string.request_change), { changing = true })
+        if (canWithdraw) QuietButton(stringResource(R.string.request_withdraw), { confirming = true })
     }
     if (confirming) {
         AlertDialog(
@@ -325,12 +318,12 @@ private fun ChangeAndWithdraw(request: AnsweredRequest, canWithdraw: Boolean, ac
             title = { Text(stringResource(R.string.request_withdraw_title)) },
             text = { Text(stringResource(R.string.request_withdraw_text)) },
             confirmButton = {
-                TextButton(onClick = {
+                QuietButton(stringResource(R.string.request_withdraw_yes), {
                     confirming = false
                     actions.withdraw(r.id)
-                }) { Text(stringResource(R.string.request_withdraw_yes)) }
+                })
             },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) } },
+            dismissButton = { QuietButton(stringResource(R.string.cancel), { confirming = false }) },
         )
     }
 }
@@ -344,17 +337,22 @@ private fun ChangeAndWithdraw(request: AnsweredRequest, canWithdraw: Boolean, ac
 internal fun CanSeeCard(categories: List<DataCategory>, connection: Connection, aiReads: List<String>) {
     KidCard(stringResource(R.string.section_can_see)) {
         val reads = aiReads.toSet()
-        categories.distinctBy { it.id + it.title }.forEach { category ->
-            Text(category.title, style = MaterialTheme.typography.titleSmall)
-            category.details.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
-            // Android's own notice says "your organization… may monitor network traffic" (platform notes W1).
-            if (category.id == DataCategories.NETWORK_ID) Text(stringResource(R.string.network_android_says), style = MaterialTheme.typography.bodySmall)
-            if (category.id in reads) {
-                // Mobile data: the AI app gets only whole days, never today so far (the server's get_mobile_data, the seventh review's M3).
-                val ai = if (category.id == DataCategories.MOBILE_DATA_ID) R.string.can_see_ai_whole_days else R.string.can_see_ai
-                Text(stringResource(ai), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        val distinct = categories.distinctBy { it.id + it.title }
+        distinct.forEachIndexed { i, category ->
+            if (i > 0) Hairline()
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(category.title, style = MaterialTheme.typography.titleMedium)
+                category.details.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
+                // Android's own notice says "your organization… may monitor network traffic" (platform notes W1).
+                if (category.id == DataCategories.NETWORK_ID) Note(stringResource(R.string.network_android_says))
+                if (category.id in reads) {
+                    // Mobile data: the AI app gets only whole days, never today so far (the server's get_mobile_data, the seventh review's M3).
+                    val ai = if (category.id == DataCategories.MOBILE_DATA_ID) R.string.can_see_ai_whole_days else R.string.can_see_ai
+                    Text(stringResource(ai), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
+        if (distinct.isNotEmpty()) Hairline()
         val shown = categories.map { it.id }.toSet()
         val others = reads - shown
         if (AGREEMENT_SCOPE in others) Text(stringResource(R.string.can_see_ai_agreement), style = MaterialTheme.typography.bodyMedium)
@@ -363,8 +361,10 @@ internal fun CanSeeCard(categories: List<DataCategory>, connection: Connection, 
         if (unknown.isNotEmpty()) Text(stringResource(R.string.can_see_ai_other, unknown.joinToString(", ")), style = MaterialTheme.typography.bodyMedium)
         // What it reads with every category off too (core's AiAlways, docs/mcp.md's "Always included").
         if (connection.connected) {
-            Text(stringResource(R.string.can_see_ai_always), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-            AiAlways.ITEMS.forEach { Text("• ${it.words}", style = MaterialTheme.typography.bodyMedium) }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.can_see_ai_always), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                AiAlways.ITEMS.forEach { Text("• ${it.words}", style = MaterialTheme.typography.bodyMedium) }
+            }
         }
         if (reads.isEmpty() && connection.connected) Text(stringResource(R.string.can_see_ai_none), style = MaterialTheme.typography.bodyMedium)
         // Belay's chat reads through the same tools and settings as an AI app (the server's chat/tools.ts).
@@ -374,9 +374,14 @@ internal fun CanSeeCard(categories: List<DataCategory>, connection: Connection, 
             connection.enrolled -> stringResource(R.string.data_disconnected)
             else -> stringResource(R.string.data_stays_here)
         }
-        Text(whereItGoes, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Well(BelayTheme.colors.sunken) {
+            Text(whereItGoes, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
+
+/** Whether the Location card shows: while Belay collects where this phone is. */
+internal fun showsLocation(kid: KidView): Boolean = LocationRules.collecting(kid.policy?.location)
 
 /**
  * Phase 4: the Location card: the mode in plain words, the interval and hours, the places'
@@ -407,7 +412,12 @@ internal fun LocationCard(kid: KidView, told: List<ToldEntry>, words: KidWords, 
                 Text(stringResource(R.string.location_periodic_checks), style = MaterialTheme.typography.bodyMedium)
             }
         }
-        if (location.lost != null) Text(stringResource(R.string.location_lost), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+        // Lost mode is something to look at: butter, as on Home.
+        if (location.lost != null) {
+            Well(BelayTheme.colors.butter) {
+                Text(stringResource(R.string.location_lost), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            }
+        }
         if (LocationRules.keepOn(location)) Text(stringResource(R.string.location_locked_on), style = MaterialTheme.typography.bodyMedium)
         if (kid.location?.locationOn == false) Text(stringResource(R.string.location_turned_off), style = MaterialTheme.typography.bodyMedium)
         val checks = Told.checks(told).size
@@ -418,20 +428,23 @@ internal fun LocationCard(kid: KidView, told: List<ToldEntry>, words: KidWords, 
         // Phase 12: a caregiver's checks aren't the parent's.
         val byCaregivers = Told.caregiverChecks(told).size
         if (byCaregivers > 0) Text(pluralStringResource(R.plurals.location_checks_caregivers, byCaregivers, byCaregivers), style = MaterialTheme.typography.bodyMedium)
-        Text(stringResource(R.string.location_android_says), style = MaterialTheme.typography.bodySmall)
-        TextButton(onClick = onTold) { Text(stringResource(R.string.screen_told)) }
+        Note(stringResource(R.string.location_android_says))
+        QuietButton(stringResource(R.string.screen_told), onTold, QuietEdge)
     }
 }
 
-/** What Belay told your parent: every check, lost mode and shared fix of the last 30 days, from the phone's own record. */
+/**
+ * What Belay told your parent: every check, lost mode and shared fix of the last 30 days, from the
+ * phone's own record. With none yet, a bare wall of holds.
+ */
 @Composable
 internal fun ToldCard(told: List<ToldEntry>, words: KidWords) {
     KidCard(stringResource(R.string.screen_told)) {
         Text(stringResource(R.string.told_intro), style = MaterialTheme.typography.bodyMedium)
-        if (told.isEmpty()) Text(stringResource(R.string.told_empty), style = MaterialTheme.typography.bodyMedium)
+        if (told.isEmpty()) EmptyState(stringResource(R.string.told_empty))
         val now = System.currentTimeMillis()
         told.forEachIndexed { i, entry ->
-            if (i > 0) HorizontalDivider()
+            if (i > 0) Hairline()
             val text = when (entry.kind) {
                 ToldKind.CHECK -> when {
                     // Phase 12: a caregiver's check, by their name.
@@ -461,20 +474,10 @@ internal fun ToldCard(told: List<ToldEntry>, words: KidWords) {
                     }
                 }
             }
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(text, style = MaterialTheme.typography.bodyLarge)
-                Text(words.at(entry.at, now), style = MaterialTheme.typography.bodySmall)
+                Note(words.at(entry.at, now))
             }
-        }
-    }
-}
-
-@Composable
-internal fun KidCard(title: String, content: @Composable () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            content()
         }
     }
 }

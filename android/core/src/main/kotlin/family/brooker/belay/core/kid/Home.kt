@@ -37,7 +37,22 @@ data class HomeInput(
 data class HomeState(val line: KidText, val worksNow: List<KidText>) {
     /** Every other app is paused now (a pause, a schedule, or the day's screen time used up). */
     val allPaused: Boolean get() = worksNow.any { it.message == KidMessage.WORKS_CALLS_TEXTS }
+
+    /**
+     * How Home's first card looks, from its line: lost mode, time's up for some apps or Belay not
+     * being able to count is something to look at; a pause, a schedule or the day's total used up
+     * pauses every other app; otherwise everything's normal (docs/design/kid-app.md has the colours).
+     */
+    val tone: HomeTone get() = when {
+        line.message == KidMessage.HOME_LOST -> HomeTone.LOOK
+        allPaused -> HomeTone.PAUSED
+        line.message == KidMessage.HOME_NORMAL -> HomeTone.NORMAL
+        else -> HomeTone.LOOK
+    }
 }
+
+/** Home's first card: everything's normal, every other app is paused, or something to look at. */
+enum class HomeTone { NORMAL, PAUSED, LOOK }
 
 /**
  * Phase 7: Home's one line ("Everything's normal", "Bedtime until 7:00 AM", "Paused by your parent
