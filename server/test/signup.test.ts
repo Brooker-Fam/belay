@@ -484,19 +484,24 @@ describe("sign-up beside the page about Belay (BELAY_LANDING)", () => {
       const html = await words(home);
       expect(html).toContain("Belay holds the rope");
       expect(html).not.toContain('method="post"');
-      const main = hosting ? '<a class="bl-btn bl-btn-primary" href="/signup">Sign up</a>' : '<a class="bl-btn bl-btn-primary" href="/login">Sign in</a>';
+      const main = hosting
+        ? '<a class="bl-btn bl-btn-primary" href="/signup">Sign up</a>'
+        : '<a class="bl-btn bl-btn-primary" href="https://github.com/brooker-fam/belay/blob/main/docs/guide.md">Start here</a>';
       expect(html.split(main)).toHaveLength(3);
       expect(html.includes('href="/signup"')).toBe(hosting);
+      // Sign in is in the header, once, however sign-up is.
+      expect(html.split('href="/login"')).toHaveLength(2);
       expect(html).toContain('<a href="https://example.org/belay/privacy">Privacy policy</a>');
       expect(html).toContain('<a href="https://example.org/belay/terms">Terms</a>');
-      // Who runs the server, and that they can read the data, before anyone signs up.
+      // Who runs the server, and that they can read the data, before anyone signs up; closed, the questions say why there's no sign-up.
       const note = {
-        closed: "Hosted accounts at belay.example.org are in early testing, so sign-up isn't open.",
-        open: "The Quill family runs belay.example.org, and holds every family's data on it: they can read it all, as whoever runs a server can.",
+        closed: "<p>Not yet. Accounts here are still in testing.",
+        open: '<p class="ld-note">The Quill family runs this server and can read your family\'s data on it, as anyone running a server can.</p>',
         invite:
-          "Sign-up at belay.example.org is by invitation: ask the Quill family for a sign-up link. They run the server and hold every family's data on it: they can read it all, as whoever runs a server can.",
+          '<p class="ld-note">Sign-up here is by invitation, so ask the Quill family for a link. They run this server and can read your family\'s data on it, as anyone running a server can.</p>',
       }[signup];
       expect(html).toContain(note);
+      expect(html.indexOf(note)).toBeGreaterThan(html.indexOf(main));
     }
     if (!hosting) {
       // A server for one family: no sign-up anywhere, with or without the page.
@@ -546,7 +551,8 @@ describe("sign-up beside the page about Belay (BELAY_LANDING)", () => {
     const t = testServer({ config: { ...HOSTING, signup: "invite", landing: true } });
     await signIn(t, "wren", "Wren");
     const about = await words(await visitor(t).get("/"));
-    expect(about).toContain("Sign-up at belay.example.org is by invitation: ask the Quill family for a sign-up link.");
+    expect(about).toContain("Sign-up here is by invitation, so ask the Quill family for a link.");
+    expect(about).toContain("Yes, with a sign-up link from the Quill family.");
     const token = newSignupLink(t.deps.server, t.now());
     const page = await words(await visitor(t).get(`/signup/${token}`));
     expect(page).toContain(`<form class="stack card" method="post" action="/signup/${token}">`);
@@ -558,15 +564,17 @@ describe("sign-up beside the page about Belay (BELAY_LANDING)", () => {
     const full = testServer({ config: { ...HOSTING, signup: "open", landing: true, maxFamilies: 1 } });
     await signIn(full, "wren", "Wren");
     const about = await words(await visitor(full).get("/"));
-    expect(about).toContain("belay.example.org has as many families as the Quill family can take right now, so sign-up is closed.");
-    expect(about.split('<a class="bl-btn bl-btn-primary" href="/login">Sign in</a>')).toHaveLength(3);
+    const startHere = '<a class="bl-btn bl-btn-primary" href="https://github.com/brooker-fam/belay/blob/main/docs/guide.md">Start here</a>';
+    expect(about).toContain("Not right now. The Quill family can't take more families here.");
+    expect(about.split(startHere)).toHaveLength(3);
     expect(about).not.toContain('href="/signup"');
-    expect(about).not.toContain("Signed up already?");
+    expect(about).not.toContain('class="ld-note"');
     // The sign-up page, for anyone who finds it, says the same.
     expect(await words(await visitor(full).get("/signup"))).toContain("This server has as many families as the Quill family can take right now");
     const early = testServer({ config: { ...HOSTING, signup: "invite", landing: true } });
     const waiting = await words(await visitor(early).get("/"));
-    expect(waiting).toContain("Sign-up at belay.example.org opens once the Quill family has set it up.");
+    expect(waiting).toContain("Not yet. Sign-up here opens once the Quill family sets it up.");
+    expect(waiting.split(startHere)).toHaveLength(3);
     expect(waiting).not.toContain('href="/signup"');
     expect(await words(await visitor(early).get("/signup"))).toContain("Sign-up opens once the Quill family has set this server up.");
   });

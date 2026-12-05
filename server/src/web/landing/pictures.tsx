@@ -1,9 +1,11 @@
 /**
- * The pictures beside the page's sections: the kid's screens, drawn (made-up kid, made-up app,
- * words from the phone's own strings.xml), and a few cartoons. Every picture has its words in an
- * aria-label; nothing here is a screenshot.
+ * The pictures on the page's sections: the kid's screens, drawn (made-up kid, made-up app, words
+ * from the phone's own strings.xml), the game's grown-up and dog, a made-up chat, and small
+ * drawings. Every picture with words has them in an aria-label; nothing here is a screenshot.
  */
 import type { FC } from "hono/jsx";
+import { type AdultLook, Belayer } from "../art/belayer.js";
+import { CragDog, type FURS } from "../art/gear.js";
 import { Hold } from "../art/holds.js";
 import { Phone } from "../art/phone.js";
 
@@ -80,31 +82,86 @@ export const BigJug: FC = () => (
   </svg>
 );
 
-/** The Private Ledge: a tent on a hanging portaledge, zipped shut. */
-export const Ledge: FC = () => (
-  <svg class="ld-pic bl-art" viewBox="0 0 240 200" role="img" aria-label="A little tent on a ledge hanging from the wall, zipped shut, with a padlock on the zip.">
-    <rect class="ld-rock art-stroke" x="8" y="8" width="224" height="184" rx="28" />
-    <path class="ld-rock-crack" d="M40 30l14 22-8 18 16 26M190 40l-10 30 12 20" />
-    <path class="ld-ledge-strap" d="M120 26L42 118M120 26L198 118" />
-    <circle class="qd-hanger art-stroke" cx="120" cy="26" r="6" />
-    <path class="ld-tent art-stroke" d="M60 118L120 52L180 118Z" />
-    <path class="ld-tent-door" d="M120 60V118" />
-    <g transform="translate(132 96)">
-      <path class="ld-lock-shackle" d="M-6 0V-6a6 6 0 0 1 12 0V0" />
-      <rect class="ld-lock art-stroke" x="-9" y="-1" width="18" height="15" rx="3" />
-    </g>
-    <rect class="ld-ledge art-stroke" x="34" y="116" width="172" height="14" rx="6" />
-    <text class="ld-zzz" x="168" y="58">z</text>
-    <text class="ld-zzz ld-zzz-2" x="182" y="44">z</text>
-  </svg>
-);
-
-/** The summit: a peak with a flag. */
-export const Summit: FC = () => (
-  <svg class="ld-summit-pic bl-art" viewBox="0 0 320 150" aria-hidden="true" focusable="false">
+/** The summit: a peak with a flag, and the crag dog at the bottom, waiting. */
+export const Summit: FC<{ fur: (typeof FURS)[number] }> = ({ fur }) => (
+  <svg class="ld-summit-pic bl-art" viewBox="0 0 360 150" aria-hidden="true" focusable="false">
     <path class="ld-peak art-stroke" d="M10 146L118 34L150 66L176 40L310 146Z" />
     <path class="ld-snow" d="M118 34L96 57L110 54L122 64L134 52L150 66Z" />
     <path class="anchor-pole" d="M176 40V2" />
     <path class="anchor-pennant art-stroke" d="M176 2L212 11L176 20Z" />
+    <CragDog at={{ x: 336, y: 146 }} fur={fur} />
+  </svg>
+);
+
+/** The grown-up at the bottom of the stages, looking up the rope. */
+export const LadderBelayer: FC<{ look: AdultLook }> = ({ look }) => (
+  <svg class="ld-ladder-belayer" viewBox="-34 -154 74 158" aria-hidden="true" focusable="false">
+    <Belayer look={look} at={{ x: 0, y: 0 }} />
+  </svg>
+);
+
+/** A made-up chat with an AI app about the kid's phone: a picture, with its words in the label. */
+export const AskChat: FC<{ kid: string }> = ({ kid }) => {
+  const asked = `What did ${kid} install this week?`;
+  const answer = `One new app: Fraction Forest, a math game. ${kid} says their class uses it for homework. It's waiting for your yes.`;
+  return (
+    <div class="ld-chat" role="img" aria-label={`A made-up chat. A parent asks: “${asked}” The AI app answers: “${answer}”`}>
+      <span class="ld-chat-me">{asked}</span>
+      <span class="ld-chat-ai">{answer}</span>
+    </div>
+  );
+};
+
+/**
+ * Small drawings for the phone's other rules, in the game's style: one dark outline, flat
+ * colour. Decoration: the words beside each say what it is.
+ */
+export const ExtraIcon: FC<{ kind: "lock" | "filter" | "quiet" | "key" | "pin" | "call" }> = ({ kind }) => (
+  <svg class={`ld-ico ld-ico-${kind}`} viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+    {kind === "lock" && (
+      <>
+        <path class="ld-ico-line ld-ico-free" d="M16 22v-6a8 8 0 0 1 16 0v6" />
+        <rect class="ld-ico-shape" x="10" y="21" width="28" height="21" rx="6" />
+        <circle class="ld-ico-ink" cx="24" cy="30" r="3" />
+        <path class="ld-ico-line" d="M24 31v5" />
+      </>
+    )}
+    {kind === "filter" && (
+      <>
+        <circle class="ld-ico-drop" cx="15" cy="4" r="2.5" />
+        <circle class="ld-ico-drop ld-ico-drop-2" cx="25" cy="3" r="2.5" />
+        <circle class="ld-ico-drop" cx="34" cy="5" r="2.5" />
+        <path class="ld-ico-shape" d="M6 11h36l-13 15v11l-10 6V26z" />
+      </>
+    )}
+    {kind === "quiet" && (
+      <>
+        <rect class="ld-ico-shape" x="9" y="9" width="21" height="35" rx="5" />
+        <rect class="ld-ico-screen" x="12.5" y="13" width="14" height="25" rx="2" />
+        <path class="ld-ico-line ld-ico-free" d="M33 5h7l-7 8h7" />
+        <path class="ld-ico-line ld-ico-free ld-ico-thin" d="M37 18h5l-5 6h5" />
+      </>
+    )}
+    {kind === "key" && (
+      <>
+        <path class="ld-ico-shape" d="M22 21H43V27H41V32H37V27H35V33H31V27H22Z" />
+        <circle class="ld-ico-shape" cx="15" cy="24" r="10" />
+        <circle class="ld-ico-hole" cx="12" cy="24" r="3.2" />
+      </>
+    )}
+    {kind === "pin" && (
+      <>
+        <path class="ld-ico-shape" d="M24 44C24 44 11 31 11 20a13 13 0 0 1 26 0c0 11-13 24-13 24z" />
+        <circle class="ld-ico-hole" cx="24" cy="20" r="5" />
+        <path class="ld-ico-cut" d="M9 41L39 7" />
+        <path class="ld-ico-line ld-ico-free" d="M9 41L39 7" />
+      </>
+    )}
+    {kind === "call" && (
+      <path
+        class="ld-ico-shape"
+        d="M14 6C9.5 6 6 9.5 6 14C6 29 19 42 34 42C38.5 42 42 38.5 42 34V32C42 30.2 41 29 39.4 28.4L33.6 26.2C32 25.6 30.4 26.1 29.4 27.4L27.6 29.6C23.4 27.6 20.4 24.6 18.4 20.4L20.6 18.6C21.9 17.6 22.4 16 21.8 14.4L19.6 8.6C19 7 17.8 6 16 6Z"
+      />
+    )}
   </svg>
 );

@@ -29,7 +29,7 @@
 
   // ── Reveals and the altimeter (the whole page) ─────────────────────────
 
-  const revealables = doc.querySelectorAll(".ld-pitch-label, .ld-pitch h2, .ld-split-art, .ld-steps > li, .ld-cards > li, .ld-rack, .ld-faq-item, .ld-topo li");
+  const revealables = doc.querySelectorAll(".ld-sec h2, .ld-art, .ld-shots > li, .ld-icons > li, .ld-fit-card, .ld-steps > li, .ld-faq-item");
   if ("IntersectionObserver" in window && !still) {
     const seen = new IntersectionObserver(
       (entries) => {
@@ -57,7 +57,6 @@
   const altimeter = doc.querySelector(".ld-altimeter");
   const altM = altimeter && altimeter.querySelector(".ld-alt-m");
   const altP = altimeter && altimeter.querySelector(".ld-alt-p");
-  const pitches = Array.from(doc.querySelectorAll(".ld-pitch"));
   const SUMMIT_M = 312;
   let topped = false;
   let onTopOut = () => undefined;
@@ -75,13 +74,7 @@
       altTimer = setTimeout(() => altimeter.classList.remove("is-on"), y >= max - 4 ? 3000 : 1500);
     } else altimeter.classList.remove("is-on");
     altM.textContent = `${meters} m`;
-    let name = "The Warm-Up";
-    for (const p of pitches) {
-      if (p.getBoundingClientRect().top < window.innerHeight * 0.45) {
-        const tape = p.querySelector(".bl-tape");
-        if (tape) name = tape.textContent.replace(/^Pitch \d+: /, "").trim();
-      }
-    }
+    let name = "";
     altimeter.classList.toggle("is-top", y >= max - 4);
     if (y >= max - 4) {
       name = "Summit! You topped out the page";
@@ -311,13 +304,23 @@
     return { x: body.at.x + head.x, y: body.at.y + head.y - 30 };
   }
 
+  // Where the 400 × 500 scene sits in the stage: the whole wall, or on a narrow screen before
+  // the climb, its bottom part (the scene's preserveAspectRatio is "xMidYMax slice").
+  function sceneBox(w, h) {
+    const scale = Math.max(w / 400, h / 500);
+    return { scale, dx: (w - 400 * scale) / 2, dy: h - 500 * scale };
+  }
+
   function placeBubble(key) {
     const el = bubbles[key];
     const p = headOf(bubbleAt[key] || key);
-    const width = (el.offsetWidth / Math.max(1, stage.clientWidth)) * 100;
-    const x = clamp((p.x / 400) * 100, width / 2 + 2, 98 - width / 2);
+    const w = Math.max(1, stage.clientWidth);
+    const h = Math.max(1, stage.clientHeight);
+    const box = sceneBox(w, h);
+    const width = (el.offsetWidth / w) * 100;
+    const x = clamp(((box.dx + p.x * box.scale) / w) * 100, width / 2 + 2, 98 - width / 2);
     el.style.left = `${x}%`;
-    el.style.top = `${clamp((p.y / 500) * 100, 12, 96)}%`;
+    el.style.top = `${clamp(((box.dy + p.y * box.scale) / h) * 100, 12, 96)}%`;
   }
 
   function say(who, text, ms = 1700, opts = {}) {
@@ -779,6 +782,20 @@
     stage.classList.toggle("is-playing", mode === "play");
   }
 
+  // The climb needs the whole wall: on a narrow screen it opens out from its bottom, and stays
+  // open. Then the page moves, if it must, so the wall and the rope's buttons are both in view.
+  function openWall() {
+    if (stage.classList.contains("is-open")) return;
+    stage.classList.add("is-open");
+    const top = stage.getBoundingClientRect().top;
+    const bottom = $(".ld-moves", panel).getBoundingClientRect().bottom;
+    const room = window.innerHeight - 12;
+    let by = 0;
+    if (bottom - top > room - 12 || bottom > room) by = bottom - room;
+    else if (top < 12) by = top - 12;
+    if (Math.abs(by) > 1) window.scrollBy({ top: by, behavior: still ? "auto" : "smooth" });
+  }
+
   function markHold(index) {
     routeHolds.forEach((g, i) => {
       g.classList.toggle("is-ticked", i < index);
@@ -829,6 +846,7 @@
     if (state !== "idle") return;
     state = "busy";
     setButtons("play");
+    openWall();
     buttons.slack.focus({ preventScroll: true });
     score = 0;
     fallsThisClimb = 0;
@@ -1197,8 +1215,9 @@
   if (grip) {
     let dragFrom = null;
     const toScene = (e) => {
-      const box = svg.getBoundingClientRect();
-      return { x: ((e.clientX - box.left) / box.width) * 400, y: ((e.clientY - box.top) / box.height) * 500 };
+      const r = svg.getBoundingClientRect();
+      const box = sceneBox(r.width, r.height);
+      return { x: (e.clientX - r.left - box.dx) / box.scale, y: (e.clientY - r.top - box.dy) / box.scale };
     };
     grip.addEventListener("pointerdown", (e) => {
       if (!playing()) return;

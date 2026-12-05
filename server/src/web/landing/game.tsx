@@ -75,17 +75,14 @@ export const Game: FC<{ route: Route }> = ({ route }) => {
     <section class="ld-game" id="climb" aria-labelledby="game-title">
       <div class="ld-game-card">
         <div class="ld-game-head">
-          <span class="bl-tape ld-tape-route">Pitch 0 · The Warm-Up · 5.fun</span>
           <h2 id="game-title">You're the belayer</h2>
-          <p class="ld-game-intro">
-            {kid.name} climbs; you hold the rope. Give slack when they call “Slack!”, and take when they call “Take!”. Give it too soon and,
-            well, that's what belays are for.
-          </p>
+          <p class="ld-game-intro">{kid.name} climbs. You hold the rope. Give slack when they call for it.</p>
         </div>
         <div class="ld-stage bl-art" data-scene={sceneData(route)}>
           <svg
             class="ld-scene"
             viewBox={`0 0 ${STAGE.width} ${STAGE.height}`}
+            preserveAspectRatio="xMidYMax slice"
             role="img"
             aria-label={`A drawn climbing wall. ${kid.name}, a kid in a ${helmetWords[kid.look.helmet] ?? ""} helmet, is ready to climb a route of ${route.tape} holds, numbered 1 to ${route.holds.length}. Their grown-up holds the rope at the bottom, and a dog watches.`}
           >
@@ -174,8 +171,8 @@ export const Game: FC<{ route: Route }> = ({ route }) => {
             </button>
           </div>
           <p class="ld-howto">
-            <span class="ld-keys">Keys, once you've started: ↑ or S for slack, ↓ or T to take, C to chalk up. </span>
-            Or drag the rope by the belayer's hands: up for slack, down to take. Sound stays off unless you turn it on.
+            <span class="ld-keys">Keys: ↑ or S gives slack, ↓ or T takes, C chalks up. </span>
+            Or drag the rope at the belayer's hands, up for slack and down to take.
           </p>
         </div>
         <noscript>
@@ -184,9 +181,7 @@ export const Game: FC<{ route: Route }> = ({ route }) => {
         <p class="bl-visually-hidden" role="status" aria-live="polite" data-live />
         <details class="ld-legend">
           <summary>
-            <span>
-              The holds on this route, from the bottom up <span class="ld-legend-count">({route.holds.length} and the anchor)</span>
-            </span>
+            <span>What each hold stands for</span>
           </summary>
           <ol>
             {route.holds.map((h, i) => (
@@ -208,7 +203,7 @@ export const Game: FC<{ route: Route }> = ({ route }) => {
             Close
           </button>
         </div>
-        <p class="bl-muted bl-small">Ticks from this visit. Nothing is saved: leave the page and they're gone, like chalk in the rain.</p>
+        <p class="bl-muted bl-small">Ticks from this visit. Leave the page and they're gone, like chalk in the rain.</p>
         <ul class="ld-ticks">
           {TICKS.map(([id, name, how]) => (
             <li data-tick={id}>
