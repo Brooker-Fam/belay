@@ -31,6 +31,8 @@ data class TextRow(
     val sender: String? = null,
     /** Outgoing: who it went to; incoming group texts: the others it went to (the kid's own number among them). */
     val recipients: List<String> = emptyList(),
+    /** Which app wrote the row, as Android's provider records it (`creator`), for ArchivalCheck. */
+    val creator: String? = null,
 ) {
     /** Everyone in it but the kid, as far as the store says. */
     val others: List<String?> get() = if (direction == WireTextDirection.IN) listOf(sender) + recipients else recipients
@@ -62,7 +64,8 @@ data class TextCount(
  * Texts' state on the phone (deleted when texts go off): when texts went on, where Belay got to in
  * each store, the numbers that aren't contacts and texted before (for "someone new texted you"), the
  * week's counts, how many alerts today (at most [TextsWork.MAX_ALERTS_PER_DAY]), when the kid last
- * saw 988's card, and the report. Never a text's words.
+ * saw 988's card, when Google Messages' last update came and since when Belay has waited for one
+ * (ArchivalCheck), and the report. Never a text's words.
  */
 @Serializable
 data class TextsState(
@@ -75,6 +78,10 @@ data class TextsState(
     val alertsDay: String? = null,
     val alertsToday: Int = 0,
     val card988At: Long? = null,
+    /** The latest archival update Belay heard, by the phone's clock (ArchivalCheck). */
+    val archivalAt: Long? = null,
+    /** Since when Belay has waited for an update after a text Google Messages wrote; null when it isn't waiting (ArchivalCheck). */
+    val archivalWaitingSince: Long? = null,
     val report: WireTextsStatus? = null,
 ) {
     val started: Boolean get() = sms.last >= 0 && mms.last >= 0
@@ -124,6 +131,11 @@ object TextsWork {
         val card988: Boolean,
         /** More messages wait than one step takes. */
         val more: Boolean,
+        /**
+         * Which apps wrote the messages looked at (their `creator`), for ArchivalCheck: never a message
+         * Belay never reads, one from before texts went on, or one not sent or received yet.
+         */
+        val creators: Set<String> = emptySet(),
     )
 
     /**
@@ -191,6 +203,7 @@ object TextsWork {
         }
         var card = false
         val notReady = mutableListOf<TextRow>()
+        val creators = LinkedHashSet<String>()
         for (row in taken) {
             val direction = row.direction
             if (direction == null) {
@@ -201,6 +214,7 @@ object TextsWork {
             if (state.since != null && row.at < state.since - START_SLACK_MS) continue
             val decision = TextReading.decide(row.others, texts, privateNumbers, android)
             if (decision == TextReading.Decision.NEVER) continue
+            row.creator?.let { creators += it }
             val day = dayOf(row.at, zone).toString()
             // Who it's with, as Belay reports them: a contact by id, anyone else by number.
             val people = (if (direction == WireTextDirection.IN) listOf(row.sender) else row.recipients)
@@ -265,7 +279,7 @@ object TextsWork {
         )
         val stats = changed.mapNotNull { counts[it] }.map { WireTextStat(it.day, it.contactId, it.number, it.sent, it.received) }
         val told = alerts.map { ToldEntry("text:${it.id}", ToldKind.TEXT, it.at, sent = true, text = it.category, withLine = it.line != null) }
-        return Outcome(next, stats, alerts, told, card988 = showCard, more = wanted.size > taken.size)
+        return Outcome(next, stats, alerts, told, card988 = showCard, more = wanted.size > taken.size, creators = creators)
     }
 
     /** A group text counts with at most this many people. */

@@ -47,8 +47,14 @@ class TextsWorkTest {
     private val read = mutableListOf<Long>()
     private var ids = 0
 
-    private fun sms(id: Long, direction: WireTextDirection?, from: String? = null, to: List<String> = emptyList(), at: Long = now - MINUTE) =
-        TextRow(TextStoreKind.SMS, id, at, direction, from, to)
+    private fun sms(
+        id: Long,
+        direction: WireTextDirection?,
+        from: String? = null,
+        to: List<String> = emptyList(),
+        at: Long = now - MINUTE,
+        creator: String? = null,
+    ) = TextRow(TextStoreKind.SMS, id, at, direction, from, to, creator)
 
     private fun look(
         state: TextsState,
@@ -308,6 +314,26 @@ class TextsWorkTest {
         assertNull(TextsWork.sendableStat(stat, null, emptySet()))
         assertNull(TextsWork.sendableStat(stat, tier1, setOf(stranger)))
         assertNull(TextsWork.sendableStat(queued, tier1, emptySet()), "an alert isn't a count")
+    }
+
+    @Test
+    fun `who wrote the texts looked at, for ArchivalCheck, never one Belay never reads`() {
+        val messages = "com.google.android.apps.messaging"
+        val rows = listOf(
+            sms(101, IN, stranger, creator = messages),
+            sms(102, IN, "988", creator = "com.example.never"),
+            sms(103, OUT, to = listOf(friendNumber, privateNumber), creator = "com.example.never"),
+            sms(104, null, to = listOf(stranger), creator = "com.example.drafts"),
+            sms(105, IN, stranger, at = now - 2 * HOUR, creator = "com.example.before"),
+            sms(106, OUT, to = listOf(friendNumber), creator = "com.example.sender"),
+            sms(107, IN, friendNumber),
+        )
+        for (texts in listOf(tier1, tier2, tier3)) {
+            assertEquals(setOf(messages, "com.example.sender"), look(started, rows, texts).creators, "tier ${texts.tier}")
+        }
+        // Nothing new: nobody.
+        assertEquals(emptySet(), look(started, listOf(sms(99, IN, stranger, creator = messages)), tier2).creators)
+        assertEquals(emptySet(), look(TextsState(), rows, tier2).creators)
     }
 
     private companion object {
