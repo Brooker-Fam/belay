@@ -12,7 +12,7 @@
 import { z } from "zod";
 import type { DB } from "../../db.js";
 import { formatDateTime } from "../../time.js";
-import { addCaregiver, caregiverProblem, changeCaregiver, cleanCaregiverName, endProblem, removeCaregiver, renewCaregiver } from "../caregivers/changes.js";
+import { addCaregiver, caregiverProblem, changeCaregiver, cleanCaregiverName, endProblem, phoneNames, removeCaregiver, renewCaregiver } from "../caregivers/changes.js";
 import { CAREGIVER_CAN, CAN_WORDS, MAX_CAREGIVERS, NAME_MAX, accessCurrent, caregiverCount, listCaregivers } from "../caregivers/store.js";
 import { type Applied, type Area, type Line, type Reader } from "./core.js";
 
@@ -44,7 +44,7 @@ const canWords = (c: Who["can"]): string =>
     .join("; ") || "nothing";
 const whoWords = (w: Who): string => `${w.name}, for ${w.phones.map((p) => p.name).join(" and ")}, who may ${canWords(w.can)}`;
 
-function line(p: CaregiversPart, reader: Reader): Line {
+function line(db: DB, p: CaregiversPart, reader: Reader): Line {
   // An AI app reads nothing about caregivers: not even its own proposal's names, which a parent may have written since.
   if (reader.ai !== null) return { effect: p.what === "remove" ? "neither" : "access", words: { add: "Add a caregiver", change: "Change a caregiver", renew: "Renew a caregiver's access", remove: "Remove a caregiver" }[p.what] };
   const until = (ms: number) => formatDateTime(ms, reader.tz);
@@ -53,8 +53,14 @@ function line(p: CaregiversPart, reader: Reader): Line {
       return { effect: "access", words: `Add a caregiver: ${whoWords(p.to)}, until ${until(p.to.ends_at)}. You get a one-time link for them when you approve` };
     case "change":
       return { effect: "access", words: `Change the caregiver ${p.name}: ${whoWords(p.to)}` };
-    case "renew":
-      return { effect: "access", words: `Renew ${p.name}'s access until ${until(p.to.ends_at)}` };
+    case "renew": {
+      // Renewing gives back every phone and everything they may do, as they had them: say which.
+      const c = p.from;
+      if (!c) return { effect: "access", words: `Renew ${p.name}'s access until ${until(p.to.ends_at)}` };
+      const again = !accessCurrent({ endedAt: c.ended ? c.ends_at : null, endsAt: c.ends_at }, reader.now);
+      const phones = phoneNames(db, c.phones).join(" and ") || "no phone";
+      return { effect: "access", words: `${again ? `Give ${p.name} access again` : `Renew ${p.name}'s access`} until ${until(p.to.ends_at)}: for ${phones}, who may ${canWords(c.can)}` };
+    }
     case "remove":
       return { effect: "neither", words: `Remove the caregiver ${p.name}, whose access ended` };
   }
@@ -66,7 +72,7 @@ export const caregiversArea: Area<CaregiversPart> = {
   kind: "caregivers",
   family: true,
   part: CaregiversPart,
-  lines: (_db, _deviceId, p, reader) => [line(p, reader)],
+  lines: (db, _deviceId, p, reader) => [line(db, p, reader)],
   subject: (_db, _deviceId, p) => (p.what === "add" ? "the caregivers" : `the caregiver ${p.name}`),
   now: (db, _deviceId, p) => (p.what === "add" ? null : caregiverNamed(db, p.name)),
   done(db, _deviceId, p, at) {

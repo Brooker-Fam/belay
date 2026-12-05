@@ -10,13 +10,13 @@ import { describe, expect, it } from "vitest";
 import { listAudit } from "../src/audit.js";
 import { Policy } from "../src/device/schemas.js";
 import { callSettings } from "../src/family/calls/store.js";
-import { addCaregiver } from "../src/family/caregivers/changes.js";
+import { addCaregiver, endCaregiver } from "../src/family/caregivers/changes.js";
 import { listCaregivers } from "../src/family/caregivers/store.js";
 import { keptFor } from "../src/family/collection.js";
 import { findDeviceByName } from "../src/family/devices.js";
 import { locationSettings } from "../src/family/location/store.js";
 import { setLocation } from "../src/family/location/changes.js";
-import { type CaregiversPart } from "../src/family/parts/caregivers.js";
+import { type CaregiversPart, caregiverNamed } from "../src/family/parts/caregivers.js";
 import { type PartBase, parentReader } from "../src/family/parts/core.js";
 import { type PartsKind } from "../src/family/parts/index.js";
 import { type WebPart, webArea } from "../src/family/parts/web.js";
@@ -229,6 +229,21 @@ describe("the whole family's proposals: caregivers, stages and the family's sett
     // A family's kind names no phone, and a phone's kind always names one.
     expect(() => propose("family", [{ what: "silent_hours", from: 24, to: 12 }])).toThrow("A proposal names a phone exactly when its kind is about one");
     expect(() => propose("texts", [{ what: "on", from: false, to: true }], null)).toThrow("A proposal names a phone exactly when its kind is about one");
+  });
+
+  it("renewing a caregiver's access says what comes back: every phone they had, and everything they may do", async () => {
+    const { t, ctx, parent, phone, propose, approve, page } = await family();
+    const can = { status: true, pause: false, help: false, locate: true };
+    const jo = addCaregiver(ctx(), { name: "Grandma Jo", phones: [phone.deviceId], can, endsAt: t.now() + DAY }, parent);
+    const renew = (days: number) => ({ what: "renew", name: "Grandma Jo", from: caregiverNamed(t.db, "Grandma Jo"), to: { ends_at: t.now() + days * DAY } });
+    propose("caregivers", [renew(2)], null);
+    endCaregiver(ctx(), jo.caregiver.id, parent);
+    const { proposal } = propose("caregivers", [renew(3)], null);
+    const html = plain(await page("/proposals"));
+    expect(html).toContain("Renew Grandma Jo's access until Nov 18, 2026, 10:00 AM: for Alex's phone, who may see whether the phone is on; check where the phone is now");
+    expect(html).toContain("Give Grandma Jo access again until Nov 19, 2026, 10:00 AM: for Alex's phone, who may see whether the phone is on; check where the phone is now");
+    expect(approve(proposal.id)).toMatchObject({ ok: true });
+    expect(listCaregivers(t.db)[0]).toMatchObject({ endedAt: null, phones: [phone.deviceId], can });
   });
 
   it("adding a caregiver shows the approving parent their one-time link, once; a name taken since makes it out of date", async () => {
