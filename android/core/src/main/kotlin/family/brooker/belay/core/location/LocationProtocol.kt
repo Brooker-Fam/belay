@@ -10,7 +10,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 enum class WireLocationMode {
-    /** No location at all: Belay holds no location permission (the default). */
+    /** Belay holds no location permission when this mode is in effect. */
     @SerialName("off") OFF,
 
     /** A fix only when a parent asks (`locate_now`), or in lost mode. */

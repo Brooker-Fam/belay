@@ -67,11 +67,10 @@ describe("the CLI's location commands", () => {
 
   it('place "<phone>" --name --lat --lng --radius prints only the place id; the same name again changes it; --remove <id> prints the id', async () => {
     const { t, policy } = await family();
-    await cli(t, "location", "CI phone", "--mode", "periodic");
     const add = await cli(t, "place", "CI phone", "--name", "Test point", "--lat", "40.1", "--lng", "-73.2", "--radius", "100", "--notify", "arrive,leave");
     expect(add.code).toBe(0);
     expect(add.out).toMatch(/^p-[A-Za-z0-9_-]+$/);
-    expect(add.err).toBe("CI phone: Test point, 100 m around 40.1, -73.2 (rules version 2).");
+    expect(add.err).toBe("CI phone: Test point, 100 m around 40.1, -73.2 (rules version 1).");
     expect(policy().location?.places).toEqual([{ id: add.out, name: "Test point", lat: 40.1, lng: -73.2, radius_m: 100, notify: ["arrive", "leave"] }]);
     const again = await cli(t, "place", "CI phone", "--name", "test point", "--lat", "40.2", "--lng", "-73.3", "--radius", "250");
     expect(again.out).toBe(add.out);
@@ -94,6 +93,7 @@ describe("the CLI's location commands", () => {
 
   it('locate-now "<phone>" prints only the command id, doesn\'t wait, and needs location on', async () => {
     const { t, policy } = await family();
+    await cli(t, "location", "CI phone", "--mode", "off");
     const off = await cli(t, "locate-now", "CI phone");
     expect(off.code).toBe(1);
     expect(off.err).toContain("Location is off for this phone");
@@ -146,8 +146,7 @@ describe("the CLI's location commands", () => {
 describe("status --json", () => {
   it("each phone gains location, fixes (newest first, at most 50), place_events, help and talk requests with withdrawn_at, help_seen, parent_numbers and ai_reads", async () => {
     const { t, phone } = await family();
-    expect(await status(t)).toMatchObject({ location: null, fixes: [], place_events: [], help_seen: [], parent_numbers: [], ai_reads: ["apps", "device_status", "requests", "screen_time", "agreement", "mobile_data"] });
-    await cli(t, "location", "CI phone", "--mode", "periodic");
+    expect(await status(t)).toMatchObject({ location: { mode: "periodic", every_minutes: 30 }, fixes: [], place_events: [], help_seen: [], parent_numbers: [], ai_reads: ["apps", "device_status", "requests", "screen_time", "agreement", "mobile_data"] });
     const place = (await cli(t, "place", "CI phone", "--name", "Test point", "--lat", "40.1", "--lng", "-73.2", "--radius", "100")).out;
     const check = (await cli(t, "locate-now", "CI phone")).out;
     const fixes = Array.from({ length: 55 }, (_, i) => fix({ at: T0 - (55 - i) * 60_000 }));

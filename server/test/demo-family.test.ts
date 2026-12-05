@@ -118,8 +118,8 @@ describe("the demo's family", () => {
     }
   });
 
-  it("leaves location and network logging off, for a parent to turn on", () => {
-    expect(locationSettings(t.db, seeded.deviceId)?.mode ?? "off").toBe("off");
+  it("starts with periodic location history and network logging off", () => {
+    expect(locationSettings(t.db, seeded.deviceId)).toMatchObject({ mode: "periodic", everyMinutes: 30 });
     expect(networkSettings(t.db, seeded.deviceId)?.enabled ?? false).toBe(false);
   });
 

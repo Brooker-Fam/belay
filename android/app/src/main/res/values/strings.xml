@@ -56,7 +56,7 @@
 
     <!-- The enrollment screen. -->
     <string name="enroll_title">Connect to your parent\'s Belay server</string>
-    <string name="enroll_intro">Your parent\'s Belay server shows a QR code and a short code on its \"Add a phone\" page. Scan the QR code, or type the server\'s address and the code.</string>
+    <string name="enroll_intro">Scan the QR code on your parent\'s Add a phone page, or type the server address and the short code. New phones start by sharing their location with their family every 30 minutes, day and night. After connecting, open \"What your parent can see\" to check the settings for this phone.</string>
     <string name="enroll_scan">Scan the QR code</string>
     <string name="enroll_scan_hint">Point the camera at the QR code.</string>
     <string name="enroll_scan_stop">Stop scanning</string>

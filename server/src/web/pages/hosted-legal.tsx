@@ -17,7 +17,13 @@ export const HostedPrivacy: FC = () => (
     </p>
     <p>
       An enrolled phone reports its installed apps, device health, the rules it received, and your child’s requests, including anything they write.
-      Your choices can add screen time, location, calls and contacts, text counts and alerts, the domains apps look up, and mobile data usage. At the most
+      Location history starts when a new phone enrolls. Every 30 minutes, day and night, the phone tries to get a GPS reading for your family
+      and sends it to this server. The default retention for scheduled readings is seven days. Your child can see the schedule on their phone.
+      Under <strong>Location and help</strong>, you can limit sharing to certain hours in the phone’s time zone, switch to checks on demand, or turn
+      location off. Existing phones keep their location settings.
+    </p>
+    <p>
+      Your choices can add screen time, calls and contacts, text counts and alerts, the domains apps look up, and mobile data usage. At the most
       detailed text setting, an alert can include up to 280 characters of a flagged message. Your child can open <strong>What your parent can see</strong>{" "}
       on the phone to see which features you’ve enabled. <a href="https://github.com/brooker-fam/belay/blob/main/docs/privacy.md">What Belay collects</a>
     </p>

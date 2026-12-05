@@ -130,7 +130,8 @@ describe("requests a phone sends", () => {
 
 describe("fixes a phone sends", () => {
   it("lost-mode and help fixes are kept with location off, but at most 600 new ones an hour: past that, 429", async () => {
-    const { t, phone } = await family();
+    const { t, phone, ctx, parent } = await family();
+    setLocation(ctx(), phone.deviceId, { mode: "off" }, parent);
     const send = (n: number, at = t.now()) => deviceCall(t, phone.token, "locations", { fixes: Array.from({ length: n }, (_, i) => fix({ reason: i % 2 ? "lost" : "help", at })), place_events: [] });
     for (let call = 0; call < 3; call++) expect((await send(200)).status).toBe(200);
     const limited = await send(200);

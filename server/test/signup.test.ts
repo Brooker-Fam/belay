@@ -201,6 +201,11 @@ describe("the policies for belaykids.com", () => {
     const t = testServer({ config: { ...HOSTING, publicUrl, privacyUrl: `${publicUrl}/privacy`, termsUrl: `${publicUrl}/terms`, signup: "open", landing: true } });
     await signIn(t, "wren", "Wren");
     const signup = await words(await get(t, "/signup"));
+    expect(signup).toMatch(/new phones share a GPS location every 30 minutes, day and night/i);
+    expect(signup).toMatch(/seven days by default/i);
+    expect(signup).toContain("Location and help");
+    const privacy = await words(await get(t, "/privacy"));
+    expect(privacy).toMatch(/location history starts when a new phone enrolls/i);
     const elsewhere = testServer({ config: HOSTING });
     for (const [path, title] of [["/privacy", "Privacy policy"], ["/terms", "Terms of use"]] as const) {
       expect(signup).toContain(`href="${publicUrl}${path}"`);
@@ -218,16 +223,15 @@ describe("the policies for belaykids.com", () => {
 });
 
 describe("open sign-up", () => {
-  it("the landing page says who runs the server and that they hold the data, links their policy and terms, then has the form", async () => {
+  it("the sign-up page identifies the host, links the privacy policy and terms, then shows the form", async () => {
     const { t } = await hosted();
     const res = await visitor(t).get("/");
     expect(res.status).toBe(200);
     const html = await words(res);
     expect(html).toContain("<h1>Belay</h1>");
     // BELAY_OPERATOR is "the Quill family": a capital where it starts a sentence, as written in one.
-    expect(html).toContain("<strong>The Quill family</strong> runs this server, and holds every family's data on it");
-    expect(html).toContain("look up. The Quill family can read it all");
-    expect(html).toContain('Read the Quill family\'s <a href="https://example.org/belay/privacy">privacy policy</a> and <a href="https://example.org/belay/terms">terms</a> first: signing up means you agree to them.');
+    expect(html).toContain("<strong>The Quill family</strong> hosts this service and stores your family's account and phone records.");
+    expect(html).toContain('By signing up, you agree to the <a href="https://example.org/belay/privacy">privacy policy</a> and <a href="https://example.org/belay/terms">terms</a>.');
     expect(html).toContain("run a server of your own");
     expect(html).toContain("If you connect an AI app, it can read phone status and rules");
     expect(html).not.toContain("Vercel's AI Gateway");
@@ -235,7 +239,7 @@ describe("open sign-up", () => {
     expect(html).toContain('<form class="stack card" method="post" action="/signup">');
     expect(html).not.toContain("Google");
     // Who runs the server comes before the form.
-    expect(html.indexOf("runs this server")).toBeLessThan(html.indexOf('action="/signup"'));
+    expect(html.indexOf("hosts this service")).toBeLessThan(html.indexOf('action="/signup"'));
     expect(html).toContain('<a href="/login">Sign in</a>');
     expect(await words(await visitor(t).get("/login"))).toContain('<a href="/">Start your family\'s Belay</a>');
   });
@@ -493,7 +497,7 @@ describe("sign-up by invitation", () => {
     const b = visitor(t);
     const page = await words(await b.get(path));
     expect(page).toContain(`action="${path}"`);
-    expect(page).toContain("runs this server, and holds every family's data on it");
+    expect(page).toContain("hosts this service and stores your family's account and phone records.");
     const robinFamily = await signUpRobin(t, b, ROBIN, path);
     expect(getFamily(t.deps.server, robinFamily)?.how).toBe("signup");
     expect(t.logs).toContain("A family signed up, with a sign-up link: 2 families now.");
@@ -561,7 +565,7 @@ describe("sign-up beside the page about Belay (BELAY_LANDING)", () => {
       // The page about Belay, whatever sign-up is; its main buttons go where there's something.
       expect(home.status).toBe(200);
       const html = await words(home);
-      expect(html).toContain("Belay holds the rope");
+      expect(html).toContain('id="hero-title"');
       expect(html).not.toContain('method="post"');
       const main = {
         open: '<a class="bl-btn bl-btn-primary" href="/signup">Create a family account</a>',
@@ -573,13 +577,13 @@ describe("sign-up beside the page about Belay (BELAY_LANDING)", () => {
       expect(html).toContain('href="/login">Sign in</a>');
       expect(html).toContain('<a href="https://example.org/belay/privacy">Privacy policy</a>');
       expect(html).toContain('<a href="https://example.org/belay/terms">Terms</a>');
-      // Before anyone signs up, say who can join and who can read the data.
+      // Show who can join, and where to find the hosting policy and terms.
       const note = {
         closed: "New family sign-ups are closed here. If your family already has an account, you can sign in.",
-        open: "New families can sign up here. The Quill family runs this server and can read your family's data.",
-        invite: "Ask the Quill family for a link to start a new family. They run this server and can read your family's data.",
+        open: '<a href="#setup">What you’ll need to set up a phone</a>',
+        invite: "Ask the Quill family for a link to start a new family.",
       }[signup];
-      expect(html).toContain(note);
+      expect(html).toContain(`<p class="ld-note">${note}</p>`);
       expect(html.indexOf(note)).toBeGreaterThan(html.indexOf(main));
     }
     if (!hosting) {
@@ -592,9 +596,8 @@ describe("sign-up beside the page about Belay (BELAY_LANDING)", () => {
     const here = landing ? "/signup" : "/";
     // Sign-up's page: at /signup beside the page about Belay, else at / as before.
     const page = await words(landing ? signupPage : home);
-    expect(page).toContain("<strong>The Quill family</strong> runs this server, and holds every family's data on it");
-    expect(page).toContain("The Quill family can read it all");
-    expect(page.indexOf("runs this server")).toBeLessThan(page.indexOf("Start your family's Belay"));
+    expect(page).toContain("<strong>The Quill family</strong> hosts this service and stores your family's account and phone records.");
+    expect(page.indexOf("hosts this service")).toBeLessThan(page.indexOf("Start your family's Belay"));
     if (signup === "open") expect(page).toContain('<form class="stack card" method="post" action="/signup">');
     else expect(page).toContain("Sign-up on this server is by invitation: ask the Quill family for a sign-up link.");
     if (!landing) expect(signupPage.headers.get("location")).toBe("/");
@@ -612,7 +615,7 @@ describe("sign-up beside the page about Belay (BELAY_LANDING)", () => {
     const wrong = await b.post("/signup", { ...ROBIN, repeat: "not the same password at all" });
     expect(wrong.status).toBe(400);
     const again = await words(wrong);
-    expect(again).toContain("runs this server, and holds every family's data on it");
+    expect(again).toContain("hosts this service and stores your family's account and phone records.");
     expect(again).toContain('<form class="stack card" method="post" action="/signup">');
     expect(again).toContain('value="Robin"');
     const robinFamily = await signUpRobin(t, b);
@@ -620,10 +623,10 @@ describe("sign-up beside the page about Belay (BELAY_LANDING)", () => {
     // Signed in now: / is Robin's Phones page, with Getting started, not the page about Belay.
     const phones = await words(await b.get("/"));
     expect(phones).toContain("Getting started");
-    expect(phones).not.toContain("Belay holds the rope");
+    expect(phones).not.toContain('id="hero-title"');
     // Signed out, the page about Belay is back at /.
     expect((await b.post("/logout", { _csrf: csrfOf(phones) })).status).toBe(302);
-    expect(await words(await b.get("/"))).toContain("Belay holds the rope");
+    expect(await words(await b.get("/"))).toContain('id="hero-title"');
   });
 
   it("with the page about Belay, an operator's link still opens its own sign-up page, and the page says sign-up is by invitation", async () => {

@@ -35,6 +35,11 @@ export const AddPage: FC<{ view: View; pending: PendingCode[]; error?: string }>
     {error && <Notice kind="error">{error}</Notice>}
     <form class="stack card" method="post" action="/add">
       <Csrf view={view} />
+      <p>
+        A new phone starts sharing GPS location every 30 minutes, day and night. Belay keeps scheduled readings for seven days by default.
+        Your kid can see the schedule on their phone. In <strong>Location and help</strong>, you can limit the hours in the phone’s time zone,
+        switch to checks on demand, or turn location off.
+      </p>
       <label for="name">What do you call this phone?</label>
       <input id="name" type="text" name="name" maxlength={60} required placeholder="Sam's phone" />
       <div>

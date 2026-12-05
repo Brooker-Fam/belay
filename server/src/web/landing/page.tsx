@@ -1,6 +1,6 @@
 /**
  * The page about Belay (web/landing.tsx serves it): what Belay is, in short plain words that
- * claim nothing the code doesn't do, with the belay game at the top. The details live in the
+ * claim nothing the code doesn't do, with an optional climbing game after the FAQ. The details live in the
  * docs, a link away. Every sentence about Belay rests on README.md, docs/guide.md,
  * docs/privacy.md or the phone's own strings; the climbing is only in the drawings, the game and
  * the jokes.
@@ -45,10 +45,9 @@ const MainButton: FC<{ view: LandingView }> = ({ view }) => {
 
 const SignupNote: FC<{ view: LandingView }> = ({ view }) => {
   const operator = view.signup.operator ?? "the server operator";
-  const canRead = `${operator.charAt(0).toUpperCase() + operator.slice(1)} runs this server and can read your family's data.`;
   const notes = {
-    open: `New families can sign up here. ${canRead}`,
-    invite: `Ask ${operator} for a link to start a new family. They run this server and can read your family's data.`,
+    open: <a href="#setup">What you’ll need to set up a phone</a>,
+    invite: `Ask ${operator} for a link to start a new family.`,
     closed: "New family sign-ups are closed here. If your family already has an account, you can sign in.",
     full: "This server is full. Families with an account can still sign in.",
     not_set_up: `This server is still being set up by ${operator}. Check back for family accounts.`,
@@ -58,7 +57,7 @@ const SignupNote: FC<{ view: LandingView }> = ({ view }) => {
 
 export const TITLE = "Belay: parental controls your kid can see";
 export const DESCRIPTION =
-  "Open-source parental controls for a kid's first Android phone. New apps wait for your yes, bedtime keeps itself, and 911 and 988 always work. Your kid's phone shows everything you can see, and the rules loosen as they grow.";
+  "Open-source parental controls for a kid's first Android phone. Approve apps, set bedtime and see when your kid asks for help. Your kid can see the rules you set.";
 
 const Header: FC = () => (
   <header class="ld-top">
@@ -70,6 +69,7 @@ const Header: FC = () => (
       <a href="#kid">What kids see</a>
       <a href="#phone">What it does</a>
       <a href="#privacy">Privacy</a>
+      <a href="#compare">Compare</a>
       <a href="#setup">Setup</a>
       <a href="#faq">Questions</a>
     </nav>
@@ -83,74 +83,69 @@ const Hero: FC<{ view: LandingView }> = ({ view }) => (
   <section class="ld-hero" aria-labelledby="hero-title">
     <div class="ld-hero-copy">
       <h1 id="hero-title">
-        Belay holds the rope <span class="ld-nowrap">while your kid climbs.</span>
+        Phone rules <span class="ld-nowrap">your kid can see.</span>
       </h1>
       <p class="ld-hero-sub">
-        Manage your kid's first Android phone at {new URL(view.publicUrl).host}. Your kid can see every rule, and you can give them more freedom as they grow.
+        Manage your kid's first Android phone at {new URL(view.publicUrl).host}. Choose their apps and set a bedtime.
+        Your kid can ask you for a new app or more time right from their phone.
       </p>
       <div class="ld-hero-actions">
         <MainButton view={view} />
       </div>
       <SignupNote view={view} />
-      <p class="ld-status">
-        <b>Still in testing.</b> Belay is free and open source, and made for a used Pixel. It runs end to end on the Android 17 emulator but hasn't
-        been tried on a real phone yet.
-      </p>
     </div>
-    <Game route={view.route} />
+    <KidSees kid={view.route.kid.name} />
   </section>
 );
 
 const KidSees: FC<{ kid: string }> = ({ kid }) => (
-  <section class="ld-sec ld-two" id="kid" aria-labelledby="kid-title">
+  <section class="ld-kid-preview" id="kid" aria-labelledby="kid-title">
+    <h2 id="kid-title">What your kid sees</h2>
     <figure class="ld-art ld-panel-art bl-art">
       <CanSeeScreen kid={kid} />
-      <figcaption class="ld-chalk">On {kid}'s phone</figcaption>
+      <figcaption>Your kid can open this screen any time. The list updates when you change what their phone shares.</figcaption>
     </figure>
-    <div class="ld-text">
-      <h2 id="kid-title">What your kid sees</h2>
-      <p>Belay is never a secret. Their phone says a parent manages it, and lists exactly what you can see.</p>
-      <p>They see every rule too, and each time you check where the phone is.</p>
-    </div>
   </section>
 );
 
 /** The six smaller things the phone does, each a drawing, a name and one line (guide §6 and §7). */
 const EXTRAS = [
-  ["lock", "Can't be uninstalled", "Turn protection on, and the settings that could undo it lock too."],
-  ["filter", "Web filter", "Pick a filter, and adult sites are blocked in the browser and in most apps."],
-  ["quiet", "Quiet phones get noticed", "A phone that stops checking in shows up as “Silent for 14 hours.”"],
-  ["key", "Caregivers", "A grandparent gets their own sign-in, for up to 30 days."],
-  ["pin", "Location, off by default", "When it's on, your kid gets a notification each time you check."],
-  ["call", "Calls and texts, if you want them", "Contacts you approve for calls, and alerts when a text looks dangerous."],
+  ["lock", "Protect your settings", "You can lock settings on the phone so your kid can’t remove Belay or change the rules there."],
+  ["filter", "Block adult websites", "Web filtering helps keep known adult sites from loading. You can also block specific sites in Chrome."],
+  ["quiet", "See when the phone last connected", "If the battery dies or the phone loses internet access, your dashboard shows when it last checked in."],
+  ["key", "Share access with a caregiver", "Give a grandparent or sitter their own sign-in. Choose which phones they can manage, what they can do and when access ends."],
+  ["pin", "See location history", "New phones check their location every 30 minutes. Open Location and help to see recent locations, change the schedule or turn sharing off."],
+  ["call", "Manage calls and text alerts", "Choose who can call your kid. You can also get alerts about texts that might need your attention."],
 ] as const;
 
 const PhoneDoes: FC<{ kid: string }> = ({ kid }) => (
   <section class="ld-sec" id="phone" aria-labelledby="phone-title">
     <h2 id="phone-title">What the phone does</h2>
-    <p>It keeps your rules by itself, even offline.</p>
+    <p>Once you set the rules, the phone follows them even when it’s offline.</p>
     <ul class="ld-shots">
       <li>
         <div class="ld-shot-art bl-art">
           <WaitingScreen kid={kid} />
         </div>
-        <h3>New apps wait for your yes</h3>
-        <p>Your kid can say why they want one, and sees your answer.</p>
+        <h3>Approve new apps</h3>
+        <p>Your kid can tell you why they want an app. You can read their note before you decide.</p>
       </li>
       <li>
         <div class="ld-shot-art bl-art">
           <BedtimeScreen kid={kid} />
         </div>
-        <h3>Bedtime keeps itself</h3>
+        <h3>Set a bedtime</h3>
         <p>Set bedtime, school hours and daily limits. Your kid can ask you for more time.</p>
       </li>
       <li>
         <div class="ld-shot-art ld-shot-jug bl-art">
           <BigJug />
-          <p class="ld-chalk">988 is the crisis line</p>
         </div>
-        <h3>911 and 988 always work</h3>
-        <p>Calls and texts get through, whatever the rules. One tap on “I need help” tells you.</p>
+        <h3>Ask a parent for help</h3>
+        <p>
+          When your kid taps “I need help,” their message appears under Requests as soon as their phone is online. Turn on browser notifications for an alert.
+          The emergency card lets them make a call, even at bedtime.
+        </p>
       </li>
     </ul>
     <ul class="ld-icons">
@@ -163,7 +158,7 @@ const PhoneDoes: FC<{ kid: string }> = ({ kid }) => (
       ))}
     </ul>
     <p class="ld-more">
-      <a href={`${GUIDE}#6-the-first-day`}>Every setting, step by step, in the guide</a>
+      <a href={`${GUIDE}#6-the-first-day`}>Explore the phone settings</a>
     </p>
   </section>
 );
@@ -171,12 +166,13 @@ const PhoneDoes: FC<{ kid: string }> = ({ kid }) => (
 const Stages: FC<{ route: Route }> = ({ route }) => (
   <section class="ld-sec ld-two" id="stages" aria-labelledby="stages-title">
     <div class="ld-text">
-      <h2 id="stages-title">More freedom, in stages you write</h2>
-      <p>Each stage has its own rules and a goal in your words. Your kid sees what the next one changes.</p>
-      <p>The last one, Off belay, blocks nothing. Then you hand the phone over, and after a reset it's simply theirs.</p>
+      <h2 id="stages-title">Give your kid more freedom over time</h2>
+      <p>You decide when bedtime gets later or a daily limit comes off. Describe each stage in your own words so your kid can see what comes next.</p>
+      <p>The last stage, “Off belay”, ends screen-time limits and schedules. When you're ready to hand over the phone, you remove the remaining
+        restrictions, stop data collection and reset it together.</p>
     </div>
     <figure class="ld-art ld-ladder-art bl-art">
-      <ol class="ld-ladder" aria-label="Stages one family might write, from the first">
+      <ol class="ld-ladder" aria-label="Example stages">
         <li>
           <b>First phone</b>
           <span>2 hours a day, bedtime at 8:30</span>
@@ -195,65 +191,70 @@ const Stages: FC<{ route: Route }> = ({ route }) => (
         </li>
       </ol>
       <LadderBelayer look={route.adult} />
-      <figcaption class="ld-chalk">Each family writes its own</figcaption>
+      <figcaption class="ld-chalk">One family's example</figcaption>
     </figure>
   </section>
 );
 
 /** What a family's data is, who else can see it, and what an AI may do: privacy.md, guide §1 and §5. */
-const Privacy: FC<{ kid: string; chat: boolean }> = ({ kid, chat }) => (
+const Privacy: FC<{ kid: string; chat: boolean; privacyUrl: string | null }> = ({ kid, chat, privacyUrl }) => (
   <section class="ld-sec ld-two ld-privacy" id="privacy" aria-labelledby="privacy-title">
     <div class="ld-text">
-      <h2 id="privacy-title">Private, with AI only if you want it</h2>
+      <h2 id="privacy-title">Who can see your family's data?</h2>
       <ul class="ld-checks">
-        <li>Each family has its own phones, rules and accounts.</li>
-        <li>Your family's data stays on the Belay server you choose. Whoever runs it can read that data.</li>
-        <li>Belay has no ads and no trackers. Your web filter does see which sites the phone looks up.</li>
-        {chat ? (
-          <>
-            <li>Ask Belay's chat or Claude, if you like. You choose what they can read, and the company running the model sees that.</li>
-            <li>The chat is off until a parent turns it on. Its providers agreed not to keep what it reads or train on it.</li>
-          </>
-        ) : (
-          <>
-            <li>Ask Claude, if you like. You choose what it can read, and its maker sees that.</li>
-            <li>Belay's server never calls an AI itself.</li>
-          </>
-        )}
-        <li>AI can tighten a rule, like pausing the phone. Loosening one waits for your tap.</li>
+        <li>Your family has its own account. You choose which adults can help manage your kid’s phone.</li>
+        <li>You can turn location sharing and text alerts on or off for each phone. If you use a web filter, its provider sees the names of sites the phone looks up.</li>
+        <li>If you connect an AI app, its provider can see the phone’s status and rules. In Settings, you choose what else it can read, such as app usage.</li>
+        {chat && <li>Before your first message, Belay's chat asks your permission to send your words and the data it reads through
+          Vercel's AI Gateway to its model. Belay requires the model provider to discard the data and keep it out of training.</li>}
+        <li>An AI app can pause the phone. To loosen a rule, it needs a parent's approval.</li>
       </ul>
       <p class="ld-more">
-        <a href={`${DOCS}/privacy.md`}>Everything Belay keeps, and who can see it</a>
+        {privacyUrl ? <a href={privacyUrl}>Read the privacy policy</a> : <a href={`${DOCS}/privacy.md`}>What Belay collects</a>}
       </p>
     </div>
     <figure class="ld-art ld-chat-art bl-art">
       <AskChat kid={kid} />
-      <figcaption class="ld-chalk">Ask in your own words</figcaption>
+      <figcaption class="ld-chalk">An example of what a parent can ask</figcaption>
     </figure>
   </section>
 );
 
-const Fit: FC = () => (
-  <section class="ld-sec" id="fit" aria-labelledby="fit-title">
-    <h2 id="fit-title">Is it right for us?</h2>
+const Comparison: FC = () => (
+  <section class="ld-sec" id="fit" aria-labelledby="compare">
+    <h2 id="compare">Which first phone fits your family?</h2>
     <div class="ld-fit">
       <div class="ld-fit-card">
-        <h3>Not yet, if</h3>
-        <ul>
-          <li>your family uses iPhones</li>
-          <li>you need to choose who can text your kid (for now, anyone can, and Belay alerts you)</li>
-          <li>you need something proven on real phones</li>
-        </ul>
+        <h3>Start with calls and texts</h3>
+        <p>
+          <strong>Gabb Phone 4</strong> comes with calls, texts and GPS, and leaves out the web browser and social media. You can limit calls
+          and texts to contacts you approve. The phone requires a Gabb service plan.
+        </p>
+        <a href="https://gabb.com/gabb-phone/">Explore the Gabb Phone</a>
       </div>
       <div class="ld-fit-card">
-        <h3>How it's different</h3>
-        <ul>
-          <li>Each parent can manage the family's phones from their own account.</li>
-          <li>Your kid sees every rule, and the rules are built to loosen.</li>
-          <li>
-            It's honest about its limits. <a href={`${DOCS}/threat-model.md`}>The threat model</a> lists what a determined kid can still do.
-          </li>
-        </ul>
+        <h3>Hand down an Android you already own</h3>
+        <p>
+          <strong>Google Family Link</strong> works with your kid’s Google Account on a compatible Android phone. You can set a bedtime,
+          approve Google Play downloads and see which apps your kid spends the most time on.
+        </p>
+        <a href="https://support.google.com/families/answer/7101025?hl=en">Check Family Link’s requirements</a>
+      </div>
+      <div class="ld-fit-card">
+        <h3>Get a heads-up about bullying</h3>
+        <p>
+          <strong>Bark Phone</strong> can alert you to signs of bullying in your kid’s texts. On the Starter plan, your kid can call and text
+          contacts you approve. An Advanced plan lets you add apps like Discord, where Bark can also flag concerning text chats.
+        </p>
+        <a href="https://www.bark.us/bark-phone/">Compare Bark Phone plans</a>
+      </div>
+      <div class="ld-fit-card">
+        <h3>Let your kid see what changes next</h3>
+        <p>
+          With <strong>Belay</strong> on Android, your kid can see the rules you set. If bedtime moves from 8:30 to 9 at the next stage,
+          they can see what it takes to get there. People outside your approved contacts can still text them.
+        </p>
+        <a href={GUIDE}>Read the Belay setup guide</a>
       </div>
     </div>
   </section>
@@ -261,23 +262,22 @@ const Fit: FC = () => (
 
 const Setup: FC = () => (
   <section class="ld-sec" id="setup" aria-labelledby="setup-title">
-    <h2 id="setup-title">Three steps to set up</h2>
+    <h2 id="setup-title">How to set up a phone</h2>
+    <p>Belay has been tested on a simulated Android 17 phone. Physical models haven’t been verified yet. Check the <a href={`${GUIDE}#the-phone`}>phone requirements</a> before you start.</p>
     <ol class="ld-steps">
       <li>
         <span class="ld-step-hold" aria-hidden="true">
           1
         </span>
-        <h3>Start with a parent account</h3>
-        <p>Your account gives you a parent page for your family's phones. The site's operator takes care of the server.</p>
+        <h3>Prepare the phone</h3>
+        <p>You'll need a computer, a USB data cable and a phone running Android 12 or newer. Back up anything you want to keep before you factory-reset the phone.</p>
       </li>
       <li>
         <span class="ld-step-hold ld-step-hold-2" aria-hidden="true">
           2
         </span>
-        <h3>Set up the phone</h3>
-        <p>
-          Follow <a href={`${GUIDE}#4-get-belay-onto-the-phone`}>the phone setup guide</a> to prepare a test Pixel and connect it to your family account.
-        </p>
+        <h3>Connect it to your family account</h3>
+        <p>On your parent page, choose <strong>Add a phone</strong> to get a one-time code. Follow the <a href={`${GUIDE}#4-get-belay-onto-the-phone`}>phone setup guide</a> to install Belay over USB and enter the code.</p>
       </li>
       <li>
         <span class="ld-step-hold ld-step-hold-3" aria-hidden="true">
@@ -289,7 +289,7 @@ const Setup: FC = () => (
     </ol>
     <div class="ld-after-steps">
       <p>
-        Prefer to host Belay yourself? <a href={`${DOCS}/server.md`}>Run your own server</a>.
+        Using a hosted account? Your server is already set up. If you prefer, you can <a href={`${DOCS}/server.md`}>run your own server</a>.
       </p>
     </div>
   </section>
@@ -297,20 +297,23 @@ const Setup: FC = () => (
 
 const Faq: FC = () => {
   const items: [string, Child][] = [
-    ["Is it ready to use?", <p>Not for your kid yet. Until someone checks it on a real Pixel, your first Belay phone is a test phone. The guide has the checklists.</p>],
-    ["Which phones does it work on?", <p>A Pixel on Android 17 that still gets Google's updates. Belay refuses anything older than Android 12, and only Android 17 has been checked so far.</p>],
+    [
+      "Does my kid get an alert when I look at location history?",
+      <p>No. Their phone shows the sharing schedule. You can open saved locations without sending an alert.
+        If you choose “Check now,” your kid gets a notice when the phone shares its current location.</p>,
+    ],
     [
       "Does Belay read my kid's messages?",
       <p>
-        Only if you turn texts on. Then you see who they text and how often, and simple rules on the phone look for possible dangers, like a stranger
-        asking to meet. Never whole conversations. Texts with 988 are never read.
+        Only if you turn on text alerts. Your kid’s phone can flag messages, like a stranger asking to meet. You choose whether alerts include
+        the flagged message. Belay skips texts with the 988 crisis line.
       </p>,
     ],
     [
-      "Can my kid get around it?",
+      "Can my kid get around the controls?",
       <p>
-        Some ways, yes. They can use a friend's phone, or reset this one from Settings until you lock that. Belay tells you when something looks off, and{" "}
-        <a href={`${DOCS}/threat-model.md`}>the threat model</a> lists the rest.
+        Yes. For example, your kid can factory-reset the phone from Settings until you lock that option.
+        Read more about <a href={`${DOCS}/threat-model.md`}>what the controls can and can’t prevent</a>.
       </p>,
     ],
     [
@@ -322,8 +325,7 @@ const Faq: FC = () => {
     [
       "Why “Belay”?",
       <p>
-        A belayer doesn't climb for you. They hold the rope so a fall stays short, and give more slack as you get better. Also, it's shorter than
-        “Parental Controls That Loosen Over Time”.
+        In climbing, the belayer holds the rope while someone else climbs. We named Belay for that role. You set the first phone rules together and can give your kid more freedom over time.
       </p>,
     ],
   ];
@@ -345,20 +347,17 @@ const Faq: FC = () => {
 const Footer: FC<{ view: LandingView }> = ({ view }) => (
   <footer class="ld-summit" id="summit">
     <Summit fur={view.route.fur} />
-    <p class="ld-summit-kicker" data-summit>
-      You topped out
-    </p>
-    <h2 class="ld-summit-title">Off belay. Nice climbing.</h2>
+    <h2 class="ld-summit-title">Get started with Belay</h2>
     <div class="bl-actions ld-summit-actions">
       <MainButton view={view} />
     </div>
     <nav class="ld-footer-nav" aria-label="More about Belay">
-      <a href={GUIDE}>The setup guide</a>
-      <a href={`${DOCS}/demo.md`}>Try the demo</a>
-      <a href={REPO}>The code on GitHub</a>
-      <a href={`${DOCS}/privacy.md`}>What Belay keeps</a>
-      <a href={`${DOCS}/threat-model.md`}>Threat model</a>
-      <a href={`${DOCS}/mcp.md`}>AI apps and MCP</a>
+      <a href={GUIDE}>Parent setup guide</a>
+      <a href={`${DOCS}/demo.md`}>Run a demo on your computer</a>
+      <a href={REPO}>Belay's source code on GitHub</a>
+      <a href={`${DOCS}/privacy.md`}>Data Belay collects</a>
+      <a href={`${DOCS}/threat-model.md`}>What Belay can protect against</a>
+      <a href={`${DOCS}/mcp.md`}>Connect an AI app</a>
       <a href="/care/login">Caregiver sign-in</a>
     </nav>
     {(view.legal.privacy || view.legal.terms) && (
@@ -368,7 +367,7 @@ const Footer: FC<{ view: LandingView }> = ({ view }) => (
       </p>
     )}
     <p class="ld-fine">
-      This page sets no cookies and loads nothing from other sites. The kids, grown-ups, dogs and apps on it are made up.
+      This page sets no cookies. The example phones and families are fictional.
     </p>
   </footer>
 );
@@ -389,7 +388,7 @@ export const LandingPage: FC<{ view: LandingView }> = ({ view }) => {
         <link rel="canonical" href={canonical} />
         <meta property="og:type" content="website" />
         <meta property="og:site_name" content="Belay" />
-        <meta property="og:title" content="Belay holds the rope while your kid climbs" />
+        <meta property="og:title" content="Belay: phone rules your kid can see" />
         <meta property="og:description" content={DESCRIPTION} />
         <meta property="og:url" content={canonical} />
         <link rel="icon" href={view.assets.icon} type="image/svg+xml" />
@@ -406,13 +405,13 @@ export const LandingPage: FC<{ view: LandingView }> = ({ view }) => {
         <Header />
         <main id="main">
           <Hero view={view} />
-          <KidSees kid={kid} />
           <PhoneDoes kid={kid} />
           <Stages route={view.route} />
-          <Privacy kid={kid} chat={view.chat} />
-          <Fit />
+          <Privacy kid={kid} chat={view.chat} privacyUrl={view.legal.privacy} />
+          <Comparison />
           <Setup />
           <Faq />
+          <Game route={view.route} />
         </main>
         <Footer view={view} />
         <div class="ld-altimeter" aria-hidden="true" hidden>
