@@ -266,9 +266,9 @@ real phone yet. What it sends depends on the tier the parent chose:
   way, with whom (a contact's id, or the number) and when. Never the words.
 - **Tier 3:** also the one message where the rules found it, at most 280 characters around what
   they found. Never the rest of the conversation, and never a self-harm alert's message.
-- **Self-harm alerts,** on unless the parent turns them off: that a text the kid sent may be about
-  hurting themselves, without its words. Either way, the kid sees 988's number on the phone at
-  once.
+- **Self-harm alerts,** on unless the parent turns them off, at tiers 2 and 3: that a text the kid
+  sent may be about hurting themselves, without its words. Either way, the kid sees 988's number on
+  the phone at once.
 
 Never read, counted or sent, decided by Belay's code on the phone before a text is read: texts
 with 911, an emergency number, 988 (and its older number), a short number (like a crisis text

@@ -1225,8 +1225,8 @@ deletes what it kept about texts.
   **Alerts** (2, the default): also the kind of each possible danger the rules find, which way,
   with whom and when; never the words. **Alerts with the message** (3): also the one message, at
   most 280 characters; never a self-harm alert's. **Self-harm alerts** (on by default) decide
-  whether the parents hear that a text the kid sent may be about hurting themselves; the kid sees
-  988's number at once either way.
+  whether the parents hear that a text the kid sent may be about hurting themselves (at tiers 2
+  and 3, which read texts); the kid sees 988's number at once either way.
 - **Never read**, in the phone's own code, never from the policy: texts with 911, emergency
   numbers, 988 and its older number, short numbers, names or email addresses, or the family's
   private numbers (on the Calls tab), and a group text with any of them. The server drops any

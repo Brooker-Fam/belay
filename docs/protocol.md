@@ -633,10 +633,12 @@ arriving, and doesn't decide who may text (blocking a number, with calls on, sto
 - **Off until a parent turns it on.** With `texts` null, Belay reads no texts, doesn't hold
   `READ_SMS` (granted by policy only while `texts` is set, taken back once it's null), and Google
   Messages' configuration doesn't name it. With `via: archival`, Belay names itself Google
-  Messages' archival app (`messages_archival` in its managed configuration), so Google Messages
-  writes the texts it handles, chats (RCS) included, to Android's message store, and starts
-  Belay's archival service. Any app can start that service, so a start is only a hint: Belay
-  reads the store itself, past where it got to. `sms_app` (Option B, Belay as the texting app)
+  Messages' archival app (`messages_archival` in its managed configuration). Google Messages' docs
+  say it then writes the texts it handles, chats (RCS) too, to Android's message store, and starts
+  Belay's archival service; whether it does for a device owner set up over adb hasn't been checked
+  on a real phone (platform notes T8). Texts sent as SMS or MMS are in the store either way. Any
+  app can start that service, so a start is only a hint: Belay reads the store itself, past where
+  it got to. `sms_app` (Option B, Belay as the texting app)
   isn't built; a phone given it reads as with `archival`, and says so.
 - **Never read, counted or reported, in code** (`:core`'s TextReading, never the policy): a text
   with 911, any number Android reports as an emergency number, 988 (and its older number,

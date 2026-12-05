@@ -6,7 +6,7 @@ protocol proposal, privacy and transparency, threat model changes, a test plan, 
 decisions, and open questions. The device API's contract is [docs/protocol.md](../protocol.md):
 where a design's protocol proposal differs from it, protocol.md is what's built.
 
-**What's built:** every phase here but Phase 5's texts and Phase 9, run end to end on the Android
+**What's built:** every phase here but Phase 9, run end to end on the Android
 17 emulator in CI ([emulator.md](../emulator.md#what-ci-runs)). None of it has run on a real Pixel
 yet: each built phase has a Pixel checklist, named below, and [pixel-day.md](../pixel-day.md) has
 the order to run them in. [ROADMAP.md](../../ROADMAP.md) has the rest.
@@ -38,17 +38,18 @@ with the phone's own GPS by default (on a Pixel, the "fused" and "network" provi
 be Google's), and tells the kid about every check, from the phone's own record. AI access is off by
 default; the server never calls a map or geocoding service.
 
-**[Phase 5: calls and texts](phase5-calls-texts.md).** Calls are built
-([phase5-checklist.md](../phase5-checklist.md), sections 1 to 11); texts aren't. They wait on one
-Pixel test, Google Messages' archival (T8), which debug builds carry behind an adb switch (the
-checklist's section 12). Belay becomes the default dialer, so the family decides who rings,
-including withheld numbers, which call screening never sees. 911 always goes to the phone's
-preloaded dialer (Android guarantees it); 988 is an ordinary number to Android, so Belay allows it
-in code, and keeps every call and text with emergency numbers and 988 out of its records. For texts,
-the recommended start is to keep Google Messages and use its RCS archival hook for fully managed
-devices, so Belay can read SMS, MMS and RCS on the phone and send alerts, not transcripts, in tiers
-the family picks. Being the default SMS app instead (SMS and MMS only, no RCS) remains the option
-for "approved contacts only" texting.
+**[Phase 5: calls and texts](phase5-calls-texts.md).** Calls and texts are built
+([phase5-checklist.md](../phase5-checklist.md): sections 1 to 11 for calls, 12 to 14 for texts).
+Belay becomes the default dialer, so the family decides who rings, including withheld numbers,
+which call screening never sees. 911 always goes to the phone's preloaded dialer (Android
+guarantees it); 988 is an ordinary number to Android, so Belay allows it in code, and keeps every
+call and text with emergency numbers and 988 out of its records. For texts,
+Google Messages stays, and Belay uses its archival hook for fully managed devices, reading texts on
+the phone and sending alerts, not transcripts, in tiers the family picks. Texts sent as SMS or MMS
+are read on any phone; chats (RCS) reach Belay only if Google Messages takes its archival setting,
+which one Pixel test checks (T8; debug builds carry it behind an adb switch, the checklist's section
+12). Being the default SMS app instead (SMS and MMS only, no RCS) remains the option for "approved
+contacts only" texting.
 
 **[Phase 6: reliability and operations](phase6-reliability.md).** Built;
 [phase6-checklist.md](../phase6-checklist.md). Self-update from the family's server: the parent
@@ -120,8 +121,8 @@ The order these designs recommended, and where each step stands:
 3. **Phase 3 with Phase 7's core** (Home, requests, stage, help, emergency card): the rules and the
    kid's view of them belong together. Built.
 4. **Phase 4.** Off by default; the permission-by-policy rule lands here. Built.
-5. **Phase 5, calls first** (the dialer, contacts, 911 and 988 rules), **then texts** after a Pixel
-   test of Google Messages' archival path. Calls built; texts wait on that test (T8).
+5. **Phase 5, calls first** (the dialer, contacts, 911 and 988 rules), **then texts**. Built;
+   whether chats (RCS) reach Belay waits on a Pixel test of Google Messages' archival path (T8).
 6. **Phase 6's backups and monitoring** alongside 3 to 5; **Phases 8, 9 and 11** when other
    families or an older kid need them. Built, but Phase 9. Phases 12 and 13 came after, and are
    built too.
@@ -174,7 +175,8 @@ From the re-check of Phase 2's facts (details and sources in the drafts):
    lets Belay update itself in 2027 (I3): Google's FAQ exempts "organization store" installs on
    managed devices, but doesn't say whether an adb-provisioned controller counts.
 2. **Google Messages' RCS archival works with an adb-provisioned device owner and no managed Google
-   Play** (T8), and what it shows the kid is acceptable. The texts design leans on it.
+   Play** (T8), and what it shows the kid is acceptable. Texts lean on it for chats (RCS); texts
+   sent as SMS or MMS are read without it.
 3. **Usage access stays on,** or the "can't count" rule is acceptable to the family (U4): the kid
    can turn it off in Settings, and Belay can only notice.
 4. **Android's own Parental Controls stay off or can be removed** (V1, V2): nothing in Settings'

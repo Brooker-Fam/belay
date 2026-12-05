@@ -125,8 +125,10 @@ Belay keeps Google Messages as the SMS and RCS app and names itself the archival
 - Belay already holds `READ_SMS`: allowlisted by the adb install (I4), granted by policy only
   while texts are on (Phase 4's permission rule).
 - Google Messages tells the kid that archiving is on (exact words untested).
-- Recommended by Google and done by Belay: `setUserControlDisabledPackages` for Google Messages
-  and Belay, so neither can be force-stopped or cleared.
+- Recommended by Google: `setUserControlDisabledPackages` for Google Messages and Belay, so
+  neither can be force-stopped or cleared. Belay doesn't set it (as built): the kid can still
+  force-stop Google Messages or clear its storage in Settings (the threat model; the Phase 5
+  checklist's step 14.8 looks at what that does to texts).
 
 What Option A keeps: RCS (group chats and iPhone conversations), and Google Messages' own
 protections (Google describes spam and scam detection and on-device warnings for sensitive

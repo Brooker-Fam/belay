@@ -794,7 +794,8 @@ phone yet. You choose what Belay sends you:
 
 **Self-harm alerts**, on unless you untick them: when a text your kid sends talks about hurting
 themselves, you hear at once that Belay found that, without the message. Either way, your kid
-sees 988's number on the phone at once, and their phone says which you chose.
+sees 988's number on the phone at once, and their phone says which you chose. (With **Who and
+when**, Belay doesn't read what texts say, so neither happens.)
 
 **Add your kid's friends as contacts**, on the Calls tab, or with **Add as contact** beside a new
 number on the Texts tab. Contacts count as known: a friend's texts bring no "new number" alert,
