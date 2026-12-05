@@ -5,12 +5,13 @@
  */
 import { randomUUID } from "node:crypto";
 import type { DB } from "../db.js";
+import { isParentPage, type ParentPageKey } from "../parent-pages.js";
 
 /**
  * The consent card's version (web/pages/chat.tsx). Change it whenever the card's words change
  * what a parent agrees to: every parent is asked again before their next message.
  */
-export const CHAT_CONSENT_VERSION = 1;
+export const CHAT_CONSENT_VERSION = 2;
 
 /** What the chat is called in the activity log, on proposals and in the notices a phone shows; no AI app may take it (oauth/clients.ts). */
 export const CHAT_CLIENT_NAME = "Belay chat";
@@ -23,7 +24,19 @@ export const CHAT_TEXT_MAX = 2000;
 
 const DAY = 86_400_000;
 
-export type ChatCard = { kind: "help"; reason: "crisis" | "refusal" } | { kind: "proposal"; id: string };
+export type ChatCard =
+  | { kind: "help"; reason: "crisis" | "refusal" }
+  | { kind: "proposal"; id: string }
+  /** A button to a part of the parent page (parent-pages.ts), for what only a parent does there; `device`: the phone's id, for a phone's page. */
+  | { kind: "page"; page: ParentPageKey; device: string | null };
+
+const isCard = (c: unknown): c is ChatCard => {
+  if (typeof c !== "object" || c === null) return false;
+  const card = c as Record<string, unknown>;
+  if (card.kind === "help") return true;
+  if (card.kind === "proposal") return typeof card.id === "string";
+  return card.kind === "page" && isParentPage(card.page) && (card.device === null || typeof card.device === "string");
+};
 
 export interface ChatMessage {
   id: string;
@@ -110,12 +123,7 @@ function cardsOf(raw: string | null): ChatCard[] {
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed)
-      ? parsed.filter(
-          (c): c is ChatCard =>
-            typeof c === "object" && c !== null && ((c as ChatCard).kind === "help" || ((c as ChatCard).kind === "proposal" && typeof (c as { id?: unknown }).id === "string")),
-        )
-      : [];
+    return Array.isArray(parsed) ? parsed.filter(isCard) : [];
   } catch {
     return [];
   }

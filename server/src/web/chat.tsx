@@ -39,7 +39,7 @@ import { approveFields, getProposal, outdatedBecause, parentWords } from "../fam
 import { AI_SCOPES, type AiScope, getSettings } from "../settings.js";
 import { getFamily } from "../tenancy.js";
 import { formatDateTime } from "../time.js";
-import { type ChatProposal, ChatHelpCard, ChatPage, ChatProposalCard, ChatSettingsCard } from "./pages/chat.js";
+import { type ChatProposal, ChatHelpCard, ChatPage, ChatPageCard, ChatProposalCard, ChatSettingsCard, phoneFor } from "./pages/chat.js";
 import { fam, first, render, type WebEnv } from "./routes.js";
 import type { View } from "./ui.js";
 
@@ -69,7 +69,7 @@ const sendForm = z.object({
   thread: z.string().regex(UUID).optional(),
 });
 
-/** A proposal's card's data: what it changes, in words, and whether it's out of date now. */
+/** A proposal's card's data: what it changes, in a parent's words, and whether it's out of date now. */
 function proposalOf(db: DB, id: string, now: number): ChatProposal | null {
   const p = getProposal(db, id);
   if (!p) return null;
@@ -79,6 +79,9 @@ function proposalOf(db: DB, id: string, now: number): ChatProposal | null {
   const fields = pending ? approveFields(db, p, now) : undefined;
   return { p, shown: { title: words.title, ...(words.details ? { details: words.details } : {}), ...(fields ? { fields } : {}) }, ...(stale ? { stale } : {}) };
 }
+
+/** The family's phones, id to name, for the buttons to a phone's page. */
+const phonesOf = (db: DB, now: number): Map<string, string> => new Map(listDevices(db, getSettings(db), now).map((d) => [d.id, d.name]));
 
 /** Settings' card for the chat: when the server has the chat, or the parent still has conversations from when it did. */
 export function chatSettingsCard(deps: Deps, db: DB, view: View, parentId: string) {
@@ -163,6 +166,7 @@ export function chatWebRoutes(deps: Deps, h: ChatWebHelpers): Hono<WebEnv> {
         messages={messages}
         threads={threads}
         proposals={proposals}
+        phones={phonesOf(db, now)}
         draft={extra.draft}
         message={extra.error ? undefined : SAVED[c.req.query("saved") ?? ""]}
         error={extra.error}
@@ -261,6 +265,9 @@ export function chatWebRoutes(deps: Deps, h: ChatWebHelpers): Hono<WebEnv> {
       else if (event.t === "proposal") {
         const proposal = proposalOf(db, event.id, deps.now());
         if (proposal) send(html(<ChatProposalCard view={view} proposal={proposal} back={back} />).then((card) => ({ t: "card", place: "below", html: card })));
+      } else if (event.t === "page") {
+        const phone = phoneFor(phonesOf(db, deps.now()), event.device);
+        send(html(<ChatPageCard page={event.page} phone={phone} />).then((card) => (card ? { t: "card", place: "below", html: card } : null)));
       } else if (event.t === "done") send({ ...event, when: formatDateTime(deps.now(), tz) });
       else send(event);
     };
