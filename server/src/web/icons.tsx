@@ -125,6 +125,19 @@ const PATHS = {
       <path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" />
     </>
   ),
+  /* An app's rule: allowed (a tick), blocked (struck through). */
+  allowed: () => (
+    <>
+      <circle cx="12" cy="12" r="8.75" />
+      <path d="m8.25 12.25 2.5 2.5 5-5.25" />
+    </>
+  ),
+  blocked: () => (
+    <>
+      <circle cx="12" cy="12" r="8.75" />
+      <path d="M5.8 5.8 18.2 18.2" />
+    </>
+  ),
   /* The Calls tab: a handset, and one of the kid's contacts. */
   call: () => (
     <path d="M6.6 3.75h2.3l1.45 4.1-1.95 1.5c1.05 2.4 2.85 4.2 5.25 5.25l1.5-1.95 4.1 1.45v2.3a2.4 2.4 0 0 1-2.55 2.4C10.2 18.3 5.7 13.8 4.2 6.3a2.4 2.4 0 0 1 2.4-2.55z" />

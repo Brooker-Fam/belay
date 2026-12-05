@@ -312,6 +312,12 @@ pre { background: var(--chip); padding: 10px 12px; border-radius: 12px; overflow
 .day h2 { font-size: 1rem; color: var(--muted); margin: 0 0 6px; }
 .change { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 4px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .change time { color: var(--muted); font-size: 0.9rem; }
+/* An app's changes, with no day's heading above them: each time with its date, in a wider column. */
+@media (min-width: 561px) { .change.dated { grid-template-columns: 10.5rem minmax(0, 1fr); } }
+/* An app's reviews, in its card: one under another, a line between. */
+.card > ul.reviews { list-style: none; margin: 0 0 12px; padding: 0; }
+ul.reviews > li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+ul.reviews > li:first-child { padding-top: 0; }
 .kind { font-weight: 600; }
 .kind.installed, .kind.reinstalled { color: var(--ok); }
 .kind.removed { color: var(--bad); }
