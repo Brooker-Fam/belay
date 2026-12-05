@@ -411,7 +411,14 @@ sends outside the family's server, and the parent page says so where you choose 
   its memory, and is never kept: not in the activity log, not in a session, not in a notice (the
   second bypass audit's B1). It would rarely tell a parent anything (at home, the kid's phone and
   the parents' devices share one), and it would say where each parent signs in from, for as long
-  as the log is kept.
+  as the log is kept. Any parent can also download what the server keeps about the family as one
+  file (Settings, **Download our family's data**): every phone's records, rules and settings, the
+  stages, caregivers, AI apps' connections and the activity log, with that parent's own chat with
+  Belay and no other parent's, and nothing that would let someone sign in, act as a phone or send
+  notices to a browser ([server.md](server.md#a-familys-data-as-a-file) lists what's left out).
+  Since a stolen session could take everything at once that way, each download is in the
+  activity log with the kind of browser, and goes to every parent's browsers as a notice. A
+  caregiver, an AI app or a phone can't download it.
 - **AI apps a parent connects** (like Claude), through MCP, and only the categories the
   parents allow in Settings: apps, device status, (from Phase 2) requests, the kid's own
   words, and (from Phase 3) screen time, and the stage and agreement, all on by default (a
@@ -460,9 +467,9 @@ sends outside the family's server, and the parent page says so where you choose 
   could read, no more), goes to the chat's model through Vercel's AI Gateway, which see it while
   they answer and are asked on every request to keep none of it (above). Its reads and changes
   are in the activity log, as "Belay chat, for" the parent, and anything that loosens a rule is a
-  proposal a parent approves. Each parent's conversations are theirs alone: the other parents,
-  caregivers, AI apps and the kid never see them (whoever runs the server can, as everything in
-  the database).
+  proposal a parent approves. Each parent's conversations are theirs alone: the other parents
+  (not even in a download of the family's data), caregivers, AI apps and the kid never see them
+  (whoever runs the server can, as everything in the database).
 - **Google**, only for a parent who signs in with Google: that their Google account signed in to
   the family's Belay, and when (above). The activity log says which Google account a parent
   connected or disconnected, and when, for every parent to see. An account a phone's Play Store

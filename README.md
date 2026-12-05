@@ -120,7 +120,9 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
 - **`server/`: the family's server.** Node and SQLite in one Docker image. The device API,
   the parent pages (phones and their health, a Getting started card that ticks off a new
   family's setup steps from what the server sees, apps with "new" badges and reviews, the
-  timeline, adding a phone, settings, the activity log), and OAuth 2.1 plus MCP for Claude.
+  timeline, adding a phone, settings, the activity log, and
+  [a download of the family's data](docs/server.md#a-familys-data-as-a-file) as one file), and
+  OAuth 2.1 plus MCP for Claude.
   Parents sign in with a password or, once the family makes a Google client, with their own
   Google account ([Sign in with Google](docs/server.md#sign-in-with-google)); caregivers always
   with a password. **Belay's chat** (off unless whoever runs the server gives it a Vercel AI

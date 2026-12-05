@@ -584,7 +584,9 @@ only, and `reset-password <username>` finds the family from the username.
 volume 1 GB, and the $5 covers about 58 GB of data transfer a month.
 
 - **Memory** isn't the limit: the server uses about 125 MB, and under 200 MB while it checks
-  passwords (at most 4 at once, each needing 19 MiB for a moment).
+  passwords (at most 4 at once, each needing 19 MiB for a moment). A download of a family's data
+  needs about its own size while it's sent: a few MB, tens with network logging
+  ([below](#a-familys-data-as-a-file)).
 - **The disk** is. The volume holds the database, its 14 daily backups (each one the whole
   database, every family's), room for the next while it's made, and each family's versions of
   Belay (a family keeps the 10 it added last, up to 100 MB each). So the database has to stay
@@ -1288,6 +1290,54 @@ phone can send anything a phone may. Whatever it sends, the server keeps at most
 Past an hour's limit the phone is answered `429` with `Retry-After`, and sends the rest later
 (app changes aside, as above); every device call is limited to 120 a minute per phone too. Disconnecting a phone stops its
 token at once, and deleting it deletes everything it sent.
+
+## A family's data, as a file
+
+Any parent can download what the server keeps about their family as one JSON file:
+**Download our family's data**, in Settings above **Delete our family's Belay**. It's a form,
+not a link, and only a parent's signed-in browser can send it: never a caregiver, an AI app or
+a phone, and there's no MCP tool or command for it. A family turned off (`disable-family`)
+can't.
+
+The file is `belay-family-2026-11-16.json` (the day in the family's timezone), with:
+
+- `format` (`belay-family-export`) and `version` (1); `exportedAt`, when it was made; `server`,
+  the server's address; `timezone`, the family's; and `schema`, the database's version, as
+  `verify-backup` says it;
+- `readme`: what's in it, in a few plain sentences;
+- `leftOut`: what isn't, and why: whole tables, columns, and the other parents' rows;
+- `tables`: each family table's rows, oldest first, one object per row and one row to a line,
+  with the columns as the server keeps them (times in UTC epoch millis, some JSON as text). Ids
+  match across tables: a row's `device_id` is a phone's `id` in `devices`.
+
+**Left out:** whatever lets someone sign in, act as a phone or send notices to a browser (the
+checks of passwords, sessions, AI apps' tokens and codes, phones' tokens, enrollment codes,
+invites, caregivers' links and each phone's recovery key; the Google accounts parents sign in
+with; where to send notices, with their keys), sign-in state that lasts minutes or days, every
+row's `family_id`, and the other parents' chats with Belay: whoever downloads it gets their own
+chat, nobody else's. The versions of Belay the family added are files of their own; the file has
+their checksums. What each family table and column is, in the file or left out and why, is one
+list in the code (`EXPORT` in `server/src/family/export.ts`), and a test fails while any family
+table or column isn't on it, so nothing new goes in the file until someone decides.
+
+**Everyone is told.** A stolen session could already read the parent pages one by one; this
+takes everything at once. So each download is in the activity log, with who and the kind of
+browser, and goes to every parent's browsers with notifications on (not urgent: nothing
+changed). The parent who downloaded it hears it was them, and where to sign out a browser they
+don't know; the others hear who did. A [restore drill](#restore-drill)'s copy sends none. At
+most 3 downloads an hour per family, all its parents together; past that, Settings says when to
+try again.
+
+**Size.** The server makes the file in memory, in one read of the database, and holds it while
+it's sent: about the file's size. A year of one phone without network logging is about 7 MB,
+mostly the activity log (every AI app's read is a line), screen time and app changes, made in
+well under a second. Network logging adds the most: each day's apps and the names they looked
+up, about 0.25 MB a day at 1,500 of them, kept 30 days by default (8 MB more); at a phone's cap
+of 5,000 a day, kept 90 days, the longest a family can, about 75 MB more, and the file is still
+made in under a second.
+
+Nothing reads the file back in yet: it's for keeping, for reading, and later for moving a family
+to another server ([design/hosted-belay.md](design/hosted-belay.md#backups)).
 
 ## Backups
 
