@@ -201,7 +201,7 @@ const OfferState: FC<{ view: View; device: DeviceView; update: UpdateView }> = (
         </p>
       ) : update.doneAt !== null ? (
         <p>
-          <span class="status ok">The phone runs it, or a newer version,</span> since <Time ms={update.doneAt} tz={view.tz} />.
+          <span class="status-line ok">The phone runs it, or a newer version,</span> since <Time ms={update.doneAt} tz={view.tz} />.
         </p>
       ) : running !== null && running >= update.versionCode ? (
         <Notice kind="warn">

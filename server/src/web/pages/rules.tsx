@@ -38,11 +38,11 @@ export const RulesStatus: FC<{ view: View; device: DeviceView }> = ({ view, devi
       Rules version {device.policyVersion}
       {device.policyChangedAt !== null && <>, changed {formatAgo(device.policyChangedAt, view.now)}</>}.{" "}
       {applied?.policy_version === device.policyVersion ? (
-        <span class="status ok">The phone applied them{applied.applied_at != null && <> {formatAgo(applied.applied_at, view.now)}</>}.</span>
+        <span class="status-line ok">The phone applied them{applied.applied_at != null && <> {formatAgo(applied.applied_at, view.now)}</>}.</span>
       ) : device.policyHave === device.policyVersion ? (
         <span>The phone has them, and reports applying them at its next check-in.</span>
       ) : (
-        <span class="status attention">
+        <span class="status-line attention">
           The phone hasn't taken them yet{device.policyAskedAt !== null && <>; it last asked for rules {formatAgo(device.policyAskedAt, view.now)}</>}.
         </span>
       )}

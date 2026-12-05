@@ -12,11 +12,11 @@ import { PhoneTabs } from "./screentime.js";
 
 const KidAnswer: FC<{ view: View; a: AgreementView }> = ({ view, a }) =>
   a.kidAnswer === "agree" && a.kidAnsweredAt !== null ? (
-    <span class="status ok">
+    <span class="status-line ok">
       The kid agreed <Time ms={a.kidAnsweredAt} tz={view.tz} />
     </span>
   ) : a.kidAnswer === "talk" && a.kidAnsweredAt !== null ? (
-    <span class="status attention">
+    <span class="status-line attention">
       The kid wants to talk about it (<Time ms={a.kidAnsweredAt} tz={view.tz} />): see Requests
     </span>
   ) : (

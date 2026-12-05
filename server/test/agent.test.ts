@@ -493,7 +493,7 @@ describe("what the phone says about its update", () => {
     expect(view()?.update).toMatchObject({ state: "done", doneAt: t.now(), installingAt: t.now() - MIN });
     expect(policy()).toMatchObject({ version: 2, agent_update: null });
     expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "phone", action: "agent.updated", detail: { version_code: 3 } });
-    expect(await page()).toContain('<span class="status ok">The phone runs it, or a newer version,</span> since');
+    expect(await page()).toContain('<span class="status-line ok">The phone runs it, or a newer version,</span> since');
     expect(view()?.problems).toEqual([]);
   });
 
