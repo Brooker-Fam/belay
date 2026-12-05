@@ -46,6 +46,7 @@ const WEEKLY_TOOLS: Record<Exclude<AiScope, "agreement">, { asks: string; never:
   // change_wifi_only needs Apps too: with it off, the mobile data section names the parent page instead.
   apps: { asks: "get_app_changes", never: ["get_app_changes", "list_unreviewed_apps", "get_installed_apps", "mark_apps_reviewed", "block_app", "propose_change", "change_wifi_only"] },
   calls: { asks: "get_calls", never: ["get_calls", "get_contacts", "change_calls"] },
+  text_alerts: { asks: "get_text_alerts", never: ["get_text_alerts"] },
   location: { asks: "get_place_events", never: ["get_place_events", "get_location", "locate_now"] },
   network: { asks: "get_network_activity", never: ["get_network_activity"] },
   mobile_data: { asks: "get_mobile_data", never: ["get_mobile_data", "change_wifi_only", "Wi-Fi only"] },
@@ -60,6 +61,7 @@ const OFF_WORDS: Record<AiScope, string> = {
   agreement: "the stage and agreement",
   location: "location",
   calls: "calls",
+  text_alerts: "text alerts",
   network: "network activity",
   mobile_data: "mobile data use",
 };
@@ -68,7 +70,7 @@ describe("weekly_review", () => {
   it("with every category on, leads with what needs the parent, then a short section for each", async () => {
     const { prompt } = await family();
     const text = await prompt("weekly_review", ALL);
-    const order = ["Help requests:", "Phones' health:", "Waiting for the parent:", "Apps:", "Calls:", "Location:", "Network:", "Mobile data:", "Screen time:"].map((s) => text.indexOf(s));
+    const order = ["Help requests:", "Phones' health:", "Waiting for the parent:", "Apps:", "Calls:", "Texts:", "Location:", "Network:", "Mobile data:", "Screen time:"].map((s) => text.indexOf(s));
     expect(order.every((at) => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(text).toContain('Lead with what needs the parent: an "I need help" no parent has seen, then a phone that needs attention, then what waits for their answer.');
@@ -122,22 +124,22 @@ describe("weekly_review", () => {
     expect(text).toContain("Waiting for the parent: call get_policy for each phone");
     expect(text).not.toContain("I need help");
     expect(text).toContain(
-      "A parent turned off AI access to the kid's requests, device status, apps, calls, location, network activity, mobile data use and screen time in Belay's settings: say so in one line, and leave them out.",
+      "A parent turned off AI access to the kid's requests, device status, apps, calls, text alerts, location, network activity, mobile data use and screen time in Belay's settings: say so in one line, and leave them out.",
     );
     // The stage and agreement aren't part of it, on or off.
     expect(await prompt("weekly_review", but("agreement"))).toBe(await prompt("weekly_review", ALL));
   });
 
-  it("follows the settings as they are when it's asked for: a new family's starts without calls, location or network", async () => {
+  it("follows the settings as they are when it's asked for: a new family's starts without calls, text alerts, location or network", async () => {
     const { t, client } = await family();
     const text = async () => ((await client.getPrompt({ name: "weekly_review" })).messages[0]?.content as { text: string }).text;
     const fresh = await text();
-    expect(fresh).toContain("A parent turned off AI access to calls, location and network activity in Belay's settings: say so in one line, and leave them out.");
+    expect(fresh).toContain("A parent turned off AI access to calls, text alerts, location and network activity in Belay's settings: say so in one line, and leave them out.");
     expect(fresh).not.toContain("get_calls");
     updateSettings(t.db, { aiScopes: { calls: true } });
     const later = await text();
     expect(later).toContain("call get_calls for the last 7 days");
-    expect(later).toContain("A parent turned off AI access to location and network activity");
+    expect(later).toContain("A parent turned off AI access to text alerts, location and network activity");
   });
 });
 

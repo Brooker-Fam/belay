@@ -31,6 +31,7 @@ import {
   saveCallSettings,
   writeContact,
 } from "./store.js";
+import { forgetPrivateTexts } from "../texts/records.js";
 
 /** The rules an AI app's change may touch (never `log`: recording is a parent's). */
 export const PATCH_RULES = ["mode", "unknown", "withheld", "outgoing", "quiet"] as const;
@@ -277,17 +278,22 @@ export function writeSide(db: DB, deviceId: string, current: CallsSide, desired:
     for (const n of next) {
       if (was.has(n)) continue;
       insertNumber(db, deviceId, kind, n, now, by);
-      // A number made private is never recorded: the records kept of it before go too.
-      if (kind === "private") db.prepare("DELETE FROM call_records WHERE call_records.family_id = @family AND device_id = ? AND number = ?").run(deviceId, n);
+      // A number made private is never recorded or read: the records kept of it before go too, and
+      // (Phase 5's texts) the alerts and counts of its texts.
+      if (kind === "private") {
+        db.prepare("DELETE FROM call_records WHERE call_records.family_id = @family AND device_id = ? AND number = ?").run(deviceId, n);
+        forgetPrivateTexts(db, deviceId, n);
+      }
     }
   }
   // Nor is a contact who has a private number, whichever came first, the number or the contact:
   // a record names the contact, not the number, and a call with them may have been with it
-  // (records.ts keeps none of theirs).
+  // (records.ts keeps none of theirs). The same for texts (texts/records.ts).
   db.prepare(
     `DELETE FROM call_records WHERE call_records.family_id = @family AND device_id = ? AND contact_id IN (
        SELECT n.contact_id FROM contact_numbers n JOIN call_numbers p ON p.family_id = n.family_id AND p.device_id = n.device_id AND p.number = n.number AND p.kind = 'private'
        WHERE n.family_id = @family AND n.device_id = ?)`,
   ).run(deviceId, deviceId);
+  forgetPrivateTexts(db, deviceId, null);
 }
 

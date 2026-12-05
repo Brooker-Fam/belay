@@ -255,6 +255,11 @@ export const EXPORT: Readonly<Record<string, TableExport>> = {
   sessions: { leftOut: "Parents' signed-in browsers (their cookies' checks): what lets a browser in." },
   snapshots: { columns: ["device_id", "snapshot_id", "taken_at", "boot_count", "package_count", "received_at", "backfilled"] },
   stages: { columns: ["id", "number", "name", "how", "rules", "created_at", "updated_at", "updated_by", "off_belay"] },
+  text_alerts: {
+    columns: ["device_id", "id", "at", "category", "severity", "direction", "contact_id", "contact_name", "number", "rules_version", "line", "received_at", "notified_at", "mistake_at", "mistake_by"],
+  },
+  text_settings: { columns: ["device_id", "enabled", "via", "tier", "self_harm_alerts", "enabled_at", "changed_at", "changed_by", "dropped", "dropped_at"] },
+  text_stats: { columns: ["device_id", "day", "who", "contact_id", "contact_name", "number", "sent", "received", "received_at"] },
   usage_apps: { columns: ["device_id", "day", "zone", "package", "minutes", "opens"] },
   usage_days: { columns: ["device_id", "day", "zone", "as_of", "complete", "screen_minutes", "unlocks", "by_hour", "gaps", "received_at"] },
   wifi_only_apps: { columns: ["device_id", "package", "added_at", "added_by", "parent_id", "client_name"] },

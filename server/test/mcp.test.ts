@@ -88,7 +88,10 @@ describe("the MCP server", () => {
     expect(instructions).toContain("whatever a contact's can_text says, texting works with anyone but a blocked number");
     expect(instructions).toContain("(a schedule that locks the screen is always a proposal)");
     expect(instructions).toContain(`at most ${MAX_PENDING_PROPOSALS} wait per phone`);
-    expect(instructions.length).toBeLessThan(5_000);
+    // Phase 5's texts added the design's sentence about text alerts (docs/design/phase5-calls-texts.md, "MCP").
+    expect(instructions).toContain("A text alert is a possible concern found by simple rules on the phone, not a fact about the kid.");
+    expect(instructions).toContain("988 conversations are private: Belay never sees them.");
+    expect(instructions.length).toBeLessThan(5_500);
   });
 
   it("annotates its tools: reads are read-only, blocking, pausing, locking, screen-time and calls changes change the phone, the rest only record", async () => {
@@ -112,6 +115,7 @@ describe("the MCP server", () => {
       "get_rules",
       "get_screen_time",
       "get_server_health",
+      "get_text_alerts",
       "list_devices",
       "list_requests",
       "list_unreviewed_apps",
@@ -130,8 +134,9 @@ describe("the MCP server", () => {
       expect(tool.annotations?.openWorldHint).toBe(false);
     }
     // A client sends every tool's description and schema to its model, every time: they stay compact.
-    // Phase 13's two tools (get_mobile_data, change_wifi_only) took it past the 35,000 before them.
-    expect(JSON.stringify({ tools }).length).toBeLessThan(37_000);
+    // Phase 13's two tools (get_mobile_data, change_wifi_only) took it past the 35,000 before them, and
+    // Phase 5's texts' get_text_alerts past the 37,000 before it.
+    expect(JSON.stringify({ tools }).length).toBeLessThan(38_500);
   });
 
   it("list_devices: status, model, patch age, counts, and no ids", async () => {

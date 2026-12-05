@@ -18,6 +18,8 @@ export const AI_SCOPES = {
   agreement: "Stage and agreement: the phone's stage, the family agreement, and the kid's answers to it",
   location: "Location: where the phone is (each check, and the fixes Belay shares), the family's places, and arrivals and departures",
   calls: "Calls: who the kid calls and who calls them, when and for how long, and the numbers of contacts and of callers who aren't one (never 911, 988 or private numbers)",
+  text_alerts:
+    "Text alerts: the possible dangers Belay's rules found in the kid's texts, by kind, with whom (a contact's name, or the number) and when, and at tier 3 the one message where it found one (never a conversation, never texts with 911, 988 or private numbers)",
   network: "Network: which websites and online services each app looks up, by name, and how many times a day (never pages or what's typed, never 988's websites or a phone's private ones)",
   mobile_data: "Mobile data: how much mobile data each app uses each day, and how much the phone uses on Wi-Fi (never which websites or networks)",
 } as const;
@@ -25,10 +27,10 @@ export type AiScope = keyof typeof AI_SCOPES;
 
 /**
  * Off by default for every family, whatever it chose before: AI apps never see where the phone is,
- * who calls the kid (other people's numbers too), or which websites apps look up, unless a parent
- * says so.
+ * who calls the kid (other people's numbers too), what Belay found in the kid's texts (Phase 5's
+ * texts), or which websites apps look up, unless a parent says so.
  */
-export const OFF_BY_DEFAULT: readonly AiScope[] = ["location", "calls", "network"];
+export const OFF_BY_DEFAULT: readonly AiScope[] = ["location", "calls", "text_alerts", "network"];
 
 /** Phase 4: how long the server keeps where the phone was, in days (the hourly clean-up deletes the rest). */
 export interface LocationRetention {
@@ -111,7 +113,7 @@ export const ACTIVITY_DAYS = { default: 400, min: 30, max: 3650 } as const;
 export const DEFAULT_SETTINGS: Settings = {
   timezone: "UTC",
   silentHours: 12,
-  aiScopes: { apps: true, device_status: true, requests: true, screen_time: true, agreement: true, location: false, calls: false, network: false, mobile_data: true },
+  aiScopes: { apps: true, device_status: true, requests: true, screen_time: true, agreement: true, location: false, calls: false, text_alerts: false, network: false, mobile_data: true },
   newAiScopes: [],
   usageMonths: USAGE_MONTHS.default,
   locationDays: { periodic: LOCATION_DAYS.periodic.default, checks: LOCATION_DAYS.checks.default, placeEvents: LOCATION_DAYS.placeEvents.default, lostAfter: LOCATION_DAYS.lostAfter.default },

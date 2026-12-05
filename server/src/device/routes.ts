@@ -18,6 +18,8 @@ import { saveRequests, type SavedRequests } from "../family/requests.js";
 import { recordAgreementAnswers } from "../family/screentime/changes.js";
 import { phoneRow, phoneRules } from "../family/screentime/rules.js";
 import { retentionCutoff, saveUsage } from "../family/screentime/usage.js";
+import { saveTexts, withoutNeverRead } from "../family/texts/records.js";
+import { textAlertNotice } from "../family/texts/words.js";
 import { bearerToken, checkJson, clientAddress, parseRange, readJson, readJsonBody, type Bindings } from "../http.js";
 import { notifyCaregivers } from "../family/caregivers/push.js";
 import { helpNotice, notifyParents, placeNotice, recoveryUsedNotice, requestsNotice, updateFailedNotice } from "../push.js";
@@ -39,6 +41,7 @@ import {
   NetworkRequest,
   PolicyQuery,
   RequestsRequest,
+  TextsRequest,
   UsageRequest,
   type Device,
 } from "./schemas.js";
@@ -95,6 +98,7 @@ const isPolicyPoll = (method: string, path: string) => method === "GET" && path.
 const isDownload = (path: string) => /\/agent\/[^/]*$/.test(path);
 const isCalls = (method: string, path: string) => method === "POST" && path.endsWith("/calls");
 const isNetwork = (method: string, path: string) => method === "POST" && path.endsWith("/network");
+const isTexts = (method: string, path: string) => method === "POST" && path.endsWith("/texts");
 
 export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
   const { limits } = deps;
@@ -184,7 +188,9 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
           ? limits.callsPerPhone
           : isNetwork(c.req.method, c.req.path)
             ? limits.networkPerPhone
-            : limits.devicePerPhone;
+            : isTexts(c.req.method, c.req.path)
+              ? limits.textsPerPhone
+              : limits.devicePerPhone;
     const verdict = limiter.hit(phone.id);
     if (!verdict.ok) return fail(429, "rate_limited", "Too many requests", verdict.retryAfterSeconds);
     c.set("phone", phone);
@@ -391,6 +397,39 @@ export function deviceRoutes(deps: Deps): Hono<DeviceEnv> {
       deps.log(`A phone sent ${neverKept === 1 ? "a call record" : `${neverKept} call records`} Belay never keeps (an emergency number, 988 or a private number): not kept. Belay on the phone shouldn't send them.`);
     }
     if (saved.dropped > 0) deps.log(`A phone sent ${saved.dropped} call record${saved.dropped === 1 ? "" : "s"} its rules didn't ask for: not kept.`);
+    return c.json({ server_time: now, accepted: saved.accepted + taken });
+  });
+
+  /**
+   * Phase 5's texts: possible dangers the phone's rules found in texts, and how many texts the kid
+   * sent and got each day with each contact or number (family/texts/records.ts), kept only as the
+   * phone's texts setting asks; the rest is dropped and still answered as accepted, so the phone
+   * stops sending it. Idempotent: an alert by its id, a day's counts by the larger count. Anything
+   * naming a number Belay never reads (911, an emergency number, 988, a short number…) is taken out
+   * before the body is checked, and one naming a private number is never kept; the server's log
+   * says only that it happened, never the number or the phone. New urgent alerts go to every
+   * parent's browsers at once, as their kind only (never the message, nor the number); the others
+   * wait for the parent page and the daily summary. Rate limited per phone apart from its other calls.
+   */
+  app.post("/texts", limit(LIMITS.textsBytes), async (c) => {
+    const db = phoneFam(c);
+    const raw = await readJsonBody(c);
+    if (!raw.ok) return fail(400, "invalid_request", raw.description);
+    const { body, neverKept: taken } = withoutNeverRead(raw.value);
+    const checked = checkJson(TextsRequest, body);
+    if (!checked.ok) return fail(400, "invalid_request", checked.description);
+    const now = deps.now();
+    const phone = c.var.phone;
+    db.prepare("UPDATE devices SET last_seen_at = ? WHERE devices.family_id = @family AND id = ?").run(now, phone.id);
+    const saved = saveTexts(db, phone.id, checked.value, now);
+    const neverKept = taken + saved.neverKept;
+    if (neverKept > 0) deps.log(`A phone sent ${neverKept} text count${neverKept === 1 ? "" : "s"} or alert${neverKept === 1 ? "" : "s"} Belay never keeps (an emergency number, 988, a short number or a private number): not kept. Belay on the phone shouldn't send them.`);
+    if (saved.dropped > 0) deps.log(`A phone sent ${saved.dropped} text count${saved.dropped === 1 ? "" : "s"} or alert${saved.dropped === 1 ? "" : "s"} its texts setting didn't ask for: not kept.`);
+    if (saved.urgent.length > 0 && limits.textNoticesPerPhone.hit(phone.id).ok) {
+      notifyParents(deps, db, textAlertNotice(phone, saved.urgent.map((a) => a.category)));
+      const mark = db.prepare("UPDATE text_alerts SET notified_at = ? WHERE text_alerts.family_id = @family AND device_id = ? AND id = ?");
+      for (const a of saved.urgent) mark.run(now, phone.id, a.id);
+    }
     return c.json({ server_time: now, accepted: saved.accepted + taken });
   });
 

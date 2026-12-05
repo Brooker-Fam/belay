@@ -116,6 +116,7 @@ import { sameName } from "../text.js";
 import { isValidTimeZone } from "../time.js";
 import type { Assets } from "./assets.js";
 import { callsWebRoutes } from "./calls.js";
+import { textsWebRoutes } from "./texts.js";
 import { caregiverWebRoutes } from "./caregivers.js";
 import { chatBack, chatSettingsCard, chatWebRoutes } from "./chat.js";
 import { exportWebRoutes } from "./export.js";
@@ -1685,6 +1686,8 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   app.route("/", locationWebRoutes(deps, { view, message }));
   // Phase 5: a phone's Calls tab (web/calls.tsx).
   app.route("/", callsWebRoutes(deps, { view, message }));
+  // Phase 5's texts: a phone's Texts tab (web/texts.tsx).
+  app.route("/", textsWebRoutes(deps, { view, message }));
   // Phase 11: stopping collecting, and handing a phone over (web/offbelay.tsx).
   app.route("/", offBelayWebRoutes(deps, { view, message }));
   // Phase 3: network logging's switch and a phone's Network tab (web/network.tsx).

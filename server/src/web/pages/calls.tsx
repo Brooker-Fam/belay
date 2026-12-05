@@ -209,8 +209,8 @@ const NumbersCard: FC<{ view: View; device: DeviceView; kind: "blocked" | "priva
       </p>
     ) : (
       <p class="small">
-        Belay never records calls with these numbers, like a helpline the kid might call, or with a contact who has one, besides 911, 988 and emergency
-        numbers, which it never records anyway. Only a parent sees which numbers they are: AI apps see how many.
+        Belay never records calls with these numbers, or reads texts with them, like a helpline the kid might call, or with a contact who has one, besides
+        911, 988 and emergency numbers, which it never records or reads anyway. Only a parent sees which numbers they are: AI apps see how many.
       </p>
     )}
     {numbers.length === 0 && <p class="muted">None.</p>}
@@ -395,7 +395,7 @@ export const CallsPage: FC<{ view: View; data: CallsPageData; message?: string; 
               <>
                 <p class="small pkg">{c.numbers.join(", ")}</p>
                 <p class="small muted">
-                  {c.calls ? "calls" : "no calls"} · {c.texts ? "texts" : "no texts"}, not enforced yet
+                  {c.calls ? "calls" : "no calls"} · {c.texts ? "texts" : "no texts"}, not enforced
                 </p>
               </>
             }

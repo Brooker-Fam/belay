@@ -8,8 +8,9 @@
  *   about the server: it isn't theirs to fix (docs/design/hosted-belay.md).
  * - The daily summary, off by default: each parent turns it on for themselves in Settings, at
  *   their family's hour (7 PM by default). It says how many things need them and what kind, in
- *   plain words: counts only, never a phone's or an app's name or anything the kid wrote. Each
- *   family's is its own.
+ *   plain words: counts only, never a phone's or an app's name or anything the kid wrote (a day's
+ *   text alerts, Phase 5's texts, are counted by kind: never who, never the words). Each family's
+ *   is its own.
  *
  * A restore drill's scratch copy sends neither.
  */
@@ -18,6 +19,8 @@ import type { Deps } from "../deps.js";
 import { type DeviceView, type Problem, listDevices } from "../family/devices.js";
 import { pendingProposalCount } from "../family/proposals.js";
 import { pendingRequestCount, unseenHelp } from "../family/requests.js";
+import { alertCountsSince } from "../family/texts/store.js";
+import { digestWords } from "../family/texts/words.js";
 import { type Notice, sendNotice } from "../push.js";
 import { familySetting, getSettings, serverSetting, setFamilySetting, setServerSetting } from "../settings.js";
 import { eachFamily, serverFamilyDb } from "../tenancy.js";
@@ -134,6 +137,7 @@ const PHONE_WORDS: Partial<Record<Problem["code"], (n: number, longestSilence: n
   location_permission: (n) => `Belay is missing location permission on ${a(n)}`,
   location_off: (n) => `location is turned off on ${a(n)}`,
   calls_not_dialer: (n) => `calls are going through the phone's own app on ${a(n)}`,
+  texts_not_reading: (n) => `Belay can't read texts on ${a(n)}`,
   network_log_paused: (n) => `network logging is paused on ${a(n)}`,
 };
 
@@ -152,6 +156,7 @@ const PHONE_ORDER: Problem["code"][] = [
   "location_permission",
   "location_off",
   "calls_not_dialer",
+  "texts_not_reading",
   "network_log_paused",
   "screen_time_unmeasured",
   "usage_access_off",
@@ -165,9 +170,18 @@ const PHONE_ORDER: Problem["code"][] = [
 
 /**
  * What needs the parents, as short phrases: phones' problems by kind, requests and proposals
- * waiting, and the server's problems. Counts and kinds only.
+ * waiting, the last day's text alerts (Phase 5's texts: the urgent ones too, which were also sent
+ * at once), and the server's problems. Counts and kinds only.
  */
-export function digestItems(input: { phones: DeviceView[]; requests: number; proposals: number; server: ServerProblem[]; now: number; help?: number }): string[] {
+export function digestItems(input: {
+  phones: DeviceView[];
+  requests: number;
+  proposals: number;
+  server: ServerProblem[];
+  now: number;
+  help?: number;
+  texts?: { concerns: number; newNumbers: number };
+}): string[] {
   const kinds = new Map<Problem["code"], { n: number; silence: number }>();
   for (const phone of input.phones) {
     if (phone.revokedAt !== null) continue;
@@ -196,6 +210,7 @@ export function digestItems(input: { phones: DeviceView[]; requests: number; pro
     ...[...PHONE_ORDER, ...rest].flatMap(phone),
     ...(otherRequests > 0 ? [otherRequests === 1 ? "a request is waiting" : `${otherRequests} requests are waiting`] : []),
     ...(input.proposals ? [input.proposals === 1 ? "an AI app's proposal is waiting" : `${input.proposals} AI apps' proposals are waiting`] : []),
+    ...(input.texts ? digestWords(input.texts) : []),
     ...input.server.filter((p) => !p.urgent).map((p) => p.short),
   ];
 }
@@ -246,7 +261,8 @@ async function sendFamilyDigest(deps: Deps, db: DB, server: ServerProblem[]): Pr
   // Marked first: a crash halfway never sends it twice.
   setFamilySetting(db, DIGEST_SENT_KEY, today);
   const phones = listDevices(db, settings, now).filter((p) => p.revokedAt === null);
-  const notice = digestNotice(digestItems({ phones, requests: pendingRequestCount(db), help: unseenHelp(db).length, proposals: pendingProposalCount(db), server, now }), phones.length);
+  const texts = alertCountsSince(db, now - DAY);
+  const notice = digestNotice(digestItems({ phones, requests: pendingRequestCount(db), help: unseenHelp(db).length, proposals: pendingProposalCount(db), server, now, texts }), phones.length);
   let reached = 0;
   for (const parentId of digest.parents) {
     if ((await sendNotice(deps, db, notice, { parentId })).sent > 0) reached++;

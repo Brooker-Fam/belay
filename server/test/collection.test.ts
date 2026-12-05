@@ -13,6 +13,7 @@ import { savePlace, setLocation, setLost } from "../src/family/location/changes.
 import { answerRequest, buildPolicy, decideApp, RuleRefused, type PolicyContext } from "../src/family/policy.js";
 import { markHelpSeen } from "../src/family/kidside-changes.js";
 import { setPhoneSettings } from "../src/family/screentime/changes.js";
+import { setTexts } from "../src/family/texts/changes.js";
 import { deviceCall, enrollPhone, get, pkg, postForm, signIn, snapshot, SPOT, testServer, T0, type TestServer } from "./helpers.js";
 
 const DAY = 86_400_000;
@@ -71,9 +72,10 @@ async function family() {
 describe("what the server keeps about a phone", () => {
   it("lists exactly what each category's stop deletes, and what stays", async () => {
     const { t, phone } = await family();
-    const [apps, screen, location, calls, network, mobileData, requests] = keptAbout(t.db, phone.deviceId, t.now());
-    // Calls, network logging and measuring mobile data were never turned on for this phone: nothing to stop.
+    const [apps, screen, location, calls, texts, network, mobileData, requests] = keptAbout(t.db, phone.deviceId, t.now());
+    // Calls, texts, network logging and measuring mobile data were never turned on for this phone: nothing to stop.
     expect(calls).toMatchObject({ category: "calls", goes: [], stays: [], anything: false });
+    expect(texts).toMatchObject({ category: "text_alerts", goes: [], stays: [], anything: false });
     expect(network).toMatchObject({ category: "network", goes: [], stays: [], anything: false });
     expect(mobileData).toMatchObject({ category: "mobile_data", goes: [], stays: [], anything: false });
     expect(apps).toMatchObject({
@@ -294,5 +296,46 @@ describe("calls (Phase 5)", () => {
     ]);
     expect(policy().requests).toMatchObject([{ id: "request-0001", status: "declined", note: null }]);
     expect(keptFor(t.db, phone.deviceId, "requests", t.now()).anything).toBe(false);
+  });
+});
+
+describe("texts (Phase 5's texts)", () => {
+  const FRIEND = "+15555550142";
+  const STRANGER = "+15555550199";
+
+  it("the alerts and counts go, and texts turn off, giving up permission to read them; Google Messages stays", async () => {
+    const t = testServer();
+    const sam = await signIn(t);
+    const phone = await enrollPhone(t, "Alex's phone");
+    const parent = { kind: "parent", parentId: sam.parent.id } as const;
+    const ctx = (): PolicyContext => ({ db: t.db, now: t.now(), changed: (id) => { t.deps.waiters.changed(id); } });
+    const policy = () => Policy.parse(buildPolicy(t.db, phone.deviceId, t.now()));
+    setTexts(ctx(), phone.deviceId, { enabled: true }, parent);
+    const friend = saveContact(ctx(), phone.deviceId, { name: "Jordan", numbers: [FRIEND], calls: true, texts: true, parent: false }, parent).result.contact;
+    const sent = await deviceCall(t, phone.token, "texts", {
+      alerts: [
+        { id: "text-00000001", at: T0, category: "meet_up", severity: "concern", direction: "in", number: STRANGER, rules_version: 1 },
+        { id: "text-00000002", at: T0 + 1, category: "secrecy", severity: "concern", direction: "in", contact_id: friend.id, rules_version: 1 },
+      ],
+      stats: [
+        { day: "2026-11-15", contact_id: friend.id, sent: 3, received: 4 },
+        { day: "2026-11-16", contact_id: friend.id, sent: 1, received: 0 },
+        { day: "2026-11-16", number: STRANGER, sent: 0, received: 2 },
+      ],
+    });
+    expect(sent.status).toBe(200);
+    const kept = keptFor(t.db, phone.deviceId, "text_alerts", t.now());
+    expect(kept).toMatchObject({
+      goes: ["2 text alerts: the kind of possible danger, with whom and when, and any message kept with one", "2 days of text counts: how many texts the kid sent and got with each contact or number"],
+      stopping: "Texts turn off: Belay stops reading texts on the phone, and gives up permission to read them.",
+      stays: ["Google Messages stays the texting app: texting works as it did."],
+      anything: true,
+    });
+    const done = stopCollecting(ctx(), phone.deviceId, "text_alerts", parent, kept.fingerprint);
+    expect(done.result.deleted).toEqual({ text_alerts: 2, text_counts: 3 });
+    expect(policy().texts).toBeNull();
+    expect(rows(t, "text_alerts", phone.deviceId) + rows(t, "text_stats", phone.deviceId)).toBe(0);
+    expect(listAudit(t.db, { limit: 2, includeReads: false }).map((e) => e.action)).toEqual(["collection.stopped", "texts.off"]);
+    expect(keptFor(t.db, phone.deviceId, "text_alerts", t.now())).toMatchObject({ goes: [], stopping: "Texts are off: Belay doesn't read texts on the phone.", stays: [], anything: false });
   });
 });

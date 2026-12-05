@@ -1,10 +1,11 @@
 name: Server
 
 on:
+  # The server's tests also read the kid's words for texts from core's DataCategory.kt (texts-words.test.ts).
   push:
-    paths: ["server/**", ".github/workflows/server.yml"]
+    paths: ["server/**", ".github/workflows/server.yml", "android/core/src/main/kotlin/family/brooker/belay/core/DataCategory.kt"]
   pull_request:
-    paths: ["server/**", ".github/workflows/server.yml"]
+    paths: ["server/**", ".github/workflows/server.yml", "android/core/src/main/kotlin/family/brooker/belay/core/DataCategory.kt"]
   workflow_dispatch:
 
 permissions:

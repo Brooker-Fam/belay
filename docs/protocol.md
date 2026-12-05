@@ -31,6 +31,7 @@ schemas in `server/src/device/schemas.ts`. Change all three together.
 | `POST /api/v1/usage` | 256 KB, at most 31 days (Phase 3) |
 | `POST /api/v1/locations` | 64 KB, at most 200 fixes and 200 place events (Phase 4) |
 | `POST /api/v1/calls` | 128 KB, at most 500 records (Phase 5) |
+| `POST /api/v1/texts` | 128 KB, at most 500 counts and 200 alerts (Phase 5's texts) |
 | `POST /api/v1/network` | 512 KB, at most 31 days of at most 5000 entries (Phase 3, network logging) |
 | `POST /api/v1/mobile-data` | 256 KB, at most 31 days of at most 500 apps (Phase 13) |
 
@@ -349,6 +350,37 @@ counted for no one. `number` is kept only when `contact_id` is null. At most 100
 dropped and counted. `accepted` counts every record in the call, kept, already kept or dropped.
 The endpoint is rate limited per phone apart from the phone's other calls (30 a minute).
 
+## `POST /api/v1/texts`
+
+Phase 5's texts. How many texts the kid sent and got each day with each contact or number, and
+the possible dangers Belay's rules found, only while the policy's `texts` is set (see "Texts
+rules" below).
+
+```json
+{ "stats": [ { …TextStat… } ], "alerts": [ { …TextAlert… } ] }
+```
+→ `200 {"server_time", "accepted"}`. Either list may be left out. Idempotent: an alert by its
+`id`; a day's counts with one contact or number by the larger count (the phone sends the day's
+totals so far, so a day sent again changes nothing).
+
+What the server keeps is what the policy's `texts` asks for now: nothing while it's null; below
+tier 2 only `unknown_contact` alerts; a `self_harm` alert only with `self_harm_alerts`; `line`
+only at tier 3, and never a `self_harm` alert's (the alert is kept without it). The rest is
+answered `200`, counted in `accepted`, dropped, and counted for the parent page. A count or an
+alert never names 911, an emergency number, 988 (`+18002738255` too), a short number or
+anything else that isn't E.164, or one of the phone's `private_numbers`: the server takes any of
+those out before it checks the body (so one costs the others in the call nothing), counts them
+for no one, and logs only that it happened, without the number or the phone. Nor does it keep
+anything about a contact who has a private number. `number` is kept only when `contact_id` is
+null, and a contact's name is kept with what arrives, as it is then. Counts are kept for days
+from 90 days back to tomorrow (UTC); others are dropped and counted. At most 500 alerts and 500
+days' rows (one per contact or number) are kept a day per phone; past that they're dropped and
+counted. `accepted` counts every count and alert in the call, kept, already kept or dropped.
+New `urgent` alerts go to every parent's browsers at once, as their kind only (never the
+message or the number; at most 6 notices an hour per phone); the others wait for the parent
+page and the daily summary. The endpoint is rate limited per phone apart from the phone's other
+calls (30 a minute).
+
 ## `POST /api/v1/network`
 
 Phase 3, network logging. How many times each app looked up each domain, one local day per
@@ -579,9 +611,10 @@ What the server does with them:
   AI client may apply a change whose every part tightens (`mode: contacts`, a stricter `unknown`
   or `withheld`, `outgoing: contacts`, `quiet` on, fewer contacts allowed to call, a number
   taken off a contact, blocking a number); anything else, and anything that takes from a
-  `parent` contact, is a proposal a parent approves, checked again then. A contact's `texts` is
-  kept for Phase 5's texts and the phone ignores it today, so an AI client's change to it is
-  refused rather than applied.
+  `parent` contact, is a proposal a parent approves, checked again then. A contact's `texts`
+  isn't enforced (with Phase 5's texts' Option A, Google Messages stays the texting app, so
+  texting works with anyone but a blocked number); it's kept for Option B, so an AI client's
+  change to it is refused rather than applied.
 - **A `contact` request:** a new one for a number that has one waiting takes its place, with the
   kid's earlier reason; at most 60 can wait per phone, past that `429`. Approving it adds the
   contact (the parent may change the name, and chooses `calls` and `texts`, on by default); a
@@ -589,6 +622,77 @@ What the server does with them:
 - **`enforcement.calls`:** with calls on, `dialer: false` is shown to the parents as "Calls are
   going through the phone's own app" (and in the daily summary); `problem` is shown as Belay's
   own words.
+
+## Texts rules (Phase 5's texts, both sides)
+
+Option A (docs/design/phase5-calls-texts.md, "Texts"): Google Messages stays the texting app;
+Belay reads new texts on the phone with simple rules and tells the parents what the family
+chose, never the conversations. Texting itself doesn't change: Belay can't stop a text from
+arriving, and doesn't decide who may text (blocking a number, with calls on, stops its texts).
+
+- **Off until a parent turns it on.** With `texts` null, Belay reads no texts, doesn't hold
+  `READ_SMS` (granted by policy only while `texts` is set, taken back once it's null), and Google
+  Messages' configuration doesn't name it. With `via: archival`, Belay names itself Google
+  Messages' archival app (`messages_archival` in its managed configuration), so Google Messages
+  writes the texts it handles, chats (RCS) included, to Android's message store, and starts
+  Belay's archival service. Any app can start that service, so a start is only a hint: Belay
+  reads the store itself, past where it got to. `sms_app` (Option B, Belay as the texting app)
+  isn't built; a phone given it reads as with `archival`, and says so.
+- **Never read, counted or reported, in code** (`:core`'s TextReading, never the policy): a text
+  with 911, any number Android reports as an emergency number, 988 (and its older number,
+  1-800-273-8255), one of the family's `private_numbers`, or anything that isn't a phone number
+  written in full (a short number, like a crisis text line's; a name; an email address); a group
+  text with any of those in it; and anything dated before texts went on (but for 10 minutes, for
+  a text that was being sent then).
+- **Tiers:** 1, who and when: how many texts the kid sent and got each day with each contact (or
+  number, for someone who isn't one), and the first text from a number that isn't a contact's
+  (`unknown_contact`); nothing in a text is read. 2, also each possible danger the rules find on
+  the phone (`TextFlags`; no cloud, no machine learning): its kind, which way, with whom and
+  when, never the words. 3, also `line`: the one message where the rules found it, at most 280
+  characters around what they found; never the rest of the conversation, and never a
+  `self_harm` alert's.
+- **The rules** (`rules_version` 1, English first, precision over recall; the parents see each
+  alert as possible, not a fact): `meet_up` and `scam` in texts from someone who isn't a contact;
+  `secrecy`, `explicit_request` and `bullying` in texts the kid gets from anyone;
+  `personal_info` in texts the kid sends to someone who isn't a contact; `self_harm` in texts the
+  kid sends. Severity: `unknown_contact` info; `explicit_request` and `self_harm` urgent; the
+  rest concern. Every contact counts as one, whatever its `texts` says. At most 3 alerts a text
+  (one per kind) and 50 a day per phone; past that Belay still counts.
+- **988's card, at once:** a `self_harm` match shows the kid a card with 988 (call or text, free
+  and private) and a notification, at most once an hour, whatever `self_harm_alerts` says; it
+  never waits for a parent. `self_harm_alerts` decides only whether the parents hear of it (its
+  kind, never the words).
+- **The kid sees it:** "What your parent can see" says texts are on and exactly what goes at the
+  tier (the `text_alerts` data category's words, which the parent page shows word for word), and
+  "What Belay told your parent" lists each alert's kind, and whether the message went with it.
+- **What goes later** goes as the policy allows then: once `texts` is null, nothing; about a
+  number made private since, nothing; below tier 3, an alert without its `line`. Turning texts off
+  deletes what Belay kept on the phone about texts (where it got to, the week's counts), so
+  turning them on again starts after the newest text.
+- **`enforcement.texts`:** null while `texts` is null; `reading: false` when Belay can't read the
+  phone's texts (no `READ_SMS`, say), with Belay's own words in `problem` for anything in the way
+  (Google Messages missing, or not the texting app). Without Google Messages, Belay still reads
+  the texts in Android's store (SMS and MMS), and says so.
+
+What the server does with them:
+
+- **`texts`** is null until a parent turns texts on, and null again once they turn them off (the
+  tier and `self_harm_alerts` are kept for next time). Texts start at tier 2 with
+  `self_harm_alerts` on, unless the parent chooses otherwise.
+- **Who may change what:** turning texts on or off, the tier, `self_harm_alerts` and
+  `private_numbers` are a parent's alone (the parent page or the server's CLI), never an AI
+  client's, not even as a proposal, and never a caregiver's. "This was a mistake" (a parent's)
+  marks an alert and deletes its `line`; the rules change only with an update of Belay. Adding a
+  contact from an alert or a number's counts loosens, so it's a parent's too.
+- **Kept:** alerts a year, counts 90 days (the hourly clean-up deletes older ones). Stop
+  collecting (Phase 11) deletes both and turns texts off. Making a number private deletes what
+  was kept about its texts, and about the texts of a contact who has it.
+- **Read by:** the parent page (the phone's Texts tab, with the counts of the last 7 days), the
+  daily summary (how many possible dangers and new numbers), and an AI client only with the
+  `text_alerts` scope on (off by default): alerts, with `line` and a contact's name under
+  `untrusted`, never the counts.
+- **`enforcement.texts`:** with texts on, `reading: false` is shown to the parents ("Belay can't
+  read texts on the phone…", and in the daily summary); `problem` is shown as Belay's own words.
 
 ## Off belay (Phase 11, both sides)
 
@@ -707,8 +811,8 @@ What the server does with them:
   parent gave it one; changing the family's gives each phone using them a new version.
   **`ai_reads`** uses the server's AI scope ids, which are the phone's data category ids:
   `apps`, `device_status`, `requests`, `screen_time`, `agreement` (the stage and agreement,
-  which no phone collector makes), `location` and (Phase 5) `calls`. A phone ignores one it has
-  no category for.
+  which no phone collector makes), `location`, (Phase 5) `calls` and `text_alerts`, (Phase 3)
+  `network` and (Phase 13) `mobile_data`. A phone ignores one it has no category for.
   Changing them gives every phone a new version.
 
 ## Caregivers (Phase 12, both sides)
@@ -966,7 +1070,8 @@ server decides whether a change tightens or loosens.
 | `caregivers` | `[{name, until, can: ("status"\|"pause"\|"help"\|"locate")[], kid_number?: true}]` | Phase 12: at most 20, the soonest `until` first; `name` is a parent's words, at most 40 characters; `kid_number` only with `help` while a parent set the kid's number (see "Caregivers") |
 | `calls` | `{mode: "open"\|"contacts", unknown, withheld: "reject"\|"voicemail"\|"ring", outgoing: "contacts"\|"any", quiet, log}`? | Phase 5; null: Belay isn't the dialer |
 | `contacts` | `[{id, name, numbers: [E.164], calls, texts, parent}]` | Phase 5: at most 500; `name` at most 60 characters, at most 5 numbers |
-| `private_numbers` | string[] | Phase 5: E.164 numbers Belay never records or reads, beyond 988 and emergency numbers; at most 50 |
+| `private_numbers` | string[] | Phase 5: E.164 numbers Belay never records (calls) or reads (texts), beyond 988 and emergency numbers; at most 50 |
+| `texts` | `{via: "archival"\|"sms_app", tier: 1\|2\|3, self_harm_alerts}`? | Phase 5's texts; null: Belay reads no texts (see "Texts rules"). A phone that doesn't know it reads none |
 | `blocked_numbers` | string[] | Phase 5: E.164 numbers a parent blocked; Belay, as the dialer, puts them on Android's block list (which blocks their texts too); at most 500 |
 | `handover` | `{at, by}`? | Phase 11: a parent is handing the phone over (see "Off belay"); `by` is the parent's name, null from the server's CLI |
 | `off_belay` | `{how, position: "on"\|"next"\|"later"}`? | Phase 11: the family's last stage, for the kid's "My stage": the family's words for when it comes (at most 1000 characters, or null), and where it is for this phone |
@@ -1038,11 +1143,23 @@ The answers in `requests` gain `minutes?` (Phase 3: an approved `more_time`).
 | `network_log` | `{enabled, paused}`? | Phase 3: null while the policy's `network_log` is off and Android's logging is too; `enabled`: Android logs for Belay; `paused`: Android paused it, while another user or profile is on the phone |
 | `location` | `{permission, location_on, last_fix_at?, problem?}`? | Phase 4: null while location is off |
 | `calls` | `{dialer, problem?}`? | Phase 5: whether Belay is the default dialer |
+| `texts` | `{reading, via: "archival"\|"sms_app", problem?}`? | Phase 5's texts: null while the policy's `texts` is null; whether Belay can read the phone's texts, and Belay's own words for what's in the way |
 | `mobile_data` | `{wifi_only: string[]}`? | Phase 13: the packages Android keeps off mobile data for Belay now (`getMeteredDataDisabledPackages`), sorted, at most 100; null while the policy lists none and Android has none |
 
 **CallRecord** (phone → server, Phase 5): `{id, at, direction: "in"|"out", contact_id?, number?,
 duration_s, outcome: "answered"|"missed"|"rejected"|"voicemail"|"not_placed", reason?:
 "unknown"|"withheld"|"quiet"|"not_allowed"}`; `number` (E.164) only when `contact_id` is null.
+
+**TextStat** (phone → server, Phase 5's texts): `{day, contact_id?, number?, sent, received}`:
+one day's totals so far (the phone's local day, `"YYYY-MM-DD"`) with one contact, or with
+`number` (E.164) for someone who isn't one; `sent` and `received` 0 to 100000.
+
+**TextAlert** (phone → server, Phase 5's texts): `{id, at, category: "unknown_contact"|"meet_up"|
+"secrecy"|"explicit_request"|"personal_info"|"scam"|"bullying"|"self_harm", severity:
+"info"|"concern"|"urgent", direction: "in"|"out", contact_id?, number?, rules_version, line?}`;
+`id` made on the phone; `at` when the text was sent or received; `number` (E.164) only when
+`contact_id` is null; `line` at tier 3 only, never for `self_harm`, at most 280 characters
+(UTF-16 units): the kid's or the other person's words, untrusted.
 
 **Fix** (phone → server, Phase 4)
 

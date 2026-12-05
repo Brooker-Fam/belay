@@ -28,6 +28,7 @@ import { mobileDataFor } from "./mobiledata/store.js";
 import { handoverFor, handoverOf, offBelayFor } from "./offbelay/store.js";
 import { agreementFor } from "./screentime/agreement.js";
 import { insertExtra, phoneDay, phoneRules, screenTimeFor, stageFor } from "./screentime/rules.js";
+import { textsFor } from "./texts/store.js";
 
 // ── Names ────────────────────────────────────────────────────────────────
 
@@ -653,6 +654,8 @@ export function buildPolicy(db: DB, deviceId: string, now: number): Policy {
     contacts: contactsFor(db, deviceId),
     private_numbers: numbersOf(db, deviceId, "private"),
     blocked_numbers: numbersOf(db, deviceId, "blocked"),
+    // Phase 5's texts (family/texts): only once a parent turns them on; the private numbers above count for them too.
+    texts: textsFor(db, deviceId),
     // Phase 11 (family/offbelay): the family's last stage, for the kid's My stage, and the hand-over.
     off_belay: offBelayFor(db, deviceId, screen),
     handover: handoverFor(db, deviceId),

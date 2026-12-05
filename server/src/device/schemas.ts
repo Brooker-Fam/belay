@@ -59,6 +59,14 @@ export const LIMITS = {
   maxMobileDataBytes: 100_000_000_000_000,
   /** Phase 13: the Wi-Fi-only apps a phone has, at most (the policy's `mobile_data.wifi_only`). */
   maxWifiOnly: 100,
+  /** Phase 5's texts: `POST /api/v1/texts`. */
+  textsBytes: 128 * 1024,
+  maxTextStats: 500,
+  maxTextAlerts: 200,
+  /** A tier-3 alert's one message, at most (UTF-16 units, as the phone counts them). */
+  maxTextLine: 280,
+  /** A day's texts sent, or received, with one contact or number, at most. */
+  maxTextCount: 100_000,
 } as const;
 
 const time = z.int().min(0);
@@ -118,6 +126,8 @@ const limitRef = ruleId.or(z.literal("*"));
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "not HH:MM");
 /** "YYYY-MM-DD". */
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "not YYYY-MM-DD");
+/** Phase 5's texts: how Belay reads them. `archival`: Google Messages stays the texting app and names Belay its archival app (Option A); `sms_app`: Belay as the texting app (Option B, not built yet). */
+const TextsVia = z.enum(["archival", "sms_app"]);
 const weekday = z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]);
 const dayMinutes = z.int().min(0).max(1440);
 
@@ -283,6 +293,11 @@ export const Enforcement = z.strictObject({
     .nullish(),
   /** Phase 5: whether Belay is the default dialer; null while the policy's calls is null. */
   calls: z.strictObject({ dialer: z.boolean(), problem: text(LIMITS.maxProblem).nullish() }).nullish(),
+  /**
+   * Phase 5's texts: whether Belay can read the phone's texts, how, and Belay's own words for a problem (no
+   * permission, Google Messages not the texting app, its archival not taken); null while the policy's texts is null.
+   */
+  texts: z.strictObject({ reading: z.boolean(), via: TextsVia, problem: text(LIMITS.maxProblem).nullish() }).nullish(),
 });
 export type Enforcement = z.infer<typeof Enforcement>;
 
@@ -415,6 +430,49 @@ export const CallRecord = z.strictObject({
 });
 export type CallRecord = z.infer<typeof CallRecord>;
 export const CallsRequest = z.strictObject({ calls: z.array(CallRecord).min(1).max(LIMITS.maxCalls) });
+
+// ── Phase 5, texts (docs/protocol.md, "POST /api/v1/texts") ──────────────────
+
+const textCount = z.int().min(0).max(LIMITS.maxTextCount);
+export const TextCategory = z.enum(["unknown_contact", "meet_up", "secrecy", "explicit_request", "personal_info", "scam", "bullying", "self_harm"]);
+export type TextCategory = z.infer<typeof TextCategory>;
+export const TextSeverity = z.enum(["info", "concern", "urgent"]);
+export type TextSeverity = z.infer<typeof TextSeverity>;
+
+/**
+ * One day's texts with one contact, or one number that isn't a contact's: the day's totals so far,
+ * so a newer one replaces the stored one. Never 911, an emergency number, 988, a short number or a
+ * private number: the phone never reads those texts.
+ */
+export const TextStat = z.strictObject({
+  day: ymd,
+  contact_id: ruleId.nullish(),
+  number: e164.nullish(),
+  sent: textCount,
+  received: textCount,
+});
+export type TextStat = z.infer<typeof TextStat>;
+
+/**
+ * A possible danger the phone's rules found in one text (core's TextFlags). `line`, at tier 3 only
+ * and never for self_harm: the one message, the kid's or the other person's words (untrusted).
+ */
+export const TextAlert = z.strictObject({
+  id: clientId,
+  at: time,
+  category: TextCategory,
+  severity: TextSeverity,
+  direction: z.enum(["in", "out"]),
+  contact_id: ruleId.nullish(),
+  number: e164.nullish(),
+  rules_version: z.int().min(1).max(1_000_000),
+  line: text(LIMITS.maxTextLine).nullish(),
+});
+export type TextAlert = z.infer<typeof TextAlert>;
+export const TextsRequest = z.strictObject({
+  stats: z.array(TextStat).max(LIMITS.maxTextStats).default([]),
+  alerts: z.array(TextAlert).max(LIMITS.maxTextAlerts).default([]),
+});
 /** Phase 5: "Please add this contact". The name and the reason are the kid's words. */
 export const ContactRequest = z.strictObject({
   id: clientId,
@@ -773,8 +831,14 @@ export const Policy = z.strictObject({
       }),
     )
     .max(LIMITS.maxContacts),
-  /** Phase 5: numbers Belay never records or reads, beyond 988 and emergency numbers. */
+  /** Phase 5: numbers Belay never records or reads (calls and texts), beyond 988 and emergency numbers. */
   private_numbers: z.array(e164).max(50),
+  /**
+   * Phase 5's texts: null until a parent turns them on (and again once they turn them off): Belay reads no texts.
+   * `tier` 1: counts and new numbers, no content; 2: also each possible danger's kind; 3: also the one message.
+   * `self_harm_alerts`: the parents hear of a possible self-harm phrase (its kind only).
+   */
+  texts: z.strictObject({ via: TextsVia, tier: z.int().min(1).max(3), self_harm_alerts: z.boolean() }).nullable(),
   /** Phase 5: numbers a parent blocked (Android's block list, set by Belay as the dialer). */
   blocked_numbers: z.array(e164).max(500),
   /** Phase 11: a parent is handing the phone over (family/offbelay): the phone shows the kid what happens next. */

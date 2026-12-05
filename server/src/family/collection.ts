@@ -6,8 +6,8 @@
  * page), never an AI app, and it's in the activity log with what went.
  *
  * Stopping is a switch where the phone has one: screen time's measuring, location (with lost mode
- * and keeping location on), recording calls (Phase 5), network logging (Phase 3's last part) and
- * measuring mobile data (Phase 13). The phone always sends its app list and app changes while Belay
+ * and keeping location on), recording calls (Phase 5), reading texts (Phase 5's texts), network
+ * logging (Phase 3's last part) and measuring mobile data (Phase 13). The phone always sends its app list and app changes while Belay
  * is on it (its rules work from them), and the kid can always ask for things ("I need help" must
  * always reach a parent), so for those two what goes is what's kept now. A request the kid's phone
  * still shows keeps a bare record (that it was asked, and the answer, without anyone's words), so
@@ -30,8 +30,10 @@ import { networkSettings } from "./network/store.js";
 import { type Changed, type Person, type PolicyContext, RuleRefused, changePolicy } from "./policy.js";
 import { setPhoneSettings } from "./screentime/changes.js";
 import { phoneRules } from "./screentime/rules.js";
+import { setTexts } from "./texts/changes.js";
+import { textSettings, textsKept } from "./texts/store.js";
 
-export const COLLECTED = ["apps", "screen_time", "location", "calls", "network", "mobile_data", "requests"] as const;
+export const COLLECTED = ["apps", "screen_time", "location", "calls", "text_alerts", "network", "mobile_data", "requests"] as const;
 export type Collected = (typeof COLLECTED)[number];
 
 /** The tables each category's rows are in (location's checks are the phone's locate_now commands). */
@@ -40,6 +42,7 @@ export const COLLECTED_TABLES: Record<Collected, readonly string[]> = {
   screen_time: ["usage_days", "usage_apps"],
   location: ["fixes", "place_events", "places"],
   calls: ["call_records"],
+  text_alerts: ["text_alerts", "text_stats"],
   network: ["network_days", "network_lookups"],
   mobile_data: ["mobile_data_days", "mobile_data_apps"],
   requests: ["requests"],
@@ -68,6 +71,8 @@ export const RECORDS: readonly string[] = [
   "contacts",
   "contact_numbers",
   "call_numbers",
+  // Phase 5's texts: whether Belay reads the kid's texts, and how much it sends.
+  "text_settings",
   // Phase 3: the network logging switch, and the private websites it never notes.
   "network_settings",
   "network_private_domains",
@@ -92,6 +97,7 @@ export const COLLECTED_TITLES: Record<Collected, string> = {
   screen_time: "Screen time",
   location: "Where the phone is",
   calls: "Calls",
+  text_alerts: "Texts: alerts and counts",
   network: "Websites and services apps look up",
   mobile_data: "Mobile data use",
   requests: "Requests",
@@ -214,6 +220,25 @@ function callsKept(db: DB, deviceId: string): Omit<Kept, "fingerprint"> {
   };
 }
 
+function textAlertsKept(db: DB, deviceId: string): Omit<Kept, "fingerprint"> {
+  const { alerts, days } = textsKept(db, deviceId);
+  const on = textSettings(db, deviceId)?.enabled === true;
+  const goes = [
+    ...(alerts ? [`${plural(alerts, "text alert")}: the kind of possible danger, with whom and when, and any message kept with one`] : []),
+    ...(days ? [`${plural(days, "day")} of text counts: how many texts the kid sent and got with each contact or number`] : []),
+  ];
+  return {
+    category: "text_alerts",
+    title: COLLECTED_TITLES.text_alerts,
+    goes,
+    stopping: on
+      ? "Texts turn off: Belay stops reading texts on the phone, and gives up permission to read them."
+      : "Texts are off: Belay doesn't read texts on the phone.",
+    stays: on ? ["Google Messages stays the texting app: texting works as it did."] : [],
+    anything: goes.length > 0 || on,
+  };
+}
+
 function networkKept(db: DB, deviceId: string): Omit<Kept, "fingerprint"> {
   const days = count(db, "network_days WHERE family_id = @family AND device_id = ?", deviceId);
   const on = networkSettings(db, deviceId)?.enabled === true;
@@ -292,11 +317,13 @@ export function keptFor(db: DB, deviceId: string, category: Collected, now: numb
           ? locationKept(db, deviceId)
           : category === "calls"
             ? callsKept(db, deviceId)
-            : category === "network"
-              ? networkKept(db, deviceId)
-              : category === "mobile_data"
-                ? mobileDataKept(db, deviceId)
-                : requestsKept(db, deviceId, now);
+            : category === "text_alerts"
+              ? textAlertsKept(db, deviceId)
+              : category === "network"
+                ? networkKept(db, deviceId)
+                : category === "mobile_data"
+                  ? mobileDataKept(db, deviceId)
+                  : requestsKept(db, deviceId, now);
   return { ...kept, fingerprint: fingerprintOf(kept) };
 }
 
@@ -335,6 +362,13 @@ function deleteLocation(db: DB, deviceId: string): Deleted {
 
 function deleteCalls(db: DB, deviceId: string): Deleted {
   return { call_records: db.prepare("DELETE FROM call_records WHERE call_records.family_id = @family AND device_id = ?").run(deviceId).changes };
+}
+
+function deleteTexts(db: DB, deviceId: string): Deleted {
+  return {
+    text_alerts: db.prepare("DELETE FROM text_alerts WHERE text_alerts.family_id = @family AND device_id = ?").run(deviceId).changes,
+    text_counts: db.prepare("DELETE FROM text_stats WHERE text_stats.family_id = @family AND device_id = ?").run(deviceId).changes,
+  };
 }
 
 function deleteNetwork(db: DB, deviceId: string): Deleted {
@@ -383,6 +417,7 @@ export function stopCollecting(ctx: PolicyContext, deviceId: string, category: C
       if (s && (s.mode !== "off" || s.keepOn)) setLocation(ctx, deviceId, { mode: "off", keepOn: false }, who);
     }
     if (category === "calls" && callSettings(db, deviceId)?.log) setCalls(ctx, deviceId, { log: false }, who);
+    if (category === "text_alerts" && textSettings(db, deviceId)?.enabled) setTexts(ctx, deviceId, { enabled: false }, who);
     if (category === "network" && networkSettings(db, deviceId)?.enabled) setNetworkLog(ctx, deviceId, false, who);
     if (category === "mobile_data" && mobileDataSettings(db, deviceId)?.measure) setMobileDataMeasure(ctx, deviceId, false, who);
     return changePolicy(ctx, deviceId, who, (log) => {
@@ -395,11 +430,13 @@ export function stopCollecting(ctx: PolicyContext, deviceId: string, category: C
               ? deleteLocation(db, deviceId)
               : category === "calls"
                 ? deleteCalls(db, deviceId)
-                : category === "network"
-                  ? deleteNetwork(db, deviceId)
-                  : category === "mobile_data"
-                    ? deleteMobileData(db, deviceId)
-                    : deleteRequests(db, deviceId, now);
+                : category === "text_alerts"
+                  ? deleteTexts(db, deviceId)
+                  : category === "network"
+                    ? deleteNetwork(db, deviceId)
+                    : category === "mobile_data"
+                      ? deleteMobileData(db, deviceId)
+                      : deleteRequests(db, deviceId, now);
       log("collection.stopped", { category, deleted });
       return { deleted };
     });

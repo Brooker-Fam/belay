@@ -116,6 +116,23 @@ object DataCategories {
     /** Phase 5's texts: the category's id, which is also the server's AI scope. */
     const val TEXT_ALERTS_ID = "text_alerts"
 
+    // Phase 5's texts: the category's sentences, each one whole, since the parent page shows the kid's
+    // words exactly (server/src/family/texts/words.ts; a server test finds each of its sentences here).
+    private const val TEXTS_COUNTED = "How many texts you send and get each day with each contact (or the number, for " +
+        "someone who isn't one), and when a number that isn't a contact texts you for the first time."
+    private const val TEXTS_NOT_READ = "Belay doesn't read what your texts say."
+    private const val TEXTS_KINDS = "Belay reads new texts on this phone with simple rules, looking for possible dangers, " +
+        "like a stranger asking to meet. When it finds one, it tells your parent what kind it was. Not your messages."
+    private const val TEXTS_KINDS_AND_LINE = "Belay reads new texts on this phone with simple rules, looking for possible " +
+        "dangers, like a stranger asking to meet. When it finds one, it tells your parent what kind it was, and sends the " +
+        "one message where it found it. Never the rest of the conversation."
+    private const val TEXTS_SELF_HARM_TOLD = "If a text you send talks about hurting yourself, Belay shows you 988's " +
+        "number, and tells your parent it found that, without the message."
+    private const val TEXTS_SELF_HARM_NOT_TOLD = "If a text you send talks about hurting yourself, Belay shows you 988's " +
+        "number. It doesn't tell your parent."
+    private const val TEXTS_NEVER_READ = "Texts with 988 are never read. Neither are texts with 911 and other emergency " +
+        "numbers, short numbers (like a crisis text line's), or the numbers your parent made private."
+
     /**
      * Phase 5's texts, while the policy's texts is set (Option A): what Belay sends about the kid's
      * texts, by tier (texts.TextsWork), and what it never reads (texts.TextReading). Every sentence
@@ -124,29 +141,15 @@ object DataCategories {
      */
     fun textAlerts(texts: WireTexts): DataCategory = DataCategory(
         id = TEXT_ALERTS_ID,
-        title = "Possible dangers in texts",
-        details = buildList {
-            add(
-                "How many texts you send and get each day with each contact (or the number, for someone who " +
-                    "isn't one), and when a number that isn't a contact texts you for the first time.",
-            )
-            if (texts.level == 1) add("Belay doesn't read what your texts say.")
-            if (texts.level >= 2) {
-                add(
-                    "When Belay finds a possible danger, like a stranger asking to meet, it tells your parent " +
-                        "what kind it was. " + if (texts.level >= 3) "And the one message where it found it, never the rest of the conversation." else "Not your messages.",
-                )
-                add(
-                    if (texts.selfHarmAlerts) {
-                        "If a text you send talks about hurting yourself, Belay shows you 988's number, and tells your parent it found that, without the message."
-                    } else {
-                        "If a text you send talks about hurting yourself, Belay shows you 988's number. It doesn't tell your parent."
-                    },
-                )
-            }
-            add(
-                "Texts with 988 are never read. Neither are texts with 911 and other emergency numbers, short " +
-                    "numbers (like a crisis text line's), or the numbers your parent made private.",
+        title = if (texts.level == 1) "Who you text" else "Possible dangers in texts",
+        details = if (texts.level == 1) {
+            listOf(TEXTS_COUNTED, TEXTS_NOT_READ, TEXTS_NEVER_READ)
+        } else {
+            listOf(
+                TEXTS_COUNTED,
+                if (texts.level >= 3) TEXTS_KINDS_AND_LINE else TEXTS_KINDS,
+                if (texts.selfHarmAlerts) TEXTS_SELF_HARM_TOLD else TEXTS_SELF_HARM_NOT_TOLD,
+                TEXTS_NEVER_READ,
             )
         },
     )

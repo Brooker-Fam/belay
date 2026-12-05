@@ -37,7 +37,7 @@ const width = (value: number, max: number) => `w${value <= 0 || max <= 0 ? 0 : M
 
 // ── Tabs ─────────────────────────────────────────────────────────────
 
-export const PhoneTabs: FC<{ view: View; device: DeviceView; current: "apps" | "usage" | "rules" | "agreement" | "location" | "calls" | "network" | "mobile_data" }> = ({
+export const PhoneTabs: FC<{ view: View; device: DeviceView; current: "apps" | "usage" | "rules" | "agreement" | "location" | "calls" | "texts" | "network" | "mobile_data" }> = ({
   device,
   current,
 }) => (
@@ -59,6 +59,10 @@ export const PhoneTabs: FC<{ view: View; device: DeviceView; current: "apps" | "
     </a>
     <a href={`/devices/${device.id}/calls`} aria-current={current === "calls" ? "page" : undefined}>
       Calls
+    </a>
+    {/* Phase 5's texts: always, so a parent can find where to turn them on. */}
+    <a href={`/devices/${device.id}/texts`} aria-current={current === "texts" ? "page" : undefined}>
+      Texts
     </a>
     {/* Phase 3: only while network logging is on (and on its own page). */}
     {(device.networkLog || current === "network") && (

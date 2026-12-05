@@ -54,7 +54,7 @@ describe("Getting started's steps", () => {
     f.t.db
       .prepare("UPDATE family_settings SET value = ? WHERE family_id = @family AND key = 'ai_scopes'")
       .run(JSON.stringify({ apps: true, device_status: false, requests: true, screen_time: false, agreement: false, location: false, calls: false, network: false }));
-    expect(f.step("ai_reads")).toMatchObject({ state: "todo", saved: true, added: ["mobile_data"] });
+    expect(f.step("ai_reads")).toMatchObject({ state: "todo", saved: true, added: ["text_alerts", "mobile_data"] });
     await f.form("/settings", SETTINGS);
     expect(f.step("ai_reads").state).toBe("done");
 

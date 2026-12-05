@@ -62,7 +62,11 @@
  *   block-number "<phone>" <E.164>, unblock-number "<phone>" <E.164>
  *                                                 a number on Android's block list (never 911, 988 or an emergency number)
  *   private-number "<phone>" <E.164>, or private-number "<phone>" --remove <E.164>
- *                                                 a number Belay never records
+ *                                                 a number Belay never records, and never reads texts with
+ *   texts "<phone>" --on|--off [--tier 1|2|3] [--self-harm-alerts on|off]
+ *                                                 whether Belay reads the kid's texts for possible dangers, and what
+ *                                                 it sends: 1 who and when, 2 alerts, 3 alerts with the message
+ *                                                 (Phase 5's texts); without --on or --off, changes the tier alone
  *   network "<phone>" --on|--off                  whether the phone notes which websites and services its apps look up (Phase 3)
  *   private-website "<phone>" <website>, or private-website "<phone>" --remove <website>
  *                                                 a website network logging never notes, with the names under it
@@ -109,6 +113,9 @@ import { callSettings, callsFor, contactsFor, listContacts, numbersOf } from "./
 import { callsSummary } from "./family/calls/words.js";
 import { setNetworkLog, setPrivateWebsite } from "./family/network/changes.js";
 import { networkDays, networkKept, networkLogFor, networkSettings } from "./family/network/store.js";
+import { setTexts } from "./family/texts/changes.js";
+import { listTextAlerts, listTextStats, textSettings, textsFor, textsKept } from "./family/texts/store.js";
+import { CATEGORY_NAMES, textsSummary } from "./family/texts/words.js";
 import { changeWifiOnly, setMobileDataMeasure } from "./family/mobiledata/changes.js";
 import { bytesInWords, mobileDataDays, mobileDataFor, mobileDataKept } from "./family/mobiledata/store.js";
 import { handOver } from "./family/offbelay/changes.js";
@@ -240,6 +247,8 @@ const USAGE = `Commands (a family's commands take --family <id> on a server with
   unblock-number "<phone>" <E.164>
   private-number "<phone>" <E.164>
   private-number "<phone>" --remove <E.164>
+  texts "<phone>" --on|--off [--tier 1|2|3] [--self-harm-alerts on|off]
+  texts "<phone>" --tier 1|2|3 [--self-harm-alerts on|off]
   network "<phone>" --on|--off
   private-website "<phone>" <website>
   private-website "<phone>" --remove <website>
@@ -254,6 +263,10 @@ const USAGE = `Commands (a family's commands take --family <id> on a server with
 
 /** How many of the newest call records status --json lists per phone. */
 const STATUS_CALLS = 50;
+
+/** How many of the newest text alerts, and of the newest days' text counts, status --json lists per phone. */
+const STATUS_TEXT_ALERTS = 50;
+const STATUS_TEXT_STATS = 100;
 
 /** How many of the newest fixes and place events status --json lists per phone. */
 const STATUS_FIXES = 50;
@@ -633,6 +646,25 @@ async function run(argv: string[], io: CliIO): Promise<void> {
             outcome: r.outcome,
             reason: r.reason,
           })),
+          /**
+           * Phase 5's texts: the policy's texts (null while they're off); the alerts the server keeps, newest
+           * first, at most 50 (times as the phone sent them; line only at tier 3, and null once a parent
+           * marked it a mistake); and the counts of the newest days, at most 100 rows.
+           */
+          texts: textsFor(db, d.id),
+          text_alerts: listTextAlerts(db, d.id, { limit: STATUS_TEXT_ALERTS }).map((a) => ({
+            id: a.id,
+            at: a.at,
+            category: a.category,
+            severity: a.severity,
+            direction: a.direction,
+            contact_id: a.contactId,
+            number: a.number,
+            rules_version: a.rulesVersion,
+            line: a.line,
+            mistake: a.mistakeAt !== null,
+          })),
+          text_stats: listTextStats(db, d.id, STATUS_TEXT_STATS).map((t) => ({ day: t.day, contact_id: t.contactId, number: t.number, sent: t.sent, received: t.received })),
           /** Phase 11: the hand-over, as the policy carries it (at: milliseconds since the epoch), with the rules version that carried it; null: none. */
           handover: handoverStatus(db, d.id),
           /** Phase 3: the policy's network_log (with the private websites), and the days of network activity the phone sent, newest first (as_of as the phone sent it). */
@@ -689,6 +721,15 @@ async function run(argv: string[], io: CliIO): Promise<void> {
         }
         const cs = callSettings(db, id);
         if (cs) io.out(`  calls: ${callsSummary(cs)}; ${p.contacts.length} contact${p.contacts.length === 1 ? "" : "s"}, ${p.blocked_numbers.length} blocked`);
+        const ts = textSettings(db, id);
+        const textsHeld = textsKept(db, id);
+        if (ts || textsHeld.alerts || textsHeld.days) {
+          const newest = p.text_alerts[0];
+          io.out(
+            `  ${textsSummary(ts)} ${textsHeld.alerts} alert${textsHeld.alerts === 1 ? "" : "s"} and ${textsHeld.days} day${textsHeld.days === 1 ? "" : "s"} of counts kept` +
+              (newest ? `; newest alert: ${CATEGORY_NAMES[newest.category]}, ${formatAgo(newest.at, now)}` : ""),
+          );
+        }
         const ns = networkSettings(db, id);
         const kept = networkKept(db, id);
         const privateSites = p.network_log.private_domains.length;
@@ -728,6 +769,42 @@ async function run(argv: string[], io: CliIO): Promise<void> {
                 ? "The phone notes which websites and services its apps look up, by name and how many times a day, and sends that."
                 : `The phone stops noting which websites and services its apps look up. What the server kept stays until it's ${getSettings(db).networkDays} days old; Stop collecting, on the phone's page, deletes it now.`),
       );
+      return;
+    }
+    case "texts": {
+      // Phase 5's texts: what the phone's Texts tab does: a parent's choice, never an AI app's or a caregiver's.
+      const row = phone();
+      const usage = `Usage: texts "<phone>" --on|--off [--tier 1|2|3] [--self-harm-alerts on|off]`;
+      const on = flags.get("on");
+      const off = flags.get("off");
+      const tierFlag = flags.get("tier");
+      const selfHarm = onOff(flags.get("self-harm-alerts"));
+      const known = ["on", "off", "tier", "self-harm-alerts"];
+      if (
+        [...flags.keys()].some((k) => !known.includes(k)) ||
+        (on !== undefined && on !== true) ||
+        (off !== undefined && off !== true) ||
+        (on === true && off === true) ||
+        (tierFlag !== undefined && (typeof tierFlag !== "string" || !/^[123]$/.test(tierFlag))) ||
+        selfHarm === "bad" ||
+        flags.size === 0 ||
+        positional.length > 1
+      ) {
+        throw new CliError(usage);
+      }
+      const done = setTexts(
+        ctx,
+        row.id,
+        {
+          ...(on === true ? { enabled: true } : off === true ? { enabled: false } : {}),
+          ...(typeof tierFlag === "string" ? { tier: Number(tierFlag) } : {}),
+          ...(selfHarm !== undefined ? { selfHarmAlerts: selfHarm } : {}),
+        },
+        server,
+      );
+      const { already, settings } = done.result;
+      io.out(already ? `${row.name}: nothing changed. ${textsSummary(settings)}` : `${row.name}: ${textsSummary(settings)} Rules version ${done.version}.`);
+      if (!already && off === true) io.out("Belay stops reading texts, and gives up permission to read them. What the server kept stays a year (alerts) or 90 days (counts); Stop collecting, on the phone's page, deletes it now.");
       return;
     }
     case "private-website": {

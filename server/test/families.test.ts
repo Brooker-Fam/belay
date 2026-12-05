@@ -8,8 +8,8 @@
  *
  * By walking: every page and form (Belay's chat's among them), the caregiver pages, every MCP tool
  * and prompt, OAuth and the device API, as each of two families, given the other family's ids (its
- * phone's, request's, proposal's, command's, caregiver's, stage's, contact's, place's, AI
- * connection's, browser's, parent's, chat conversation's): each answers exactly as it does for ids
+ * phone's, request's, proposal's, command's, caregiver's, stage's, contact's, place's, text
+ * alert's, AI connection's, browser's, parent's, chat conversation's): each answers exactly as it does for ids
  * no family has, shows nothing of the other family, and changes none of its rows. Twin servers,
  * built alike, make the comparison: one is given the other family's ids, its twin made-up ids of
  * the same shape.
@@ -35,6 +35,7 @@ import { createEnrollmentCode } from "../src/device/enroll.js";
 import { saveContact, setCalls } from "../src/family/calls/changes.js";
 import { addCaregiver } from "../src/family/caregivers/changes.js";
 import { savePlace, setLocation } from "../src/family/location/changes.js";
+import { setTexts } from "../src/family/texts/changes.js";
 import { lockPhone, policyVersion } from "../src/family/policy.js";
 import { createProposal } from "../src/family/proposals.js";
 import { saveStage, setPhoneRules } from "../src/family/screentime/changes.js";
@@ -328,6 +329,8 @@ interface Ids {
   item: string;
   /** A conversation in Belay's chat. */
   thread: string;
+  /** A text alert, as the family's phone named it (Phase 5's texts). */
+  alert: string;
 }
 
 interface Family {
@@ -345,7 +348,7 @@ function pushKeys(endpoint: string) {
   return { endpoint, p256dh: keys.getPublicKey().toString("base64url"), auth: randomBytes(16).toString("base64url") };
 }
 
-/** A family with something of every kind: a parent, a phone with apps and requests, rules, a stage, a contact, a place, a caregiver, a proposal, a lock, an AI app, a browser, an invite, a version of Belay, a chat conversation. */
+/** A family with something of every kind: a parent, a phone with apps and requests, rules, a stage, a contact, a place, text alerts and counts, a caregiver, a proposal, a lock, an AI app, a browser, an invite, a version of Belay, a chat conversation. */
 async function makeFamily(t: TestServer, db: DB, mark: string): Promise<Family> {
   const now = t.now();
   const lower = mark.toLowerCase();
@@ -369,13 +372,27 @@ async function makeFamily(t: TestServer, db: DB, mark: string): Promise<Family> 
   const item = `l-${lower}`;
   const rules = { ...NO_RULES, limits: [{ id: item, name: `${mark} limit`, packages: [app], minutes: 60, by_day: null }] };
   setPhoneRules(ctx, deviceId, rules, who);
-  // Location and calls on, and every AI category: each page and tool has something to show, and to refuse.
+  // Location, calls and texts on, and every AI category: each page and tool has something to show, and to refuse.
   setLocation(ctx, deviceId, { mode: "periodic", everyMinutes: 15 }, who);
   setCalls(ctx, deviceId, { enabled: true, mode: "contacts", log: true }, who);
+  setTexts(ctx, deviceId, { enabled: true, tier: 3 }, who);
   updateSettings(db, { aiScopes: ALL_SCOPES });
   const { stage } = saveStage(ctx, null, { name: `${mark} stage`, how: null, rules }, who);
   const contact = saveContact(ctx, deviceId, { name: `${mark} Pal`, numbers: ["+12025550123"], calls: true, texts: true, parent: false }, who).result.contact.id;
   const place = savePlace(ctx, deviceId, { name: `${mark} Park`, lat: 40.1, lng: -73.2, radiusM: 100, notify: ["arrive"] }, who).result.place.id;
+  // Ids differ between the families, so a page given the other family's alert finds none of its own.
+  const alert = `text-${lower}-0001`;
+  const texts = {
+    alerts: [
+      { id: alert, at: T0, category: "meet_up", severity: "concern", direction: "in", number: "+12025550144", rules_version: 1, line: `${mark} made-up test words: wanna meet up?` },
+      { id: `text-${lower}-0002`, at: T0 + 60_000, category: "secrecy", severity: "concern", direction: "in", contact_id: contact, rules_version: 1, line: `${mark} made-up test words: our secret` },
+    ],
+    stats: [
+      { day: "2026-11-16", contact_id: contact, sent: 3, received: 4 },
+      { day: "2026-11-16", number: "+12025550144", sent: 1, received: 2 },
+    ],
+  };
+  expect((await deviceCall(t, token, "texts", texts)).status).toBe(200);
   const { caregiver } = addCaregiver(ctx, { name: `${mark} Nana`, phones: [deviceId], can: { status: true, pause: true, help: true, locate: true }, endsAt: now + 2 * DAY }, who);
   const proposal = createProposal(db, now, deviceId, { kind: "resume" }, `${mark} finished homework`, { parentId: parent.id, clientName: "Claude" }).proposal.id;
   const command = lockPhone(ctx, deviceId, { minutes: 30, note: `${mark} dinner` }, who).result.command;
@@ -395,7 +412,7 @@ async function makeFamily(t: TestServer, db: DB, mark: string): Promise<Family> 
     db,
     token,
     aiToken: ai.token,
-    ids: { device: deviceId, phoneName, caregiver: caregiver.id, proposal, grant: ai.grantId, session, parent: parent.id, push, stage: stage.id, contact, place, command, request, package: app, sha256, item, thread },
+    ids: { device: deviceId, phoneName, caregiver: caregiver.id, proposal, grant: ai.grantId, session, parent: parent.id, push, stage: stage.id, contact, place, command, request, package: app, sha256, item, thread, alert },
   };
 }
 
@@ -508,6 +525,7 @@ function fill(path: string, top: Ids, ids: Ids): string {
     .replace(/:cid\b/, ids.contact)
     .replace(/:pid\b/, ids.place)
     .replace(/:item\b/, ids.item)
+    .replace(/:aid\b/, ids.alert)
     .replace(/:token\b/, "x".repeat(43))
     .replace(/:category\b/, "location")
     .replace(/:[A-Za-z]+(\{[^}]*\})?/g, "x");
@@ -688,7 +706,7 @@ describe("two families on one server: MCP", () => {
 
 // ── The device API ──────────────────────────────────────────────────────
 
-/** A phone's calls that name the other family's things: its lock, its limit, its place, its contact, its request, its app, its version of Belay. */
+/** A phone's calls that name the other family's things: its lock, its limit, its place, its contact, its text alert, its request, its app, its version of Belay. */
 async function walkPhone(s: Server, viewer: Family, other: Family): Promise<Map<string, string>> {
   const ids = s.given(other);
   const answers = new Map<string, string>();
@@ -728,6 +746,13 @@ async function walkPhone(s: Server, viewer: Family, other: Family): Promise<Map<
     "a call from their contact",
     await deviceCall(s.t, viewer.token, "calls", { calls: [{ id: "call-00000001", at: now, direction: "in", contact_id: ids.contact, duration_s: 60, outcome: "answered" }] }),
   );
+  await keep(
+    "texts with their contact, under their alert's id",
+    await deviceCall(s.t, viewer.token, "texts", {
+      alerts: [{ id: ids.alert, at: now, category: "secrecy", severity: "concern", direction: "in", contact_id: ids.contact, rules_version: 1, line: "made-up test words: keep it quiet" }],
+      stats: [{ day: new Date(now).toISOString().slice(0, 10), contact_id: ids.contact, sent: 1, received: 2 }],
+    }),
+  );
   await keep("their app", await deviceCall(s.t, viewer.token, "inventory", snapshot([pkg(ids.package, { label: "Copy Cat" })], now + 60_000)));
   await keep("their version of Belay", await s.t.app.request(`/api/v1/agent/${ids.sha256}.apk`, { headers: auth }));
   await keep("its policy after", await s.t.app.request("/api/v1/policy", { headers: auth }));
@@ -735,7 +760,7 @@ async function walkPhone(s: Server, viewer: Family, other: Family): Promise<Map<
 }
 
 describe("two families on one server: the device API", () => {
-  it("a phone naming another family's lock, limit, place, contact, request, app or version of Belay is answered as for ones no family has, and changes nothing of it", async () => {
+  it("a phone naming another family's lock, limit, place, contact, text alert, request, app or version of Belay is answered as for ones no family has, and changes nothing of it", async () => {
     const servers = await twins();
     for (const way of WAYS) {
       const results: Map<string, string>[] = [];
@@ -751,7 +776,7 @@ describe("two families on one server: the device API", () => {
         }
         results.push(answers);
       }
-      sameAnswers(way.viewer, results[0], results[1], 9);
+      sameAnswers(way.viewer, results[0], results[1], 10);
       expect(results[0]?.get("their version of Belay")).toMatch(/^404 /);
     }
   });
