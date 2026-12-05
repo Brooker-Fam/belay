@@ -113,6 +113,14 @@ provider's terms. Settings → Family → "What AI apps may read" turns each cat
   takes no phone numbers at all (none to block or unblock, no contact's), and answers every
   change that names one the same way, since its answer about a guessed number would say whose
   it is; proposals waiting name no number or contact.
+- **Text alerts** (Phase 5's texts), **off until a parent turns it on**: each alert the server
+  keeps, the possible dangers Belay's simple rules found in the kid's texts on the phone: its
+  kind, sent or received, with whom (a contact's name, or the number of someone who isn't one)
+  and when, whether a parent marked it a mistake, and, at the tier a parent chose, the one message
+  where the rules found it (at most 280 characters, under `untrusted`). Only while a parent has
+  texts on; never a conversation, never the counts of who the kid texts, and never texts with 911,
+  988, an emergency, short or private number: Belay doesn't read those. Without it, no tool says
+  whether a phone's texts are on.
 - **Network** (Phase 3), **off until a parent turns it on**: for each day the server keeps, each
   app and the websites and online services it looked up, by name (`example.com`), with how many
   times. Only while a parent has network logging on for the phone; never pages, messages,
@@ -133,11 +141,11 @@ provider's terms. Settings → Family → "What AI apps may read" turns each cat
   only is one of the phone's rules: `get_policy` counts them, and names them with the Apps
   category.
 
-Each category but Location, Calls and Network is on by default. One that a new version of Belay
-adds starts off for a family that had turned any category off, and Settings marks it "new" until
-a parent saves. Location, Calls and Network start off for every family: they're about where the
-kid is, about other people (friends' numbers), and about which websites and services the kid's
-apps use. The kid's phone shows which categories the AI app
+Each category but Location, Calls, Text alerts and Network is on by default. One that a new
+version of Belay adds starts off for a family that had turned any category off, and Settings marks
+it "new" until a parent saves. Location, Calls, Text alerts and Network start off for every
+family: they're about where the kid is, about other people (friends' numbers and words), about
+what the kid texts, and about which websites and services the kid's apps use. The kid's phone shows which categories the AI app
 may read (the policy's `ai_reads`), under "What your parent can see".
 
 **Always included**, with every category off too. The kid's phone lists these in plain words under
@@ -162,7 +170,8 @@ eighth review's K2, and that no answer names an app the phone reported):
 - **Location's** (Phase 4): whether it shares where it is (off, on demand, or how often), and
   whether it's in lost mode: never where it is.
 - **Calls'** (Phase 5): whether calls are on and the call rules, and the contacts' names, whether
-  each may call and text (texts aren't enforced yet) and whether they're a parent, and how many
+  each may call and text (texts isn't enforced: Google Messages is the texting app) and whether
+  they're a parent, and how many
   blocked and private numbers there are: never who called, a number (not even in a proposal
   waiting, which names no contact either), or which numbers are private.
 
@@ -187,7 +196,8 @@ counted, without their names from the app list.
 Also always included: the server's own health (`get_server_health`): backups, disk, database
 size, its clock. It names no phone or app.
 
-Never included, because Belay doesn't collect it: messages, what's said on calls, Android's
+Never included, because Belay doesn't collect it: conversations (with the Text alerts category,
+at tier 3, only the one message where Belay's rules found a possible danger), what's said on calls, Android's
 own contacts and call log, photos, the pages of websites (network logging keeps only names, per
 app per day), or what's on the screen. Passwords, tokens, enrollment codes, reset protection
 account ids, the email addresses of the accounts Play may use (only how many) and recovery keys
@@ -221,16 +231,17 @@ reason.
 
 | Tool | What it does |
 |---|---|
-| `list_devices` | Phones with status and problems, last check-in (the phone checks in every 2 hours from its background work, and sooner when its report changes; never sooner for a call or the clock alone, so its times don't show a call: sixth security review, G3), whether protection is on or the phone is paused, whether location and calls are on, and phones waiting to enroll; with Device status, model, Android version and patch age, and an update of Belay a parent offered and how it's going; with Apps, app counts; with Requests, requests waiting and help requests no parent has seen. |
+| `list_devices` | Phones with status and problems, last check-in (the phone checks in every 2 hours from its background work, and sooner when its report changes; never sooner for a call or the clock alone, so its times don't show a call: sixth security review, G3), whether protection is on or the phone is paused, whether location and calls are on (with the Text alerts category, whether texts are), and phones waiting to enroll; with Device status, model, Android version and patch age, and an update of Belay a parent offered and how it's going; with Apps, app counts; with Requests, requests waiting and help requests no parent has seen. |
 | `get_device_status(device)` | Battery, storage, OS and patch level, last restart, Belay's health on the phone (with the update a parent offered and how it's going, and whether its signing certificate changed), other users or profiles on the phone, restrictions Belay didn't set, the last request to remove other users, sync times. Needs the Device status category. |
 | `get_installed_apps(device, include_system?, query?, permission?)` | The apps, with versions, dates, source, sensitive permissions, their rule (allowed, blocked, waiting for a parent, or runs) and review state. Needs the Apps category. |
 | `get_app_changes(device?, since?, until?, limit?, include_system?)` | The timeline: installed, updated, removed, reinstalled. Last 7 days by default. Needs the Apps category. |
 | `list_unreviewed_apps(device?)` | Apps installed or reinstalled since a parent reviewed them, or that gained a sensitive permission since. Each has its Play Store link. Needs the Apps category. |
 | `mark_apps_reviewed(device, packages, note?)` | Records the review, in the parent's name, through this app. It changes nothing on the phone. Needs the Apps category. |
 | `list_requests(device?, kind?, status?)` | What the kid asked for: "I need help" (first, marked urgent, until a parent has seen it), "Talk to my parent", an app, more time for a limit today, a contact to add (Phase 5: their name for them and why, under `untrusted`; the number only with the Calls category), or their answer to the family agreement (which needs the Stage and agreement category too), with their words and each answer: waiting, approved (with the minutes given), declined, let's talk, withdrawn by the kid, or for help whether a parent saw it. A help request's shared fix shows only with the Location category. Then the last 30 days. Needs the Requests category. |
-| `get_contacts(device)` | Phase 5: whether calls are on, the call rules in words, the contacts (with ids, for `change_calls`: their names under `untrusted`, whether each may call and text (texts aren't managed yet: the phone ignores that part), whether they're a parent), the blocked numbers, how many private numbers there are, and calls proposals waiting. Contacts' and blocked numbers need the Calls category, and so do the numbers and contacts a waiting proposal names. Always available otherwise. |
+| `get_contacts(device)` | Phase 5: whether calls are on, the call rules in words, the contacts (with ids, for `change_calls`: their names under `untrusted`, whether each may call and text (texts isn't enforced: Google Messages is the texting app, so texting works with anyone, and with texts on every contact counts as known), whether they're a parent), the blocked numbers, how many private numbers there are, and calls proposals waiting. Contacts' and blocked numbers need the Calls category, and so do the numbers and contacts a waiting proposal names. Always available otherwise. |
 | `get_calls(device, from?, to?)` | Phase 5: the calls the phone recorded, newest first: when, incoming or outgoing, answered, missed, refused, voicemail or not placed, why, how long, and the contact (its name under `untrusted`) or the number of someone who isn't one. Only while the phone records calls; the last 7 days by default, at most 92. Needs the Calls category. |
-| `change_calls(device, change, reason)` | Phase 5: `mode`, `unknown`, `withheld`, `outgoing`, `quiet`, contacts to add, change (by id) or remove, numbers to block or unblock, on a phone whose calls are on. The server decides: a change whose every part tightens applies at once; anything else, or a mix, or anything that takes from a parent contact, becomes a proposal for a parent. Turning calls on or off, recording them (`log`) and private numbers are refused, and so is blocking 911, 988 or an emergency number, and a contact's `texts` (not enforced yet: texting works with anyone for now). Without the Calls category it takes no phone numbers (to block or unblock, or a contact's), with one answer whatever the number. |
+| `change_calls(device, change, reason)` | Phase 5: `mode`, `unknown`, `withheld`, `outgoing`, `quiet`, contacts to add, change (by id) or remove, numbers to block or unblock, on a phone whose calls are on. The server decides: a change whose every part tightens applies at once; anything else, or a mix, or anything that takes from a parent contact, becomes a proposal for a parent. Turning calls on or off, recording them (`log`) and private numbers are refused, and so is blocking 911, 988 or an emergency number, and a contact's `texts` (not enforced: Google Messages is the texting app, so texting works with anyone). Without the Calls category it takes no phone numbers (to block or unblock, or a contact's), with one answer whatever the number. |
+| `get_text_alerts(device, from?, to?)` | Phase 5's texts: the phone's text alerts, newest first: the possible dangers Belay's simple rules found in the kid's texts, on the phone: what kind, sent or received, with whom (a contact's name under `untrusted`, or the number) and when, whether a parent marked it a mistake, and at the tier a parent chose, the one message where the rules found it, under `untrusted`. Never a conversation or the counts, and never texts with 911, 988, an emergency, short or private number. Only while a parent has texts on; the last 7 days by default, at most 92. Needs the Text alerts category. No tool turns texts on or off, changes what Belay sends, or marks an alert a mistake, and none proposes it. |
 | `get_location(device)` | Phase 4: the latest fix the server keeps: when and how long ago, why it was taken, how accurate, its coordinates, and where it is by the family's places (inside one, or how far from the nearest). Needs the Location category. |
 | `locate_now(device)` | Phase 4: asks the phone for a fresh fix and waits up to a minute for its answer, which ends the wait as soon as it comes: the fix, or that the phone couldn't find where it is (its own words under `untrusted`) or got the check too late. Only this check's answer counts, or one of a check that took its place in its 2 minutes, as on the parent and caregiver pages (the eighth review's K6). Only while the phone shares where it is on demand or periodically, and with the Location category. The kid's phone shows a notice naming the AI app ("Your parent checked where this phone is, using Claude"). At most 6 an hour per connection and phone. |
 | `get_place_events(device, from?, to?)` | Phase 4: arrivals at and departures from the family's places, newest first; the last 7 days by default, at most 92. Needs the Location category. |
@@ -326,8 +337,8 @@ too, since whoever holds a phone's token can send any text.
   can call, a stricter rule for callers who aren't contacts or have no caller ID (ring, then
   voicemail, then refused), the kid calling only contacts, quiet times on, fewer contacts
   allowed to call, a number taken off a contact, blocking a number. A contact's `texts` is
-  refused, never reported done: Belay doesn't manage texts yet, so texting works with anyone
-  whatever it says (the parent page says "not enforced yet" too). Anything else is a
+  refused, never reported done: Belay doesn't decide who may text (Google Messages is the texting
+  app), so texting works with anyone whatever it says (the parent page says "not enforced" too). Anything else is a
   proposal, each change marked tightens or loosens on the Proposals page: adding a contact, or
   a number to one, the reverse of any of the above, and anything that takes from a parent
   contact (who always rings and is on the kid's emergency card) or renames a contact. When a
