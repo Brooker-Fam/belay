@@ -143,7 +143,7 @@ const EXTRAS = [
   ["quiet", "Quiet phones get noticed", "A phone that stops checking in shows up as “Silent for 14 hours.”"],
   ["key", "Caregivers", "A grandparent gets their own sign-in, for up to 30 days."],
   ["pin", "Location, off by default", "When it's on, your kid gets a notification each time you check."],
-  ["call", "Calls, if you want them", "Contacts you approve, and quiet times."],
+  ["call", "Calls and texts, if you want them", "Contacts you approve for calls, and alerts when a text looks dangerous."],
 ] as const;
 
 const PhoneDoes: FC<{ kid: string }> = ({ kid }) => (
@@ -262,7 +262,7 @@ const Fit: FC = () => (
         <h3>Not yet, if</h3>
         <ul>
           <li>your family uses iPhones</li>
-          <li>you need texts managed (for now, your kid can text anyone)</li>
+          <li>you need to choose who can text your kid (for now, anyone can, and Belay alerts you)</li>
           <li>you need something proven on real phones</li>
         </ul>
       </div>
@@ -371,7 +371,13 @@ const Faq: FC<{ view: LandingView }> = ({ view }) => {
   const items: [string, Child][] = [
     ["Is it ready to use?", <p>Not for your kid yet. Until someone checks it on a real Pixel, your first Belay phone is a test phone. The guide has the checklists.</p>],
     ["Which phones does it work on?", <p>A used Pixel 8 on Android 17. Belay refuses anything older than Android 12, and only Android 17 has been checked so far.</p>],
-    ["Does Belay read my kid's messages?", <p>No. Belay never collects messages, photos, what's said on calls, or what's on the screen.</p>],
+    [
+      "Does Belay read my kid's messages?",
+      <p>
+        Only if you turn texts on. Then you see who they text and how often, and simple rules on the phone look for possible dangers, like a stranger
+        asking to meet. Never whole conversations. Texts with 988 are never read.
+      </p>,
+    ],
     [
       "Can my kid get around it?",
       <p>
