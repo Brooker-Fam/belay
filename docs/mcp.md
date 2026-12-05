@@ -368,6 +368,90 @@ too, since whoever holds a phone's token can send any text.
   app, like any other pause (until when), and their actions are in the activity log, which no
   tool reads.
 
+## Every action on the parent page, from the chat
+
+Each form on the parent pages (every `app.post` under `server/src/web/`, and the two in
+`server/src/ops/web.ts`) is one of three things for the chat, and for any AI app a parent
+connected:
+
+- **Direct:** a tool does it at once, because it only makes the kid's phone stricter.
+- **Proposal:** a tool records it, and nothing changes until a parent taps Approve on its card
+  (under the chat's answer, and on the Proposals page). That's everything that loosens, adds
+  monitoring (texts, location, recording calls, a texts tier that sends more, network logging,
+  measuring), gives a person access (a caregiver, a number on the emergency card), answers the
+  kid, or changes a setting.
+- **Parent page only:** no tool does it, even as a proposal. The chat's `open_parent_page`
+  answers with a button to the exact section instead: one of a fixed list of the server's own
+  paths, in code, never a link from the model or from data.
+
+(Being built: until this note goes, a tool this table names that the Tools table above doesn't
+list isn't there yet, and the bullets above still describe what AI apps can do today.)
+
+| Route | What it does | From the chat |
+|---|---|---|
+| `/devices/:id/decide` | Allow or block an app | Block: `block_app` (direct). Allow: `propose_change` `allow_app` (proposal) |
+| `/devices/:id/pause` | Pause the phone | `pause_phone` (direct, with no note: the kid's phone says it in Belay's words) |
+| `/devices/:id/resume` | Resume a paused phone | `propose_change` `resume` (proposal) |
+| `/devices/:id/new-apps` | New apps ask, or run without asking | Ask again: `change_phone` `new_apps` (direct, with the page's default for the apps installed meanwhile). Run without asking: `propose_change` `new_apps_allow` (proposal) |
+| `/devices/:id/before-install/clear` | Clear blocks of apps not on the phone | `change_phone` `unblock_before_install` (proposal; Apps category) |
+| `/devices/:id/restrictions` | Lock or unlock settings the kid can't change | Lock: `change_phone` `lock_settings` (direct). Unlock: `change_phone` `unlock_settings`, or `propose_change` `lift_restriction` (proposal). Never factory reset or debugging |
+| `/devices/:id/web` | Web filter, Chrome's settings, blocked and allowed sites, hiding browsers | `change_web_filter` (direct when every part tightens: a filter where there was none, Chrome managed, a stricter Chrome setting, a blocked site, only listed sites, browsers hidden; anything else a proposal). Belay's listed filters only: a custom Private DNS host stays on the page, since every name the phone looks up goes to it |
+| `/devices/:id/support` | The message on blocked-app screens | `change_phone` `blocked_screen_message` (proposal: words the kid sees) |
+| `/devices/:id/network` | Network logging on or off | `change_web_filter` `network_logging` (proposal; Network category) |
+| `/devices/:id/network/private`, `/network/private/remove` | Private websites | `change_web_filter` `private_websites` (proposal; Network category; the same answer whatever the site) |
+| `/devices/:id/requests/:requestId/answer` | Answer the kid's request | `answer_request` (proposal, with the words the kid sees; Requests category) |
+| `/devices/:id/requests/:requestId/seen` | "I've seen it" on a help request | `answer_request` `seen` (proposal; Requests category) |
+| `/devices/:id/review` | Mark apps reviewed | `mark_apps_reviewed` (it changes nothing on the phone) |
+| `/devices/:id/rename` | Rename a phone | `change_phone` `name` (proposal) |
+| `/devices/:id/lock` | Lock the phone now | `lock_phone` (direct) |
+| `/devices/:id/screen-time/rules/limits`, `/limits/:item/remove`, `/limits/:item/reset`, `/rules/schedules`, `/schedules/:item/remove`, `/schedules/:item/reset`, `/rules/other` | A phone's limits, schedules and other screen-time rules | `change_screen_time` (direct when every part tightens; else a proposal) |
+| `/devices/:id/screen-time/rules/reset` | Back to the stage's rules | `change_screen_time` `reset_to_stage` (direct when it only tightens; else a proposal) |
+| `/devices/:id/screen-time/rules/stage` | Move the phone to another stage | `change_screen_time` `stage` (proposal; never Off belay) |
+| `/devices/:id/screen-time/rules/settings` | Measuring screen time, the zone, when days start | `change_phone` `measure_screen_time`, `screen_time_zone`, `day_starts` (proposal) |
+| `/devices/:id/screen-time/extra` | Extra time today | `change_phone` `extra_time` (proposal) |
+| `/devices/:id/agreement` | The family agreement | `change_phone` `agreement` (proposal: words the kid sees; Stage and agreement category) |
+| `/stages`, `/stages/:sid`, `/stages/:sid/limits`, `/stages/:sid/limits/:item/remove`, `/stages/:sid/schedules`, `/stages/:sid/schedules/:item/remove`, `/stages/:sid/other`, `/stages/:sid/delete` | Make, change or delete a stage | `change_stages` (proposal; Stage and agreement category). Never Off belay's rules or place |
+| `/devices/:id/location` | Whether and how often the phone shares where it is, keeping location on | `change_location` (proposal) |
+| `/devices/:id/location/places`, `/places/:pid/remove` | The phone's places | `change_location` `places` (proposal; Location category) |
+| `/devices/:id/location/lost` | Lost mode | `change_location` `lost` (proposal) |
+| `/devices/:id/location/check` | Check where the phone is | `locate_now` (Location category; the kid sees a notice) |
+| `/devices/:id/numbers/kid` | The kid's own number, for "Call" on the parent page | `change_calls` `kid_number` (proposal; Calls category) |
+| `/devices/:id/numbers/parents` | The phone's emergency card | `change_calls` `parent_numbers` (proposal: they always ring; Calls category) |
+| `/devices/:id/calls`, `/calls/off` | Calls on or off, the call rules, recording | Rules: `change_calls` (direct when every part tightens). On, off, recording: `change_calls` `on`, `log` (proposal) |
+| `/devices/:id/calls/contacts`, `/contacts/:cid/remove`, `/calls/blocked`, `/blocked/remove` | Contacts and blocked numbers | `change_calls` (blocking direct; the rest a proposal) |
+| `/devices/:id/calls/private`, `/private/remove` | Private numbers | `change_calls` `private_numbers` (proposal; Calls category; the same answer whatever the number) |
+| `/devices/:id/texts`, `/texts/off` | Texts on or off, what Belay sends, self-harm alerts | `change_texts` (proposal; Text alerts category) |
+| `/devices/:id/texts/alerts/:aid/mistake` | "This was a mistake" on a text alert | `change_texts` `mistakes` (proposal; Text alerts category) |
+| `/devices/:id/texts/blocked`, `/texts/contacts` | Block a number, or add a contact, from the Texts tab | `change_calls` (as above) |
+| `/devices/:id/mobile-data/wifi-only`, `/wifi-only/remove` | Wi-Fi-only apps | `change_wifi_only` (adding direct; taking one off a proposal) |
+| `/devices/:id/mobile-data/measure` | Measuring mobile data | `change_phone` `measure_mobile_data` (proposal) |
+| `/devices/:id/collection/:category` | Stop collecting a kind of data, and delete what's kept | `change_phone` `stop_collecting` (proposal: the card lists what goes, and approving deletes it) |
+| `/caregivers` | Add a caregiver | `change_caregivers` `add` (proposal; their one-time link shows only to the parent who approves) |
+| `/caregivers/:id`, `/caregivers/:id/renew`, `/caregivers/:id/remove` | Change, renew or remove a caregiver | `change_caregivers` (proposal) |
+| `/caregivers/:id/end` | End a caregiver's access now | `change_caregivers` `end` (direct) |
+| `/caregivers/:id/link` | A new one-time link for a caregiver | Parent page only: a secret, shown once (`open_parent_page` `caregivers`) |
+| `/settings` | The family's timezone, when a phone counts as silent, how long data is kept, the map site | `change_family` (proposal) |
+| `/settings` (its AI categories) | Which data AI apps and the chat may read | Parent page only: the AI must never widen its own access (`open_parent_page` `ai_categories`) |
+| `/settings/parent-numbers` | The family's emergency card | `change_family` `parent_numbers` (proposal: they always ring; Calls category) |
+| `/proposals/:id/approve`, `/proposals/:id/reject` | Approve or reject a proposal | Parent page only: the tap is the person out of band (the chat's cards post here) |
+| `/devices/:id/hardening`, `/devices/:id/recovery-key` | Factory reset and debugging locks, reset protection, the recovery key | Parent page only (`open_parent_page` `hardening`) |
+| `/devices/:id/maintenance` | Maintenance mode | Parent page only (`open_parent_page` `maintenance`) |
+| `/devices/:id/protect`, `/devices/:id/unprotect` | Protection on or off in one step | Parent page only (`open_parent_page` `protection`) |
+| `/devices/:id/remove-other-users` | Remove other users and profiles | Parent page only (`open_parent_page` `other_users`) |
+| `/devices/:id/update`, `/update/add`, `/update/withdraw` | Updating Belay | Parent page only (`open_parent_page` `update`) |
+| `/devices/:id/handover`, `/handover/cancel` | Hand the phone over (Off belay) | Parent page only (`open_parent_page` `off_belay`) |
+| `/devices/:id/disconnect`, `/devices/:id/reconnect`, `/devices/:id/delete` | Disconnect, reconnect or delete a phone | Parent page only (`open_parent_page` `manage_phone`) |
+| `/add`, `/add/cancel` | Add a phone (a one-time code) | Parent page only (`open_parent_page` `add_phone`) |
+| `/settings/password`, `/settings/google/connect`, `/settings/google/disconnect`, `/settings/sign-out-everywhere`, `/settings/browsers/:id/sign-out` | Your password, Google sign-in, signing out | Parent page only (`open_parent_page` `account`) |
+| `/settings/invite`, `/settings/parents/:id/remove` | Invite or remove a parent | Parent page only (`open_parent_page` `parents`) |
+| `/settings/tokens`, `/settings/ai/:id/revoke` | Tokens and connected AI apps | Parent page only (`open_parent_page` `ai_apps`) |
+| `/settings/push/subscribe`, `/push/unsubscribe`, `/push/:id/remove`, `/push/test`, `/settings/digest` | Notifications | Parent page only (`open_parent_page` `notifications`) |
+| `/settings/export` | Download the family's data | Parent page only (`open_parent_page` `download`) |
+| `/settings/delete-family` | Delete the family's Belay | Parent page only (`open_parent_page` `delete_family`) |
+| `/setup`, `/setup/google`, `/login`, `/login/google`, `/logout`, `/signup`, `/signup/:token`, `/signup/google`, `/invite/:token`, `/invite/:token/google` | Signing up and in | Parent page only: before or outside a parent's session |
+| `/chat/consent`, `/chat/send`, `/chat/delete` | The chat itself | Parent page only: the consent is the parent's own |
+| `/start/hide`, `/start/show`, `/server/drill` | The getting-started list on the home page; the operator's restore drill | Parent page only: about the page or the server, not the family's rules |
+
 ## Prompts
 
 - **`weekly_review`:** the week on the family's phones, in short sections, leading with what
