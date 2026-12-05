@@ -1,4 +1,4 @@
-# Phase 1 checklist: the Pixel 8 talking to the family's server
+# Phase 1 checklist: the Pixel talking to the family's server
 
 CI proves Phase 1 on the Android 17 emulator: the phone enrolls with a real server, sends
 its app list, and the server gets a test app's install, update and removal. This checklist
@@ -12,7 +12,7 @@ repository, and no account names, phone numbers or serial numbers.
 
 - The server running at a public HTTPS name ([server.md](server.md)), with the first
   parent account made.
-- The Pixel 8, provisioned with the release build ([pixel.md](pixel.md)), with the
+- The Pixel, provisioned with the release build ([pixel.md](pixel.md)), with the
   parent-owned Google account added.
 - Claude on the web and on your phone.
 

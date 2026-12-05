@@ -6,7 +6,7 @@ MCP interface. One server is for one family, unless whoever runs it turns on
 image with a SQLite database in `/data`.
 
 Setting Belay up for the first time? [guide.md](guide.md) is the whole path for a parent, from
-a used Pixel 8 to the first day and the years after, and links back here for the details. Just
+a used Pixel to the first day and the years after, and links back here for the details. Just
 looking, or working on Belay? [demo.md](demo.md) runs this server on your own computer with a
 made-up family and a simulated phone: no phone, and no HTTPS address.
 

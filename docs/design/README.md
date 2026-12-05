@@ -64,7 +64,7 @@ can see and what Belay told them, an "I need help" button and an emergency card 
 the phone is paused, and "talk to my parent".
 
 **[Phase 8: setup without the Android SDK](phase8-setup-without-sdk.md).** Built
-([docs/setup-kit.md](../setup-kit.md)); not yet tried with a real Pixel 8 (the design's
+([docs/setup-kit.md](../setup-kit.md)); not yet tried with a real Pixel (the design's
 [test plan](phase8-setup-without-sdk.md#test-plan)). A setup kit, a container on the parent's
 computer, that makes the key, builds and signs the APK, and provisions the phone from a localhost
 page in desktop Chrome over WebUSB (Tango, MIT). One provisioning plan file drives both the page and

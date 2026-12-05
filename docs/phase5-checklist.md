@@ -1,4 +1,4 @@
-# Phase 5 checklist: calls and texts on the Pixel 8
+# Phase 5 checklist: calls and texts on the Pixel
 
 CI proves the phone's side on the Android 17 emulator: when a parent turns calls on, Belay becomes
 the default dialer and its call permissions are granted by policy; a call from a contact's number
@@ -18,7 +18,7 @@ first text as alerts by number and count a contact's texts by id, show 988's car
 hurting oneself, and take it all back when texts go off. On the Google APIs image, Google Messages
 is the texting app and writes the texts that come over the emulator's modem (SMS: CI tries no
 chats). The emulator has no
-call audio and (on the ATD image) no preloaded dialer. This checklist is for the real Pixel 8, with
+call audio and (on the ATD image) no preloaded dialer. This checklist is for the real Pixel, with
 the **release** build and a SIM: real calls, Google's Phone app next to Belay, the incoming-call
 screen over the lock screen, Bluetooth, Do Not Disturb, and what happens when Belay breaks. Do
 [phase7-checklist.md](phase7-checklist.md) first. Section 12, the test of what texts rest on (Google
@@ -36,7 +36,7 @@ nothing in this checklist needs it. Belay's own code for 911 and 988 is covered 
 Step 11 makes the second phone's number a test emergency number, which Android dials as a normal
 call to that phone; it never dials 911.
 
-You need: the Pixel 8 with Belay as device owner and a working SIM; a second phone to call from
+You need: the Pixel with Belay as device owner and a working SIM; a second phone to call from
 and to call (a parent's is fine); the parent page; adb over USB for the steps marked "maintenance"
 (the debugging lock off). Optional: a Bluetooth headset or car, and a second SIM or an eSIM.
 

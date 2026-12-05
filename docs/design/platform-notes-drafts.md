@@ -365,7 +365,7 @@ recovery-mode reset test on the Pixel remains (ROADMAP).
 - UserManager reference [2026-08-28]: `DISALLOW_SIM_GLOBALLY` "specifies if the user is able to
   add embedded SIMs to the device. This restriction blocks the download of embedded SIMs."
   (`frameworks/opt/telephony`, `euicc/EuiccController` checks it only when downloading.)
-- Nothing stops a physical SIM swap (the Pixel 8 has a SIM tray) or switching between eSIMs that
+- Nothing stops a physical SIM swap (on a Pixel with a SIM tray) or switching between eSIMs that
   are already on the phone. `DISALLOW_CONFIG_MOBILE_NETWORKS` locks the mobile-network settings
   (untested).
 - A device owner holding `READ_PHONE_STATE` passes the device-identifier check

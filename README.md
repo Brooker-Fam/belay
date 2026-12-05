@@ -26,7 +26,7 @@ before it's safe to hand over, in the order [docs/pixel-day.md](docs/pixel-day.m
 [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Setting up a phone for your kid?** Start with [docs/guide.md](docs/guide.md): one guide, for
-a parent who has never used adb, from a used Pixel 8 to a phone your kid uses, and the years
+a parent who has never used adb, from a used Pixel to a phone your kid uses, and the years
 after.
 
 **Try it without a phone:** with Node 24, `cd server && npm ci --ignore-scripts && npm run demo`
@@ -36,7 +36,7 @@ for Claude Code ([docs/demo.md](docs/demo.md)).
 ## What Belay is for
 
 The model is Gabb's: parent-approved apps, approved contacts, no open web, and location.
-But it runs on a regular used Pixel 8 and keeps its data on the family's own server, with
+But it runs on a regular used Pixel and keeps its data on the family's own server, with
 no monthly fee and no company that can change or disappear. A parent mostly manages it by
 asking Claude (or any MCP client) things like "what did they install this week, and is it
 OK?", with a web page as the fallback.
@@ -281,7 +281,7 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   yours), builds and signs Belay (keeping each build in that folder, for updates), and serves a
   page on `localhost` that sets up the phone from Chrome over USB (WebUSB, with Tango).
   `provision.sh` and the kit run the same provisioning plan, held to the same fixtures; not yet
-  tried with a real Pixel 8.
+  tried with a real Pixel.
 - **CI** ([docs/emulator.md](docs/emulator.md#what-ci-runs)): the Android build, unit tests,
   lint and a check that the release APK has no debug-only parts; an Android 17 emulator job, on
   two images, that provisions the agent and runs each phase's phone side end to end against a
@@ -327,7 +327,7 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
 ## How it fits together
 
 ```
- Kid's phone (Pixel 8)                Family server                        Parent
+ Kid's phone (Pixel)                  Family server                        Parent
 ┌─────────────────────────┐  HTTPS  ┌─────────────────────────┐  MCP   ┌─────────────────┐
 │ Belay agent             │ ──────▶ │ Node + SQLite in /data  │ ◀───── │ Claude, or any  │
 │ device owner            │ events, │ device API              │ OAuth  │ MCP client      │
@@ -382,7 +382,7 @@ For development, without Docker: `cd server && npm ci --ignore-scripts && BELAY_
   scripts/provision.sh --debug --server https://belay.example.org --code 7KQ2M9XA
   ```
 
-For a real Pixel 8, follow [docs/pixel.md](docs/pixel.md); to check everything on it first,
+For a real Pixel, follow [docs/pixel.md](docs/pixel.md); to check everything on it first,
 [docs/pixel-day.md](docs/pixel-day.md) runs every checklist in order, from the
 [Phase 0 checklist](docs/phase0-checklist.md) on. A release build needs the release key first
 ([docs/signing.md](docs/signing.md)), which the setup kit makes for you.
@@ -400,7 +400,7 @@ they install this week?"
 | `android/scripts` | Provisioning (its plan, `provision-plan.json`, and the plan's fixture tests), release key, QR test, the emulator tests. |
 | `setup-kit/` | Setting up a phone without the Android SDK: the plan's second interpreter, the page, the container ([docs/setup-kit.md](docs/setup-kit.md)). Vitest tests. |
 | `server/` | The family's server: device API, parent pages, caregivers' pages, OAuth and MCP, backups and health; and the demo ([docs/demo.md](docs/demo.md)). Vitest tests. |
-| `docs/` | [the guide for parents](docs/guide.md), [demo](docs/demo.md), [server](docs/server.md), [MCP](docs/mcp.md), [privacy](docs/privacy.md), [threat model](docs/threat-model.md), [device API](docs/protocol.md), [platform notes](docs/platform-notes.md), [emulator](docs/emulator.md), [Pixel 8](docs/pixel.md), [setup kit](docs/setup-kit.md), [designs](docs/design/README.md), the [Pixel day](docs/pixel-day.md) that orders the [Phase 0](docs/phase0-checklist.md), [Phase 1](docs/phase1-checklist.md), [Phase 2](docs/phase2-checklist.md), [Phase 3](docs/phase3-checklist.md), [Phase 4](docs/phase4-checklist.md), [Phase 5](docs/phase5-checklist.md), [Phase 6](docs/phase6-checklist.md), [Phase 7](docs/phase7-checklist.md), [Phase 11](docs/phase11-checklist.md), [Phase 12](docs/phase12-checklist.md) and [Phase 13](docs/phase13-checklist.md) checklists, [signing](docs/signing.md), [prior art](docs/prior-art.md) |
+| `docs/` | [the guide for parents](docs/guide.md), [demo](docs/demo.md), [server](docs/server.md), [MCP](docs/mcp.md), [privacy](docs/privacy.md), [threat model](docs/threat-model.md), [device API](docs/protocol.md), [platform notes](docs/platform-notes.md), [emulator](docs/emulator.md), [Pixel](docs/pixel.md), [setup kit](docs/setup-kit.md), [designs](docs/design/README.md), the [Pixel day](docs/pixel-day.md) that orders the [Phase 0](docs/phase0-checklist.md), [Phase 1](docs/phase1-checklist.md), [Phase 2](docs/phase2-checklist.md), [Phase 3](docs/phase3-checklist.md), [Phase 4](docs/phase4-checklist.md), [Phase 5](docs/phase5-checklist.md), [Phase 6](docs/phase6-checklist.md), [Phase 7](docs/phase7-checklist.md), [Phase 11](docs/phase11-checklist.md), [Phase 12](docs/phase12-checklist.md) and [Phase 13](docs/phase13-checklist.md) checklists, [signing](docs/signing.md), [prior art](docs/prior-art.md) |
 | `ROADMAP.md` | Every phase: what's built, where it was checked, and what's still open. |
 | `CLAUDE.md` | Conventions and commands, for people and for Claude. |
 

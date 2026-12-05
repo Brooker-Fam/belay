@@ -88,7 +88,7 @@ describe("the page about Belay", () => {
     expect(html).toContain("Parental controls for a kid's first Android phone, with rules your kid can see and more freedom as they grow.");
     // Where it stands, said once and plainly, before anything else.
     expect(html).toContain(
-      "<b>Still in testing.</b> Belay is free and open source, and made for a used Pixel 8. It runs end to end on the Android 17 emulator but hasn't been tried on a real phone yet.",
+      "<b>Still in testing.</b> Belay is free and open source, and made for a used Pixel. It runs end to end on the Android 17 emulator but hasn't been tried on a real phone yet.",
     );
     const head = await t.app.request("/", { method: "HEAD" });
     expect(head.status).toBe(200);

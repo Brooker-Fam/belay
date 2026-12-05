@@ -1,10 +1,10 @@
-# Phase 7 checklist: the kid's side on the Pixel 8
+# Phase 7 checklist: the kid's side on the Pixel
 
 CI proves the phone's side on the Android 17 emulator: a help request reaches the server at once
 and a parent's "seen" comes back to the phone; with location off, a kid's shared fix still gets in
 the help request and the permission goes again afterwards; a request can be changed and taken
 back; and while a pause holds every other app, the dialer, the texting app and the emergency
-information app stay open. This checklist is for the real Pixel 8 with the **release** build: the
+information app stay open. This checklist is for the real Pixel with the **release** build: the
 kid's screens at the largest font, the emergency card while paused, Android's own emergency
 information, and the words read aloud. Do [phase4-checklist.md](phase4-checklist.md) first.
 

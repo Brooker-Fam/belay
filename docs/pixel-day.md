@@ -2,7 +2,7 @@
 
 Belay is built, all but Phase 9, and runs end to end on the Android 17
 emulator in CI ([emulator.md](emulator.md#what-ci-runs)), but none of it has run on a real Pixel.
-This page is the order to run the Pixel checklists on the family's Pixel 8, from a factory-fresh
+This page is the order to run the Pixel checklists on the family's Pixel, from a factory-fresh
 phone to handing it to your kid, in as few sittings as the checklists allow: one to get ready, then
 14 with the phone, over about two and a half weeks. That's about 40 hours in all, and some days
 when the phone only needs to be carried and used.
@@ -94,7 +94,7 @@ The week before, at your computer: 2 to 4 hours, most of it the server.
    account ([pixel.md](pixel.md#which-google-account)), made now: reset protection can take up to
    72 hours to accept a new account. And a made-up test account, for Phase 2 §5, which can be
    Phase 11's made-up kid account too.
-5. **The phone:** bought as [pixel.md](pixel.md#buying-a-used-one) says, updated to the current
+5. **The phone:** bought as [pixel.md](pixel.md#choosing-one) says, updated to the current
    Android 17, its line (SIM or eSIM) activated and working for calls, texts and mobile data, and
    charged.
 6. **The computer:** JDK 21, the Android SDK (platform 37.0, the build tools, and platform-tools
@@ -114,7 +114,7 @@ The week before, at your computer: 2 to 4 hours, most of it the server.
 Day 1, about an hour.
 
 **Your decision:** Phase 0 puts the **release build** on as device owner: its question is whether
-a real Pixel 8 takes that build over adb, Play Protect and all. Only a factory reset removes it; a
+a real Pixel takes that build over adb, Play Protect and all. Only a factory reset removes it; a
 reset from Settings works (nothing before sitting 12 locks factory reset), and Phase 0 §4 makes
 one. `provision.sh` asks before it makes Belay the device owner.
 
@@ -189,7 +189,7 @@ the setup kit; the USB cable; the parent-owned account's password.
 
 - §1 sets the phone up as [pixel.md](pixel.md#setting-it-up) says, steps 1 to 7: the
   parent-owned account goes on after Belay. With `provision.sh`, or with the setup kit's page: a
-  factory-fresh Pixel 8 set up from desktop Chrome is Phase 8's check by hand ([the design's test
+  factory-fresh Pixel set up from desktop Chrome is Phase 8's check by hand ([the design's test
   plan](design/phase8-setup-without-sdk.md#test-plan)). With the kit, run `adb kill-server` first
   (the page can't open the phone while adb holds it), and note your computer's system, Chrome's
   version, and whether the page found the phone again after its restart.
@@ -430,13 +430,14 @@ manager, Q9), both in the mobile data design.
 
 Send each checklist's Results table, filled in, once its sittings are done, and Phase 0's at once:
 it's the gate for everything after. Paste it to Claude, or edit the tables in a pull request. With
-them, the platform notes' "Verified on" entries get "Pixel 8" and the date, and the guide's "Not yet
-checked on a Pixel" notes can go.
+them, the platform notes' "Verified on" entries get "Pixel" with the phone's model, Android build
+and the date, and the guide's "Not yet checked on a Pixel" notes can go.
 
 Send:
 
 - the words Android, Belay, Play, Chrome, Google Messages and the carrier showed, word for word;
-- the Android build, and the versions a checklist asks for (Play's, Chrome's, Google Messages');
+- the phone's model and Android build with each result, and the versions a checklist asks for
+  (Play's, Chrome's, Google Messages');
 - times, counts, distances and battery use, and which app did what (the packages of the apps that
   came with the phone, and of the test apps you installed);
 - for the setup kit, your computer's system, Chrome's version, and what the page said.

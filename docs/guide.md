@@ -1,6 +1,6 @@
 # Start here
 
-One guide for a parent: from "we bought a used Pixel 8" to a phone your kid uses, then living
+One guide for a parent: from "we bought a used Pixel" to a phone your kid uses, then living
 with it for years, until you hand the phone over. You'll type a few commands, copied from here,
 but you don't need to know adb (Android's tool for computers), Docker or servers. Each step
 says what to do and links to the page with the details, which you don't need to read first.
@@ -8,7 +8,7 @@ The examples use a made-up kid, Sam, and a made-up server, `belay.example.org`: 
 own.
 
 > **Nobody has done this on a real Pixel yet.** Belay is built, and runs end to end on the
-> Android 17 emulator in CI, but none of it has been checked on a real Pixel 8. This guide
+> Android 17 emulator in CI, but none of it has been checked on a real Pixel. This guide
 > says **Not yet checked on a Pixel** wherever the real phone may behave differently, with the
 > checklist that will check it. For now your first phone is a test: keep the
 > [Phase 0 checklist](phase0-checklist.md) open beside this guide, and write down what you
@@ -71,7 +71,7 @@ of it. [privacy.md](privacy.md) has every detail.
   developer verification (section 2). And Belay doesn't decide who your kid texts: Google
   Messages stays the texting app, and works with anyone you haven't blocked.
 - **Checked on a real phone.** Every Pixel checklist is still to do. The biggest open
-  question is the first step: if a real Pixel 8 refuses Belay as its device owner over USB,
+  question is the first step: if a real Pixel refuses Belay as its device owner over USB,
   the plan changes ([phase0-checklist.md](phase0-checklist.md)). And the hardening locks
   (factory reset, USB debugging, reset protection) have never run on any phone: CI only runs
   test builds, which never apply them.
@@ -121,9 +121,10 @@ Claude what was installed this week, and see what the rest of this guide sets up
 
 ### The phone
 
-- **A used Pixel 8.** Google updates it until October 2030. Before you buy, make sure the
-  seller removes their Google account (ideally resetting it in front of you), and that it
-  isn't carrier- or finance-locked ([pixel.md](pixel.md#buying-a-used-one)).
+- **A Pixel with years of Google updates left.** Before you buy, check when they end on
+  [Google's page](https://support.google.com/pixelphone/answer/4457705). Make sure the seller
+  removes their Google account (ideally resetting it in front of you), and that it isn't
+  carrier- or finance-locked ([pixel.md](pixel.md#choosing-one)).
 - **Android 17:** install the system updates it offers before you start. Belay refuses
   anything older than Android 12, and only Android 17 has been checked (on the emulator).
 - **Factory reset, with no accounts on it.** Android only lets an app become device owner on
@@ -434,7 +435,7 @@ Google's USB driver; and anywhere, stop a running adb first (`adb kill-server`)
 ([setup-kit.md](setup-kit.md#linux-macos-and-windows)). On a Mac with Apple silicon, turn on
 Rosetta in Docker Desktop's settings.
 
-**Not yet checked on a Pixel:** the kit's page has never set up a real Pixel 8, and the Windows
+**Not yet checked on a Pixel:** the kit's page has never set up a real Pixel, and the Windows
 USB driver is unknown ([design](design/phase8-setup-without-sdk.md#test-plan)).
 
 ### Or: provision.sh, with the Android SDK
@@ -460,7 +461,7 @@ somewhere safe (the next build replaces it): you'll need it to update Belay.
 
 - **A release build is for good:** once it's the device owner, only a factory reset removes
   it.
-- **Not yet checked on a Pixel:** whether a real Pixel 8 takes Belay as device owner over USB at
+- **Not yet checked on a Pixel:** whether a real Pixel takes Belay as device owner over USB at
   all, and what Play Protect says while it installs. If Play Protect shows anything, write its
   exact words down. If the phone refuses Belay as device owner, stop there and write down what
   it said: Belay can't run on it, and the plan changes ([phase0-checklist.md](phase0-checklist.md),

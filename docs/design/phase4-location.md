@@ -80,7 +80,7 @@ hours and the place names.
   itself location for it and denies it again when lost mode ends, which restores everything else
   too.
 - **Battery:** single fixes, no stream, nothing while the mode is `off`. The cost per GPS fix on a
-  Pixel 8 is unmeasured; the Pixel checklist records the battery over a day in each mode.
+  Pixel is unmeasured; the Pixel checklist records the battery over a day in each mode.
 
 ### On the server
 
@@ -262,7 +262,7 @@ anywhere but the family's server.
 
 - Which packages serve "network" and "fused" on the Pixel's Android 17 (`dumpsys location`), and
   does a "gps" request there use any network assistance that reaches Google?
-- Battery per GPS fix on the Pixel 8, indoors and outdoors; how often a GPS fix times out indoors.
+- Battery per GPS fix on the Pixel, indoors and outdoors; how often a GPS fix times out indoors.
 - Does the status bar icon appear for Belay's GPS requests on the Pixel (L6)?
 - Is two-fix hysteresis enough at a school with a 100 m radius, or does it need a dwell time?
 - Should the kid be able to share a location themselves, even when the mode is off (the "I need
