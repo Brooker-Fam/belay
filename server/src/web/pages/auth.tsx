@@ -219,9 +219,9 @@ export const SignUpPage: FC<{ view: View; offer: SignUpOffer; error?: string; va
       <h2>Who runs this server</h2>
       <div class="card">
         <p>
-          <strong>{capital(operator)}</strong> runs this server, and holds every family's data on it: your kid's phone and its apps, what your kid
-          asks you for, and, if you turn them on, where the phone is, its calls, its screen time and the websites its apps look up.{" "}
-          {capital(operator)} can read it all, as whoever runs a server can.
+          <strong>{capital(operator)}</strong> hosts this service and stores your family's account and phone records.
+          New phones share a GPS location every 30 minutes, day and night. Belay keeps these readings for seven days by default.
+          You can change the schedule, switch to checks on demand or turn off location in the phone’s <strong>Location and help</strong> settings.
         </p>
         <p>
           Belay keeps each family's data separate. Notifications to your browser are end-to-end encrypted.
@@ -234,14 +234,13 @@ export const SignUpPage: FC<{ view: View; offer: SignUpOffer; error?: string; va
           </p>
         )}
         <p>
-          Would you rather no one else held your family's data? Belay is free and open source: you can <a href={`${DOCS}/server.md`}>run a server of
-          your own</a>.
+          You can also <a href={`${DOCS}/server.md`}>run a server of your own</a>.
         </p>
         {(privacy || terms) && (
           <p>
-            Read {operator}'s {privacy && <a href={privacy}>privacy policy</a>}
+            By signing up, you agree to the {privacy && <a href={privacy}>privacy policy</a>}
             {privacy && terms && " and "}
-            {terms && <a href={terms}>terms</a>} first: signing up means you agree to {privacy && terms ? "them" : "it"}.
+            {terms && <a href={terms}>terms</a>}.
           </p>
         )}
       </div>

@@ -1,5 +1,6 @@
 import { formatCode, newEnrollmentCode, newId, randomToken, sha256 } from "../crypto.js";
 import type { DB } from "../db.js";
+import { DEFAULT_LOCATION, saveLocationSettings } from "../family/location/store.js";
 import type { Device } from "./schemas.js";
 
 export const CODE_TTL_MS = 30 * 60_000;
@@ -83,6 +84,9 @@ export function enroll(db: DB, code: string, device: Device, now: number): Enrol
       db.prepare(
         `INSERT INTO devices (family_id, id, name, token_hash, enrolled_at, last_seen_at, facts, facts_at, agent_signing_sha256, agent_signing_at) VALUES (@family, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(deviceId, deviceName, sha256(token), now, now, facts, now, signing, signing ? now : null);
+      // Only a new enrollment starts with periodic location history. A reconnect keeps the phone's
+      // saved mode, including older phones with no settings row (location off).
+      saveLocationSettings(db, deviceId, { ...DEFAULT_LOCATION, mode: "periodic" }, now);
     }
     const used = db
       .prepare("UPDATE enrollment_codes SET used_at = ?, used_by_device = ? WHERE enrollment_codes.family_id = @family AND code_hash = ? AND used_at IS NULL")

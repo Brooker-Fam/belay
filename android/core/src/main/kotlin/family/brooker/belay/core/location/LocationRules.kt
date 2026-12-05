@@ -2,7 +2,7 @@ package family.brooker.belay.core.location
 
 /**
  * What the policy's `location` means on the phone (docs/protocol.md, "Location rules"). Pure.
- * Off by default: null or `mode: off` collects nothing, unless the phone is in lost mode.
+ * A missing policy or `mode: off` collects nothing, unless the phone is in lost mode.
  */
 object LocationRules {
     /** Periodic mode's interval when the policy gives none. */

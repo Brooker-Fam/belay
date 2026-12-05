@@ -610,7 +610,7 @@ async function run(argv: string[], io: CliIO): Promise<void> {
             screen_minutes: u.screenMinutes,
             apps: u.apps.map((a) => ({ package: a.package, minutes: a.minutes, opens: a.opens })),
           })),
-          /** Phase 4: the policy's location (null until a parent first sets it). */
+          /** The phone's location policy (null on older phones without location settings). */
           location: locationFor(db, d.id),
           /** Phase 4: the fixes the server keeps, newest first, at most 50 (times as the phone sent them). */
           fixes: listFixes(db, d.id, { limit: STATUS_FIXES }).map((f) => ({

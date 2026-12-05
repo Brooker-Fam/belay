@@ -129,7 +129,7 @@ phase's Pixel checklist is in `docs/`.
 - **Phase 3:** screen time (limits, schedules, lock now, measuring, more time, stages and the
   agreement), and opt-in network logging, which never notes 988's websites or the ones a parent
   makes private.
-- **Phase 4:** location, off by default.
+- **Phase 4:** scheduled location history for newly enrolled phones, with on-demand checks.
 - **Phase 5:** calls, with Belay as the phone app when a parent turns calls on: approved
   contacts, who rings, call records. 911, emergency numbers and 988 are always allowed, in code.
   And texts, off until a parent turns them on: Google Messages stays the texting app, and Belay,
@@ -229,8 +229,9 @@ takes the permission away). **Still open:** [docs/phase4-checklist.md](docs/phas
 on the Pixel, including the battery cost per mode.
 
 
-- Off by default; on demand, or periodic with places (arrived at school, left school) computed on
-  the phone, and a lost-phone mode. Belay grants itself location only while the family has it on.
+- New phones start with a GPS reading every 30 minutes, day and night. Parents can change the
+  schedule, switch to on-demand checks or turn location off. The phone can report arrivals at
+  and departures from named places, and parents can turn on lost mode.
 - The kid sees every check, from the phone's own record. AI access is off by default; the server
   never calls a map or geocoding service.
 

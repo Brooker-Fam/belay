@@ -4,7 +4,7 @@
  * The phone's side goes through the device API (the simulated phone, demo/phone.ts, against the
  * server's app in this process); the parent's side through the functions the parent pages call
  * (family/*, auth/parents.ts), so everything is checked, versioned and in the activity log as if
- * it had happened. Location and network logging stay off: a parent can turn them on in the demo.
+ * it had happened. The phone starts with periodic location history. Network logging stays off.
  */
 import { createApp } from "../src/app.js";
 import { audit } from "../src/audit.js";

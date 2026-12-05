@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { listAudit } from "../src/audit.js";
+import { createEnrollmentCode } from "../src/device/enroll.js";
 import { Policy } from "../src/device/schemas.js";
 import { listCommands } from "../src/family/commands.js";
 import { listDevices } from "../src/family/devices.js";
@@ -15,7 +16,7 @@ import { PROPOSAL_KINDS } from "../src/family/proposals.js";
 import { pendingRequestCount, unseenHelp } from "../src/family/requests.js";
 import { digestItems } from "../src/ops/notify.js";
 import { getSettings } from "../src/settings.js";
-import { device, deviceCall, enrollPhone, signIn, SPOT, testServer } from "./helpers.js";
+import { device, deviceCall, enrollPhone, post, signIn, SPOT, testServer } from "./helpers.js";
 
 async function family() {
   const t = testServer();
@@ -38,9 +39,9 @@ async function family() {
 const SCHOOL = { name: "School", lat: SPOT.lat, lng: SPOT.lng, radiusM: 150, notify: ["arrive" as const] };
 
 describe("the policy's location", () => {
-  it("is null until a parent first sets it, and then says what each mode uses", async () => {
+  it("starts new phones with periodic GPS history and sends a schedule only in periodic mode", async () => {
     const { phone, ctx, parent, policy, woken } = await family();
-    expect(policy().location).toBeNull();
+    expect(policy().location).toEqual({ mode: "periodic", every_minutes: 30, hours: null, provider: "gps", fallback_fused: false, places: [], keep_on: false, lost: null });
     const done = setLocation(ctx(), phone.deviceId, { mode: "on_demand" }, parent);
     expect(done.version).toBe(1);
     expect(woken).toEqual([phone.deviceId]);
@@ -67,10 +68,28 @@ describe("the policy's location", () => {
     expect(listAudit({ ...ctx() }.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", action: "location.changed", detail: { mode: "periodic", every_minutes: 20, was: "off" } });
   });
 
+  it.each(["off", "on_demand", "periodic", "legacy"] as const)("keeps %s location settings when a phone reconnects", async (mode) => {
+    const { t, phone, ctx, parent, policy } = await family();
+    if (mode === "legacy") {
+      // An older phone whose family never set up location has no row.
+      t.db.prepare("DELETE FROM location_settings WHERE family_id = @family AND device_id = ?").run(phone.deviceId);
+      expect(policy().location).toBeNull();
+    } else {
+      setLocation(ctx(), phone.deviceId, { mode, everyMinutes: 90 }, parent);
+    }
+    const before = policy().location;
+    const { code } = createEnrollmentCode(t.db, t.now(), { deviceName: "Alex's phone", deviceId: phone.deviceId, createdBy: parent.parentId });
+    const reconnected = await post(t, "/api/v1/enroll", { code, device: device() });
+    expect(reconnected.status).toBe(200);
+    const { token } = await reconnected.json() as { token: string };
+    const first = await deviceCall(t, token, "checkin", { status: device() });
+    expect(await first.json()).toMatchObject({ policy: { location: before } });
+  });
+
   it("the same settings again change nothing, and bad ones are refused with the reason", async () => {
     const { phone, ctx, parent, policy } = await family();
-    setLocation(ctx(), phone.deviceId, { mode: "periodic", everyMinutes: 30 }, parent);
-    expect(setLocation(ctx(), phone.deviceId, { mode: "periodic", everyMinutes: 30 }, parent).changed).toBe(false);
+    setLocation(ctx(), phone.deviceId, { mode: "periodic", everyMinutes: 45 }, parent);
+    expect(setLocation(ctx(), phone.deviceId, { mode: "periodic", everyMinutes: 45 }, parent).changed).toBe(false);
     for (const bad of [{ everyMinutes: 14 }, { everyMinutes: 121 }, { everyMinutes: 30.5 }, { hours: { start: "7am", end: "21:00" } }, { hours: { start: "08:00", end: "08:00" } }]) {
       expect(() => setLocation(ctx(), phone.deviceId, bad, parent), JSON.stringify(bad)).toThrow(RuleRefused);
     }
@@ -109,6 +128,7 @@ describe("the policy's location", () => {
 
   it("lost mode works in any mode, off included: the lock screen's words with the number, then off again", async () => {
     const { t, phone, ctx, parent, policy } = await family();
+    setLocation(ctx(), phone.deviceId, { mode: "off" }, parent);
     setLost(ctx(), phone.deviceId, { message: "This phone is lost. Please call", number: "555-0100" }, parent);
     const since = t.now();
     expect(policy().location).toMatchObject({ mode: "off", keep_on: false, lost: { since, message: "This phone is lost. Please call 555-0100" } });
@@ -131,6 +151,7 @@ describe("what the phone says about location", () => {
     const { t, phone, ctx, parent } = await family();
     const report = (location: { permission: boolean; location_on: boolean }) =>
       deviceCall(t, phone.token, "checkin", { status: device({ enforcement: { policy_version: 1, location } }) });
+    setLocation(ctx(), phone.deviceId, { mode: "off" }, parent);
     await report({ permission: false, location_on: false });
     const problems = () => listDevices(t.db, getSettings(t.db), t.now())[0]?.problems.map((p) => p.code) ?? [];
     // Off: nothing to say.
@@ -161,15 +182,13 @@ describe("only a parent changes it", () => {
     expect(() => removePlace(ctx(), phone.deviceId, "p-1", asAny)).toThrow(/Only a parent/);
     expect(() => setLost(ctx(), phone.deviceId, { message: "Lost", number: null }, asAny)).toThrow(/Only a parent/);
     expect(PROPOSAL_KINDS.some((k) => /location|place|lost|keep/.test(k))).toBe(false);
-    expect(policy().location).toBeNull();
+    expect(policy().location?.mode).toBe("periodic");
   });
 });
 
 describe("checks (locate_now)", () => {
   it("only while the phone takes them; each replaces one still waiting; it expires in 2 minutes", async () => {
     const { t, phone, ctx, parent, policy } = await family();
-    expect(() => locateNow(ctx(), phone.deviceId, parent)).toThrow(RuleRefused);
-    setLocation(ctx(), phone.deviceId, { mode: "on_demand" }, parent);
     const first = locateNow(ctx(), phone.deviceId, parent).result;
     expect(first.expiresAt).toBe(t.now() + 2 * 60_000);
     expect(policy().commands).toEqual([{ id: first.command, kind: "locate_now", issued_at: t.now(), expires_at: t.now() + 2 * 60_000, via: null }]);

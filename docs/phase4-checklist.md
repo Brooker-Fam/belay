@@ -16,7 +16,7 @@ phone numbers or serial numbers: write "matched" or the distance, not where.
 
 1. Update Belay to the Phase 4 version (the parent page's update, or `provision.sh` in
    maintenance mode). No restart is needed for location.
-2. With location off on the parent page: Settings > Apps > Belay > Permissions > Location says
+2. Set location to Off on the parent page. Settings > Apps > Belay > Permissions > Location says
    Belay isn't allowed, and that the setting is controlled (write down the words). Tapping it
    can't change it.
 

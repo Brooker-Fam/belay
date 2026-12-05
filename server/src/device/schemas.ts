@@ -783,7 +783,7 @@ export const Policy = z.strictObject({
    * data each app uses (`POST /mobile-data`, a parent's choice alone). Both off by default; always sent.
    */
   mobile_data: z.strictObject({ wifi_only: z.array(packageName).max(LIMITS.maxWifiOnly), measure: z.boolean() }),
-  /** Phase 4: null until a parent first sets location on the phone; mode off: no location at all. */
+  /** New phones start with periodic history. Older phones with no location settings receive null (off). */
   location: Location.nullable(),
   /** Phase 7: the data categories (the AI scopes' ids) the parents' AI app may read, for "What your parent can see". */
   ai_reads: z.array(text(40)).max(20),

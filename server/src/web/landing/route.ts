@@ -26,19 +26,19 @@ export interface Feature {
 /** Always on the route, in a random order with some of the others. */
 const ALWAYS: Feature[] = [
   { title: "New apps wait for you", text: "A new app stays paused until a parent says yes." },
-  { title: "911 and 988 always work", text: "Whatever the rules say, at any hour." },
-  { title: "What your parent can see", text: "Your kid's phone lists what you can see. Nothing is secret." },
+  { title: "Emergency card", text: "Even during bedtime, your kid can open the card to call a parent or emergency services." },
+  { title: "What your parent can see", text: "Your kid can open this screen to see the kinds of information their phone shares." },
 ];
 
 const SOMETIMES: Feature[] = [
   { title: "Why I want it", text: "Your kid can say why they want an app, and you see it with the request." },
   { title: "Bedtime", text: "The phone keeps bedtime, even offline." },
   { title: "School time", text: "School hours and daily limits, kept on the phone." },
-  { title: "Ask for more time", text: "Your kid asks; you answer with 15, 30 or 60 minutes." },
-  { title: "I need help", text: "One tap on your kid's phone tells you they need you." },
+  { title: "Ask for more time", text: "When your kid asks for more time, you can grant another 15, 30 or 60 minutes." },
+  { title: "I need help", text: "When your kid taps this button, their help request appears on your Requests page." },
   { title: "Stages", text: "More freedom, one stage at a time, when you say so." },
-  { title: "Silence is a signal", text: "A phone that goes quiet shows up on your page." },
-  { title: "Private by default", text: "No ads and no trackers." },
+  { title: "Last connected", text: "Your dashboard shows when the phone last connected to Belay." },
+  { title: "No ads", text: "Belay has no ads or advertising trackers." },
   { title: "AI optional", text: "Ask Claude about the phone, if you like. Everything works without it." },
   { title: "Open source", text: "Every line is there to read, under the Apache-2.0 license." },
 ];
@@ -46,7 +46,7 @@ const SOMETIMES: Feature[] = [
 /** The top of every route. */
 export const SUMMIT: Feature = {
   title: "Off belay",
-  text: "The last stage blocks nothing, and your kid can see it from day one, with your words for when it comes.",
+  text: "At this stage, bedtime and daily screen-time limits end. You decide when your kid is ready.",
 };
 
 export const KID_NAMES = ["Robin", "Sam", "Jordan", "Riley", "Alex", "Charlie", "Jamie", "Quinn"] as const;

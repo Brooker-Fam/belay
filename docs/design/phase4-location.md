@@ -10,14 +10,14 @@ where the build differs from this design, the protocol and the code are right. *
 ## Goals
 
 1. **On demand:** a parent asks "where is the phone?" and gets a fresh fix in about a minute.
-2. **Periodic,** if the family chooses: a fix every 15 to 120 minutes, optionally only within set
-   hours.
+2. **Periodic:** new phones start with a fix every 30 minutes, day and night. Parents can
+   choose intervals from 15 to 120 minutes and limit sharing to set hours.
 3. **Places:** "arrived at school", "left school", for places the parents name.
 4. **Lost phone:** find it, lock it, and show a message on the lock screen.
 5. **The kid always knows:** what mode is on, which places exist, and every time a parent checked.
 6. **AI access off by default.**
 
-Not goals: a movement history or "trail" by default; reverse geocoding (the server never calls a
+Not goals: continuous tracking between fixes; reverse geocoding (the server never calls a
 third-party API); location of anyone but this phone.
 
 ## What Android 17 allows
@@ -38,9 +38,9 @@ third-party API); location of anyone but this phone.
 
 | Mode | What the phone does |
 |---|---|
-| `off` (default) | Nothing. Location permissions are denied by policy, so Settings shows Belay without location access. |
+| `off` | Nothing. Location permissions are denied by policy, so Settings shows Belay without location access. |
 | `on_demand` | A fix only when a parent asks (a `locate_now` command), or in lost mode. |
-| `periodic` | On demand, plus a fix every `every_minutes` (15 to 120) within `hours`, plus place events. |
+| `periodic` (new enrollments) | On demand, plus a fix every `every_minutes` (15 to 120) within `hours`, plus place events. Starts at 30 minutes, all day. |
 
 Places need fixes, so they only work in `periodic`. The kid sees the mode, the interval, the
 hours and the place names.

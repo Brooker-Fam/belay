@@ -1108,9 +1108,13 @@ Two parts on a phone's **Mobile data** tab, always there, both off until a paren
 
 ## Location and the kid's side (Phases 4 and 7)
 
-Location is off until a parent turns it on, on the phone's **Location and help** page: until
-then the policy's `location` is `null`, and Belay holds no location permission on the phone.
-Only a parent changes any of it, there or with the CLI; AI apps can't, and can't propose it.
+Newly enrolled phones start in **Periodic** mode. They try for a GPS reading every 30 minutes
+all day, with seven days of scheduled readings kept by default. **Keep location on** starts
+off. Parents can change the interval, limit sharing to specific hours in the phone's time zone,
+switch to **On demand**, or turn location **Off** on the **Location and help** page or with the CLI.
+Existing phones keep their settings, including phones with no location policy, which stay off.
+Parents can view recent scheduled readings in **Location and help**. Reading this history uses
+the saved records. **Check now** asks the phone for a new fix.
 
 - **Sharing:** off; on demand (only when a parent checks); or periodic (every 15 to 120
   minutes, within hours in the phone's time if the family wants, with arrivals and departures
