@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -286,6 +289,13 @@ internal fun fieldColors(): TextFieldColors {
         unfocusedLabelColor = c.ink2,
         cursorColor = c.accent,
     )
+}
+
+/** Buttons side by side, and on the next line when they don't fit (large text, a long name). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun Buttons(content: @Composable FlowRowScope.() -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
 }
 
 /** A row that opens another of Belay's screens, on its own: its name, and a chevron. */

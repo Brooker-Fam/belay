@@ -1,20 +1,15 @@
 package family.brooker.belay.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,6 +34,7 @@ import family.brooker.belay.core.WireParentNumber
 import family.brooker.belay.core.WireRequestKind
 import family.brooker.belay.core.WireRequestStatus
 import family.brooker.belay.core.kid.HomeState
+import family.brooker.belay.core.kid.HomeTone
 import family.brooker.belay.core.kid.Told
 import family.brooker.belay.core.location.LocationRules
 import family.brooker.belay.core.location.ToldEntry
@@ -77,71 +73,74 @@ class KidActions(
     val openCalls: () -> Unit = {},
 )
 
-/** Home's first card: the phone's state in one line, and what works now. */
+/**
+ * Home's first card: the phone's state in one line, and what works now. Its colour says the same as
+ * its line (core's HomeState.tone): sage when everything's normal, lilac while every other app is
+ * paused, butter when there's something to look at; it eases from one to the next.
+ */
 @Composable
 internal fun HomeStateCard(home: HomeState, words: KidWords) {
-    val paused = home.allPaused
-    Card(
-        colors = if (paused) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer) else CardDefaults.cardColors(),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.home_now), style = MaterialTheme.typography.labelLarge)
-            Text(words.text(home.line), style = MaterialTheme.typography.headlineSmall)
-            home.worksNow.forEach { Text(words.text(it), style = MaterialTheme.typography.bodyLarge) }
-        }
+    val c = BelayTheme.colors
+    val fill by animateColorAsState(c.fill(home.tone.tint), BelayTheme.motion.slow(), label = "right now")
+    CardSurface(fill, gap = 8.dp) {
+        Text(stringResource(R.string.home_now), style = MaterialTheme.typography.labelLarge, color = c.ink2)
+        Text(words.text(home.line), style = MaterialTheme.typography.headlineSmall)
+        home.worksNow.forEach { Text(words.text(it), style = MaterialTheme.typography.bodyLarge) }
     }
 }
 
-/** The big "I need help" button: one tap sends a help request, no words needed. */
+private val HomeTone.tint: Tint
+    get() = when (this) {
+        HomeTone.NORMAL -> Tint.SAGE
+        HomeTone.PAUSED -> Tint.LILAC
+        HomeTone.LOOK -> Tint.BUTTER
+    }
+
+/** The big "I need help" button: one tap sends a help request, no words needed. The reddest thing on Home. */
 @Composable
 internal fun HelpButton(onHelp: () -> Unit) {
-    Button(
-        onClick = onHelp,
-        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(R.string.help_button), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 8.dp))
-    }
+    UrgentButton(stringResource(R.string.help_button), onHelp, Modifier.fillMaxWidth(), big = true)
 }
 
 /**
  * The emergency card: 911 and 988 (call or text), the parents (Phase 5: the `parent` contacts, else
  * the policy's `parent_numbers`; core's CallContacts.emergencyCard), and Android's own emergency
  * information. Always on Home and Help, also while the phone is paused: Belay, the dialer and the
- * texting app are never blocked.
+ * texting app are never blocked. A rose card: Call 911 in urgent red, Text 911 in red words, 988 in
+ * Belay's teal, and the parents in white.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EmergencyCard(numbers: List<WireParentNumber>, actions: KidActions) {
     var failed by remember { mutableStateOf(false) }
     fun go(started: Boolean) {
         failed = !started
     }
-    KidCard(stringResource(R.string.emergency_title)) {
-        Text(stringResource(R.string.help_danger), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { go(actions.call(NUMBER_911)) }) { Text(stringResource(R.string.emergency_call_911)) }
-            OutlinedButton(onClick = { go(actions.text(NUMBER_911)) }) { Text(stringResource(R.string.emergency_text_911)) }
+    KidCard(stringResource(R.string.emergency_title), tint = Tint.ROSE) {
+        Text(stringResource(R.string.help_danger), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+        Buttons {
+            UrgentButton(stringResource(R.string.emergency_call_911), { go(actions.call(NUMBER_911)) })
+            SoftUrgentButton(stringResource(R.string.emergency_text_911), { go(actions.text(NUMBER_911)) })
         }
-        Text(stringResource(R.string.emergency_text_911_note), style = MaterialTheme.typography.bodySmall)
+        Note(stringResource(R.string.emergency_text_911_note))
         Text(stringResource(R.string.help_988), style = MaterialTheme.typography.bodyLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { go(actions.call(NUMBER_988)) }) { Text(stringResource(R.string.emergency_call_988)) }
-            OutlinedButton(onClick = { go(actions.text(NUMBER_988)) }) { Text(stringResource(R.string.emergency_text_988)) }
+        Buttons {
+            PrimaryButton(stringResource(R.string.emergency_call_988), { go(actions.call(NUMBER_988)) })
+            SecondaryButton(stringResource(R.string.emergency_text_988), { go(actions.text(NUMBER_988)) })
         }
         numbers.take(WireLimits.MAX_PARENT_NUMBERS).forEach { parent ->
             val name = parent.name.take(WireLimits.MAX_PARENT_NAME)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { go(actions.call(parent.number)) }) { Text(stringResource(R.string.emergency_call, name)) }
-                OutlinedButton(onClick = { go(actions.text(parent.number)) }) { Text(stringResource(R.string.emergency_text, name)) }
+            Buttons {
+                SecondaryButton(stringResource(R.string.emergency_call, name), { go(actions.call(parent.number)) })
+                SecondaryButton(stringResource(R.string.emergency_text, name), { go(actions.text(parent.number)) })
             }
         }
         actions.emergencyInfo?.let { info ->
-            TextButton(onClick = { go(info()) }) { Text(stringResource(R.string.emergency_info)) }
-            Text(stringResource(R.string.emergency_info_detail), style = MaterialTheme.typography.bodySmall)
+            Column {
+                QuietButton(stringResource(R.string.emergency_info), { go(info()) }, Modifier.offset(x = (-12).dp))
+                Note(stringResource(R.string.emergency_info_detail))
+            }
         }
-        if (failed) Text(stringResource(R.string.emergency_no_app), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        if (failed) Text(stringResource(R.string.emergency_no_app), color = BelayTheme.colors.danger, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -149,21 +148,20 @@ internal fun EmergencyCard(numbers: List<WireParentNumber>, actions: KidActions)
  * Phase 5's texts: 988's card, on Home for a day after a text the kid sent may be about hurting
  * themselves (core's TextsWork.card988Showing), whatever the family chose about telling a parent.
  * It never quotes the text, and it says whether a parent is told ([told]: the policy's
- * texts.selfHarmAlerts).
+ * texts.selfHarmAlerts). Rose, like the emergency card.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun Card988(told: Boolean, actions: KidActions) {
     var failed by remember { mutableStateOf(false) }
-    KidCard(stringResource(R.string.texts_988_title)) {
+    KidCard(stringResource(R.string.texts_988_title), tint = Tint.ROSE) {
         Text(stringResource(R.string.texts_988_card_text), style = MaterialTheme.typography.bodyLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { failed = !actions.call(NUMBER_988) }) { Text(stringResource(R.string.emergency_call_988)) }
-            OutlinedButton(onClick = { failed = !actions.text(NUMBER_988) }) { Text(stringResource(R.string.emergency_text_988)) }
+        Buttons {
+            PrimaryButton(stringResource(R.string.emergency_call_988), { failed = !actions.call(NUMBER_988) })
+            SecondaryButton(stringResource(R.string.emergency_text_988), { failed = !actions.text(NUMBER_988) })
         }
-        Text(stringResource(R.string.texts_988_card_why), style = MaterialTheme.typography.bodySmall)
-        Text(stringResource(if (told) R.string.texts_988_card_told else R.string.texts_988_card_not_told), style = MaterialTheme.typography.bodySmall)
-        if (failed) Text(stringResource(R.string.emergency_no_app), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        Note(stringResource(R.string.texts_988_card_why))
+        Note(stringResource(if (told) R.string.texts_988_card_told else R.string.texts_988_card_not_told))
+        if (failed) Text(stringResource(R.string.emergency_no_app), color = BelayTheme.colors.danger, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
