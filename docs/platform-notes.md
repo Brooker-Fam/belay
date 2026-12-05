@@ -2783,7 +2783,14 @@ Belay an update wasn't recorded in that run. On the ATD image the texting app is
   view (`sms_restricted`: sent and received messages only, no drafts). Writes are gated by the
   `WRITE_SMS` app-op (`setAppOps(OP_READ_SMS, OP_WRITE_SMS)`): with any app's default mode but the
   SMS app's, an insert is turned away without an error. Each insert notifies `content://sms/<id>`
-  (or `mms`) and `content://mms-sms/`, which Belay's observer hears. The emulator test leans on
+  (or `mms`) and `content://mms-sms/`, which Belay's observer hears. Each insert also records
+  which app wrote the row, `creator`: `SmsProvider.insert` and `MmsProvider.insert` set it to the
+  calling package whenever `ProviderUtil.shouldSetCreator` holds (any caller but the system and the
+  phone process, which may name another app); an update by anyone else can't change it
+  (`shouldRemoveCreator`); and both restricted views include it (`SMS_SELECTION_COLUMNS`,
+  `PDU_SELECTION_COLUMNS`). An SMS that comes in reaches the store only through the texting app:
+  `InboundSmsHandler` hands it to the SMS role's holder (`SMS_DELIVER`) and writes no inbox row
+  itself. The emulator test leans on
   these: the shell, allowed its `WRITE_SMS` app-op only for the test, writes the texts the kid
   sends (an emulator sends none) and, when no texting app writes what comes over the modem, the
   ones the kid gets; it says `restricted` is false where the provider takes that, and counts rows
@@ -2862,7 +2869,14 @@ answer again means no switch; otherwise it goes on only if the test says it's of
 `messages_archival` not set (the second bypass audit's C1). The test runs with calls off, since the dialer role would hold the app-op anyway. Texts
 themselves, built since, take an update as only a hint, since any app can start the service:
 Belay reads nothing an update carries, and each step reads the store past where it got to
-(`TextsStep`, `TextsReader`).
+(`TextsStep`, `TextsReader`). They keep when the latest update came, as a time, for a silence check
+(`:core`'s `ArchivalCheck`, principle 6): when Google Messages, the texting app with Belay named its
+archival app, writes a text Belay counts (by the row's `creator`; never one Belay never reads, like
+988's) and no update comes within 5 minutes, `enforcement.texts.problem` says "Google Messages
+hasn't told Belay about a new text, so chats (RCS) may not reach Belay. Texts sent as SMS or MMS are
+still read." until the next update. Any app's update counts, so an app could keep that quiet (the
+threat model); none can raise it, since no other app can write a row as Google Messages (only
+Android itself could).
 
 ## Off belay (Phase 11)
 
