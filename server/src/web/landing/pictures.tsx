@@ -38,11 +38,11 @@ export const BedtimeScreen: FC<{ kid: string }> = ({ kid }) => (
   <Phone
     class="ks-night"
     time="9:12"
-    label={`A drawn phone, ${kid}'s, at night: “Bedtime until 7:00 AM. Apps are paused. You can still call and text your parents, 911 and 988.” Below it, an “I need help” button.`}
+    label={`${kid}’s bedtime screen shows that apps are paused until 7:00 AM. The “I need help” and “Emergency card” buttons are still available.`}
   >
     <span class="ks-icon ks-icon-moon" />
     <span class="ks-big">Bedtime until 7:00{"\u00a0"}AM</span>
-    <span class="ks-note">Apps are paused. You can still call and text your parents, 911 and 988.</span>
+    <span class="ks-note">Apps are paused.</span>
     <span class="ks-spacer" />
     <span class="ks-button">I need help</span>
     <span class="ks-button ks-button-quiet">Emergency card</span>
@@ -52,7 +52,7 @@ export const BedtimeScreen: FC<{ kid: string }> = ({ kid }) => (
 /** "What your parent can see" (strings.xml: screen_can_see, can_see_ai, data_sent_to_server; DataCategory.kt's titles). */
 export const CanSeeScreen: FC<{ kid: string }> = ({ kid }) => (
   <Phone
-    label={`A drawn phone, ${kid}'s, showing “What your parent can see”: the apps on this phone; how Belay and the phone are doing; what you ask for, and what you write about why. Belay sends this to your parent's Belay server, and nowhere else.`}
+    label={`An example from ${kid}’s “What your parent can see” screen, listing apps, phone status, scheduled location sharing and requests to a parent.`}
   >
     <span class="ks-title">What your parent can see</span>
     <ul class="ks-list">
@@ -60,21 +60,21 @@ export const CanSeeScreen: FC<{ kid: string }> = ({ kid }) => (
         The apps on this phone<span class="ks-ai">Your parent's AI app can read this.</span>
       </li>
       <li>How Belay and the phone are doing</li>
+      <li>Where this phone is every 30 minutes</li>
       <li>What you ask for, and what you write about why</li>
     </ul>
     <span class="ks-spacer" />
-    <span class="ks-note">Belay sends this to your parent's Belay server, and nowhere else. It doesn't send anything that isn't on this list.</span>
   </Phone>
 );
 
-/** The 988 Jug: the biggest, friendliest hold on the wall. */
+/** A decorative climbing hold for the help card. */
 export const BigJug: FC = () => (
-  <svg class="ld-pic bl-art" viewBox="0 0 240 200" role="img" aria-label="A giant, friendly climbing hold with 911 and 988 written on it.">
+  <svg class="ld-pic bl-art" viewBox="0 0 240 200" aria-hidden="true" focusable="false">
     <ellipse class="ld-pic-shadow" cx="120" cy="178" rx="84" ry="10" />
     <Hold x={120} y={104} shape="jug" tape="teal" scale={5.4} />
     <g class="ld-jug-label" transform="translate(120 112) rotate(-6)">
       <rect class="art-stroke" x="-54" y="-17" width="108" height="34" rx="17" />
-      <text y="7">911 · 988</text>
+      <text y="7">Help</text>
     </g>
     <path class="ld-spark" d="M30 40l4 10 10 4-10 4-4 10-4-10-10-4 10-4z" />
     <path class="ld-spark" d="M206 30l3 7 7 3-7 3-3 7-3-7-7-3 7-3z" />

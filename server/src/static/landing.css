@@ -35,6 +35,7 @@
 }
 
 .ld-nowrap {
+  display: block;
   color: var(--bl-rope-fg);
 }
 
@@ -146,8 +147,8 @@
 .ld-hero {
   position: relative;
   display: grid;
-  gap: var(--bl-s6);
-  padding-top: var(--bl-s3);
+  gap: clamp(2rem, 5vw, 4rem);
+  padding-top: clamp(1.5rem, 3vw, 2.5rem);
 }
 
 /* The wall's t-nut dots behind the words, fading out. */
@@ -171,7 +172,7 @@
 }
 
 .ld-hero h1 {
-  font-size: var(--bl-text-3xl);
+  font-size: clamp(2.5rem, 1.6rem + 3.6vw, 4.25rem);
   line-height: 1.02;
   letter-spacing: -0.035em;
 }
@@ -187,69 +188,66 @@
   margin-top: var(--bl-s2);
 }
 
-.ld-note,
-.ld-status {
+.ld-note {
   max-width: 34em;
-  color: var(--bl-ink);
+  color: var(--bl-ink-2);
   font-size: var(--bl-text-sm);
   line-height: 1.55;
 }
 
-.ld-status {
-  padding-left: var(--bl-s3);
-  border-left: 4px solid var(--bl-rope);
+.ld-kid-preview {
+  width: min(100%, 28rem);
+  justify-self: center;
+  scroll-margin-top: var(--bl-s4);
 }
 
-/* Side by side on a wide screen, both from the top, so the words stay put when the wall opens. */
-@media (min-width: 1000px) {
+.ld-kid-preview h2 {
+  margin-bottom: var(--bl-s3);
+  font-size: var(--bl-text-xl);
+}
+
+@media (min-width: 760px) {
   .ld-hero {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 460px);
-    align-items: start;
-    gap: var(--bl-s8);
-    padding-top: var(--bl-s5);
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    align-items: center;
   }
 
-  .ld-hero-copy {
-    padding-top: var(--bl-s7);
+  .ld-kid-preview {
+    justify-self: end;
   }
 }
 
 /* ── The game ────────────────────────────────────────────────────────── */
 
 .ld-game {
-  width: 100%;
-  max-width: 520px;
-}
-
-@media (min-width: 1000px) {
-  .ld-game { max-width: none; }
+  width: min(100%, 34rem);
+  margin: var(--ld-gap) auto 0;
+  scroll-margin-top: var(--bl-s4);
 }
 
 .ld-game-card {
   display: flex;
   flex-direction: column;
-  padding: var(--bl-s3);
+  padding: clamp(12px, 2.5vw, 24px);
   border-radius: var(--bl-r-lg);
   background: var(--bl-surface);
   box-shadow: 0 0 0 1px var(--bl-edge), var(--bl-shadow-lg);
 }
 
-/* The wall comes first; its name and the buttons sit under it. */
-.ld-game-card > .ld-stage {
-  order: -1;
-}
-
 .ld-game-head {
-  padding: var(--bl-s4) var(--bl-s2) 0;
+  padding: var(--bl-s2) var(--bl-s1) var(--bl-s4);
 }
 
 .ld-game-head h2 {
-  font-size: var(--bl-text-xl);
+  font-size: var(--ld-h2);
 }
 
 .ld-game-intro {
-  margin-top: var(--bl-s1);
+  max-width: 56ch;
+  margin-top: var(--bl-s2);
   color: var(--bl-ink);
+  font-size: var(--ld-p);
+  line-height: 1.5;
 }
 
 .ld-stage {
@@ -595,6 +593,45 @@
   color: var(--bl-accent-fg);
 }
 
+/* Keep the rope controls beside the wall when there's room to play without scrolling. */
+@media (min-width: 860px) {
+  .ld-game {
+    width: min(100%, 60rem);
+  }
+
+  .ld-game-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    align-items: start;
+    gap: var(--bl-s4) var(--bl-s6);
+  }
+
+  .ld-game-head {
+    grid-column: 1 / -1;
+    padding: 0;
+  }
+
+  .ld-stage {
+    grid-column: 1;
+    grid-row: 2 / 4;
+  }
+
+  .ld-panel,
+  .ld-game-card > noscript,
+  .ld-legend {
+    grid-column: 2;
+  }
+
+  .ld-panel {
+    padding: 0;
+  }
+
+  .ld-legend {
+    margin: 0;
+  }
+}
+
 /* The logbook sheet. */
 .ld-ticks {
   display: grid;
@@ -700,13 +737,27 @@
   margin: 0;
 }
 
-/* What your kid sees: their phone on the wall, with a chalk note. */
+/* The example screen sits on the wall, with its caption on a plain strip underneath. */
 .ld-panel-art {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--bl-s4);
-  padding: var(--bl-s6) var(--bl-s4) var(--bl-s5);
+  gap: var(--bl-s5);
+  padding: var(--bl-s5) var(--bl-s4) 0;
+  overflow: hidden;
+}
+
+.ld-panel-art figcaption {
+  align-self: stretch;
+  margin-inline: calc(-1 * var(--bl-s4));
+  padding: var(--bl-s3) var(--bl-s4);
+  background: var(--bl-surface);
+  border: 1px solid var(--bl-edge);
+  border-radius: 0 0 var(--bl-r-lg) var(--bl-r-lg);
+  color: var(--bl-ink-2);
+  font-size: var(--bl-text-sm);
+  line-height: 1.5;
+  text-align: center;
 }
 
 /* The drawn phones on this page are as tall as their words (or a little more), not a fixed shape. */
@@ -1085,7 +1136,7 @@
   color: var(--bl-ink);
 }
 
-/* Is it right for us? */
+/* First-phone comparisons. */
 .ld-fit {
   display: grid;
   gap: var(--bl-s5);
@@ -1097,6 +1148,10 @@
 }
 
 .ld-fit-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--bl-s3);
   padding: var(--bl-s5);
   border-radius: var(--bl-r-card);
   background: var(--bl-surface);
@@ -1107,21 +1162,8 @@
   font-size: var(--bl-text-lg);
 }
 
-.ld-fit-card ul {
-  display: grid;
-  gap: var(--bl-s2);
-  margin: var(--bl-s3) 0 0;
-  padding-left: 1.2em;
-}
-
-.ld-fit-card li {
-  color: var(--bl-ink);
-  font-size: var(--ld-p);
-  line-height: 1.5;
-}
-
-.ld-fit-card li::marker {
-  color: var(--bl-rope);
+.ld-fit-card > a {
+  margin-top: auto;
 }
 
 /* Setup: three numbered holds. */
@@ -1290,14 +1332,6 @@
 .ld-peak { fill: #8fa1b8; }
 .ld-snow { fill: #ffffff; }
 
-.ld-summit-kicker {
-  font-family: var(--bl-font-hand);
-  font-size: var(--bl-text-md);
-  font-weight: 700;
-  color: var(--bl-ink);
-  rotate: -2deg;
-}
-
 .ld-summit-title {
   font-size: var(--ld-h2);
 }
@@ -1412,7 +1446,7 @@
   bottom: calc(60px + env(safe-area-inset-bottom, 0px));
 }
 
-.ld-js .ld-reveal:not(.is-in) {
+.ld-js .ld-sec .ld-reveal:not(.is-in) {
   opacity: 0;
   translate: 0 22px;
 }
@@ -1471,7 +1505,7 @@
     transition: none;
   }
 
-  .ld-js .ld-reveal:not(.is-in) {
+  .ld-js .ld-sec .ld-reveal:not(.is-in) {
     opacity: 1;
     translate: none;
   }

@@ -184,7 +184,7 @@ export async function streamStep(opts: { fetch: typeof fetch; apiKey: string; re
   const badInput = new Set<string>();
   let usage: Usage = {};
   // Set from inside handle(), so kept in an object the checks below read afresh.
-  const state: { stopReason: string | null; stopped: boolean } = { stopReason: null, stopped: false };
+  const state: { stopReason: string | null; stopped: boolean; outputCounted: boolean } = { stopReason: null, stopped: false, outputCounted: false };
   const more = (u: unknown) => {
     if (typeof u !== "object" || u === null) return;
     const next = u as Record<string, unknown>;
@@ -252,7 +252,9 @@ export async function streamStep(opts: { fetch: typeof fetch; apiKey: string; re
       case "message_delta": {
         const delta = event.delta as { stop_reason?: unknown } | undefined;
         if (typeof delta?.stop_reason === "string") state.stopReason = delta.stop_reason;
-        more(event.usage);
+        const finalUsage = event.usage as Usage | undefined;
+        if (typeof finalUsage?.output_tokens === "number" && Number.isSafeInteger(finalUsage.output_tokens) && finalUsage.output_tokens >= 0) state.outputCounted = true;
+        more(finalUsage);
         return;
       }
       case "message_stop":
@@ -307,5 +309,7 @@ export async function streamStep(opts: { fetch: typeof fetch; apiKey: string; re
     reader.cancel().catch(() => undefined);
   }
   if (!state.stopped) throw new GatewayError(null, opts.signal.aborted ? "timeout" : "stream_ended");
-  return { content: content.filter((b): b is ContentBlock => b !== undefined), stopReason: state.stopReason, tokens: stepTokens(usage), badInput };
+  const tokens = stepTokens(usage);
+  if (!tokens.prompt || !state.outputCounted) throw new GatewayError(res.status, "missing_usage");
+  return { content: content.filter((b): b is ContentBlock => b !== undefined), stopReason: state.stopReason, tokens, badInput };
 }

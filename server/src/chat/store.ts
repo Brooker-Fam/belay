@@ -186,7 +186,12 @@ export function startTurn(db: DB, now: number, parentId: string, model: string):
   return id;
 }
 
-/** Adds one model call's tokens and cost to the message's row. */
+/** Book the maximum cost before the network call, or return it when the Gateway declines the call. */
+export function adjustTurnCost(db: DB, turnId: string, delta: bigint): boolean {
+  return db.prepare("UPDATE chat_turns SET cost_micro = cost_micro + ? WHERE chat_turns.family_id = @family AND id = ?").run(delta, turnId).changes === 1;
+}
+
+/** Records one model call's measured tokens and adjusts the cost already booked for it. */
 export function addToTurn(db: DB, turnId: string, tokens: TurnTokens, costMicro: bigint): void {
   db.prepare(
     `UPDATE chat_turns SET steps = steps + 1, fresh_tokens = fresh_tokens + ?, cache_read_tokens = cache_read_tokens + ?,

@@ -12,6 +12,7 @@ import { listPlaces } from "../src/family/location/store.js";
 import { buildPolicy } from "../src/family/policy.js";
 import { getRequest } from "../src/family/requests.js";
 import { getSettings, updateSettings } from "../src/settings.js";
+import { createFamily } from "../src/tenancy.js";
 import { device, deviceCall, enrollPhone, fix, get, north, postForm, signIn, SPOT, testServer } from "./helpers.js";
 
 async function family(opts: { locateWaitMs?: number } = {}) {
@@ -33,6 +34,39 @@ async function family(opts: { locateWaitMs?: number } = {}) {
 const PERIODIC = { mode: "periodic", every: "20", hours_start: "07:00", hours_end: "21:00", provider: "gps", keep_on: "1" };
 
 describe("the Location and help tab", () => {
+  it("shows automatic history from enrollment, ordered and paged within the family's selected phone", async () => {
+    const { t, base, page, locations } = await family();
+    const path = `${base}/location`;
+    expect((await page(path)).html).toContain("No automatic locations recorded yet.");
+    // The first two share a timestamp at the page boundary.
+    const samples = Array.from({ length: 49 }, (_, i) => fix({ lat: 10 + i / 100, at: t.now() - 60_000 + Math.max(1, i) * 1000 }));
+    expect((await locations(samples)).status).toBe(200);
+    const second = await enrollPhone(t, "Another phone");
+    const outsider = await enrollPhone({ ...t, db: createFamily(t.deps.server, t.now(), "signup") }, "Another family's phone");
+    for (const other of [second, outsider]) {
+      await deviceCall(t, other.token, "locations", { fixes: [fix({ id: "other-fix-1", lat: 75 })], place_events: [] });
+    }
+    const current = (await page(path)).html;
+    expect(current).toContain("America/New_York");
+    expect(current).toContain("2026-11-16T09:59:48-05:00");
+    expect(current.indexOf("10.48000")).toBeLessThan(current.indexOf("10.47000"));
+    expect(current).toContain("10.01000");
+    expect(current).not.toContain("10.00000");
+    expect(current).not.toContain("75.00000");
+    const olderUrl = /href="([^"]+)#history">Older locations<\/a>/.exec(current)?.[1];
+    expect(olderUrl).toBe(`${path}?before=${samples[1]?.id}`);
+    // A new sample arriving between page views does not move the cursor.
+    await locations([fix({ lat: 11 })]);
+    const older = (await page(olderUrl ?? "")).html;
+    expect(older).toContain("10.00000");
+    expect(older).not.toContain("10.01000");
+    expect(older).not.toContain("75.00000");
+    expect(older).toContain("Newest locations");
+    expect(older).not.toContain("Older locations");
+    expect((await page(`${path}?before=other-fix-1`)).html).toContain("No older locations are available.");
+    expect((await page(`/devices/${outsider.deviceId}/location`)).status).toBe(404);
+  });
+
   it("needs a parent signed in, and every form needs the CSRF token", async () => {
     const { t, base, form } = await family();
     const res = await get(t, `${base}/location`);
@@ -54,16 +88,16 @@ describe("the Location and help tab", () => {
     }
   });
 
-  it("sharing: off until a parent chooses, with what each provider means; saving reaches the phone", async () => {
+  it("offers Check now on a new phone, explains each provider, and saves sharing changes", async () => {
     const { base, form, page, policy } = await family();
     const first = await page(`${base}/location`);
     const { status } = first;
     let { html } = first;
     expect(status).toBe(200);
-    expect(html).toContain("Location is off: Belay doesn&#39;t share where this phone is");
+    expect(html).toContain("Every 30 minutes, all day");
     expect(html).toContain("on a Pixel it&#39;s Google&#39;s location service that answers");
     expect(html).toContain("Private: nobody else handles the request.");
-    expect(html).not.toContain("Check now</button>");
+    expect(html).toContain("Check now</button>");
     const saved = await form(`${base}/location`, PERIODIC);
     expect(saved.status).toBe(302);
     expect(saved.headers.get("location")).toBe(`${base}/location?saved=sharing#sharing`);
@@ -186,7 +220,7 @@ describe("the Location and help tab", () => {
   it("lost mode: the lock screen's words and a number, then off; the kid's number and the emergency card", async () => {
     const { t, base, form, page, policy } = await family();
     await form(`${base}/location/lost`, { message: "This phone is lost. Please call", number: "555-0100" });
-    expect(policy().location).toMatchObject({ mode: "off", lost: { since: t.now(), message: "This phone is lost. Please call 555-0100" } });
+    expect(policy().location).toMatchObject({ mode: "periodic", lost: { since: t.now(), message: "This phone is lost. Please call 555-0100" } });
     expect((await page(`${base}/location`)).html).toContain("This phone is in lost mode, since");
     expect((await form(`${base}/location/lost`, { message: "Lost", number: "call me maybe" })).status).toBe(400);
     await form(`${base}/location/lost`, { off: "1" });

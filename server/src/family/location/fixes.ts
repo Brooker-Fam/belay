@@ -164,13 +164,15 @@ export function markNotified(db: DB, deviceId: string, eventId: string, now: num
  * The phone's fixes, newest first, by the fix's own time, but never later than a few minutes after
  * it arrived (FIX_TIME): a fix dated in the future doesn't stay on top.
  */
-export function listFixes(db: DB, deviceId: string, opts: { limit?: number; reasons?: FixReason[]; since?: number } = {}): FixView[] {
+export function listFixes(db: DB, deviceId: string, opts: { limit?: number; reasons?: FixReason[]; since?: number; beforeId?: string } = {}): FixView[] {
   const reasons = opts.reasons ?? ["on_demand", "periodic", "place", "lost", "help"];
+  // Keep equal-time fixes on the correct page, even when new fixes arrive between page views.
+  const before = opts.beforeId === undefined ? "" : `AND (${FIX_TIME}, rowid) < (SELECT ${FIX_TIME}, rowid FROM fixes WHERE fixes.family_id = @family AND device_id = ? AND id = ?)`;
   return db
     .prepare<(string | number)[], FixRow>(
-      `SELECT ${FIX_COLUMNS} FROM fixes WHERE fixes.family_id = @family AND device_id = ? AND reason IN (${reasons.map(() => "?").join(", ")}) AND ${FIX_TIME} >= ? ORDER BY ${FIX_TIME} DESC, rowid DESC LIMIT ?`,
+      `SELECT ${FIX_COLUMNS} FROM fixes WHERE fixes.family_id = @family AND device_id = ? AND reason IN (${reasons.map(() => "?").join(", ")}) AND ${FIX_TIME} >= ? ${before} ORDER BY ${FIX_TIME} DESC, rowid DESC LIMIT ?`,
     )
-    .all(deviceId, ...reasons, opts.since ?? 0, opts.limit ?? 50)
+    .all(deviceId, ...reasons, opts.since ?? 0, ...(opts.beforeId === undefined ? [] : [deviceId, opts.beforeId]), opts.limit ?? 50)
     .map(toFix);
 }
 

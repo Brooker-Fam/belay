@@ -8,7 +8,7 @@
  * and whether anything may have changed. Before each model call, the budgets must hold the most it
  * could cost (budget.ts), and that much is held for it until its real cost is recorded, so other
  * answers running at once count it; a call that fails mid-way is counted as the most it could have cost,
- * unless the Gateway turned it away (a 4xx) before the model ran. Logs hold a status and a code,
+ * unless the Gateway turned it away before the model ran. Logs hold a status and a code,
  * never what anyone said.
  */
 import type { ChatConfig } from "../config.js";
@@ -31,18 +31,15 @@ import {
   STEP_PROMPT_LIMIT,
   TURN_TOKEN_LIMIT,
   capsVerdict,
-  holdFor,
   readUsage,
-  roughTokens,
-  withHeld,
   worstStep,
 } from "./budget.js";
 import { dashFilter } from "./dashes.js";
-import { GatewayError, type ModelMessage, type StepResult, type ToolResultBlock, streamStep } from "./gateway.js";
+import { GatewayError, type ModelMessage, type StepResult, type ToolResultBlock, requestBody, streamStep } from "./gateway.js";
 import { costMicro, priceFor, type StepTokens } from "./prices.js";
 import { chatSystem } from "./prompt.js";
 import { addServerSpend, utcMonth } from "./spend.js";
-import { type ChatCard, addMessage, addToTurn, startTurn, threadMessages } from "./store.js";
+import { type ChatCard, addMessage, addToTurn, adjustTurnCost, startTurn, threadMessages } from "./store.js";
 import { type ChatTools, chatTools } from "./tools.js";
 import { HISTORY_LOAD, modelWindow } from "./window.js";
 
@@ -160,20 +157,9 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
 
   let tools: ChatTools | null = null;
   let turnId: string | null = null;
-  // Lets go of what's held for the model call under way (budget.ts); called again at the end, in case.
-  let letGo: () => void = () => undefined;
   try {
     const price = priceFor(chat.model);
     if (!price) throw new Error("unpriced model");
-    const record = (tokens: StepTokens) => {
-      if (!turnId) return;
-      const id = turnId;
-      const cost = costMicro(price, tokens);
-      db.transaction(() => {
-        addToTurn(db, id, tokens, cost);
-        addServerSpend(deps.server, utcMonth(deps.now()), cost);
-      }).immediate();
-    };
     const system = chatSystem(o.parent.name);
     tools = await chatTools(deps, {
       parentId: o.parent.id,
@@ -186,8 +172,8 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
         emit({ t: "proposal", id });
       },
     });
-    const toolChars = JSON.stringify(tools.definitions).length;
     const messages: ModelMessage[] = modelWindow(threadMessages(db, o.threadId, HISTORY_LOAD), o.tz);
+    const turnAt = deps.now();
     let used = 0;
     let steps = 0;
     let tries = 0;
@@ -196,30 +182,53 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
         line = CHAT_CUT;
         break;
       }
-      const prompt = roughTokens(system.length + toolChars + JSON.stringify(messages).length);
+      const request = { model: chat.model, maxTokens: CHAT_MAX_OUTPUT_TOKENS, system, tools: tools.definitions, messages, providers: price.providers };
+      // Byte-level tokenizers can use a token per UTF-8 byte. Count the complete serialized
+      // request and leave room for the provider's tool and message framing.
+      const prompt = Buffer.byteLength(requestBody(request)) + 1024;
       if (prompt > STEP_PROMPT_LIMIT || used + prompt + CHAT_MAX_OUTPUT_TOKENS > TURN_TOKEN_LIMIT) {
         line = CHAT_CUT;
         break;
       }
-      const reserve = worstStep(price, prompt);
-      let verdict: string | null;
-      try {
-        verdict = capsVerdict(withHeld(deps.server, db.familyId, readUsage(deps.server, db, o.parent.id, deps.now(), o.tz)), chat.budgets, { newMessage: turnId === null, reserve });
-      } catch {
-        verdict = CHAT_OFF;
-      }
-      if (verdict) {
-        line = verdict;
-        break;
-      }
-      turnId ??= startTurn(db, deps.now(), o.parent.id, chat.model);
       const left = deadline - Date.now();
       if (left <= 0) {
         line = wrote ? CHAT_FAILED : CHAT_NO_ANSWER;
         break;
       }
-      // From the check to here, nothing waited: no other answer came between them.
-      letGo = holdFor(deps.server, db.familyId, reserve);
+      const reserve = worstStep(price, prompt);
+      const now = deps.now();
+      const month = utcMonth(now);
+      // Both budgets see the reservation before the call can be billed. If the process stops
+      // before settlement, the reservation stays charged.
+      try {
+        const verdict = db.transaction(() => {
+          const usage = readUsage(deps.server, db, o.parent.id, now, o.tz, turnAt);
+          const refusal = capsVerdict(usage, chat.budgets, { newMessage: turnId === null, reserve });
+          if (refusal) return refusal;
+          turnId ??= startTurn(db, turnAt, o.parent.id, chat.model);
+          if (!adjustTurnCost(db, turnId, reserve)) return CHAT_OFF;
+          addServerSpend(deps.server, month, reserve);
+          return null;
+        }).immediate();
+        if (verdict) {
+          line = verdict;
+          break;
+        }
+      } catch {
+        line = CHAT_OFF;
+        break;
+      }
+      const settle = (tokens: StepTokens | null) => {
+        const id = turnId;
+        if (!id) throw new Error("missing chat turn");
+        const delta = (tokens ? costMicro(price, tokens) : 0n) - reserve;
+        db.transaction(() => {
+          if (tokens) addToTurn(db, id, tokens, delta);
+          else adjustTurnCost(db, id, delta);
+          addServerSpend(deps.server, month, delta);
+        }).immediate();
+      };
+      steps++;
       const dashes = dashFilter();
       // Whether this step showed any words yet (set from inside the stream's callback).
       const step = { showed: false };
@@ -235,7 +244,7 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
         result = await streamStep({
           fetch: deps.fetch,
           apiKey: chat.apiKey,
-          request: { model: chat.model, maxTokens: CHAT_MAX_OUTPUT_TOKENS, system, tools: tools.definitions, messages, providers: price.providers },
+          request,
           signal: AbortSignal.timeout(Math.min(limits.timeout.stepMs, left)),
           onText: (delta) => {
             show(dashes.push(delta));
@@ -245,10 +254,10 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
         const e = error instanceof GatewayError ? error : new GatewayError(null, "error");
         deps.log(`chat: AI Gateway ${e.status ?? "-"} ${e.code}`);
         show(dashes.end());
-        // A 4xx was turned away before the model ran, and a request too large was never sent: nothing to count.
-        const notRun = (e.status !== null && e.status >= 400 && e.status < 500) || e.code === "request_too_large";
-        if (!notRun) record(unfinished(prompt));
-        letGo();
+        // A client error before inference costs nothing. A timeout or a dropped connection can
+        // still be billed, so keep the conservative charge for those.
+        const notRun = (e.status !== null && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 499) || e.code === "request_too_large";
+        settle(notRun ? null : unfinished(prompt));
         used += prompt + CHAT_MAX_OUTPUT_TOKENS;
         if (!step.showed && tries < 1 && retryable(e) && deadline - Date.now() >= limits.retryMinMs) {
           tries++;
@@ -258,10 +267,8 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
         break;
       }
       show(dashes.end());
-      record(result.tokens);
-      letGo();
+      settle(result.tokens);
       used += result.tokens.prompt + result.tokens.output;
-      steps++;
       tries = 0;
       if (result.stopReason === "refusal") {
         if (!o.crisis) {
@@ -300,7 +307,6 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
     deps.log(`chat: the answer stopped (${error instanceof Error ? error.name : "error"})`);
     line ??= wrote ? CHAT_FAILED : CHAT_NO_ANSWER;
   } finally {
-    letGo();
     await tools?.close();
   }
 

@@ -7,7 +7,7 @@ Open-source, AI-first parental controls for a kid's first Android phone.
 
 **Status: built, and run end to end on the Android 17 emulator in CI; not yet checked on a
 real Pixel.** Phases 1 to 8 and 10 to 13 are built: the phone reports its apps to the family's
-own server, new apps wait until a parent approves them, the web is filtered, and the settings
+Belay server, new apps wait until a parent approves them, the web is filtered, and the settings
 that undo Belay are locked when a parent turns protection on; screen time, location, calls and
 texts, the kid's help button, self-updates and the recovery key, backups, Android's own Parental
 Controls reported and removed, the setup kit, the hand-over at the end, caregivers, and
@@ -25,9 +25,9 @@ the phase checklists, from
 before it's safe to hand over, in the order [docs/pixel-day.md](docs/pixel-day.md) runs them, and
 [ROADMAP.md](ROADMAP.md) has what comes next.
 
-**Setting up a phone for your kid?** Start with [docs/guide.md](docs/guide.md): one guide, for
-a parent who has never used adb, from a used Pixel to a phone your kid uses, and the years
-after.
+**Setting up a phone for your kid?** Visit [belaykids.com](https://belaykids.com/) for hosted
+family accounts and current signup availability. The [setup guide](docs/guide.md) walks you
+through connecting your kid’s Android phone to your account. It also covers running your own server.
 
 **Try it without a phone:** with Node 24, `cd server && npm ci --ignore-scripts && npm run demo`
 starts the parent page on your own computer with a made-up family and a simulated phone, ready
@@ -36,8 +36,8 @@ for Claude Code ([docs/demo.md](docs/demo.md)).
 ## What Belay is for
 
 The model is Gabb's: parent-approved apps, approved contacts, no open web, and location.
-But it runs on a regular used Pixel and keeps its data on the family's own server, with
-no monthly fee and no company that can change or disappear. A parent mostly manages it by
+Belay is designed for Android. A hosted account keeps your family's data with the
+operator you choose. You can also keep the data on your own server. A parent mostly manages it by
 asking Claude (or any MCP client) things like "what did they install this week, and is it
 OK?", with a web page as the fallback.
 
@@ -84,8 +84,8 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   texting look up and never 988's websites or the family's private ones (dropped on the phone,
   never sent, and never named on its screens), and sends that; it reports when Android pauses
   logging (another user or profile on the phone), and deletes everything when it goes off.
-  **Phase 4 (the phone's side):** location is off by default, and Belay holds the location
-  permission only while a parent has it on (granted and denied by policy, never by the kid). On
+  **Phase 4 (the phone's side):** new phones start sharing GPS location every 30 minutes, day
+  and night. The kid can see the schedule. Parents can change it, choose on-demand checks, or turn location off. On
   demand, a parent's check (or their AI app's, named to the kid) takes one fix from the phone's
   GPS within a minute; periodic mode adds a fix every 15 to 120 minutes within set hours, sooner
   near a place's edge, and "arrived" and "left" for the family's places, worked out on the phone;
@@ -183,8 +183,8 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   or whether there are any); while it's on, the phone's Network tab lists each
   day's apps and the names they looked up, kept 30 days by default, and an AI client reads it
   only if a parent turns that on too (it starts off for every family).
-- **Phases 4 and 7 on the server: location, and the kid's side.** Location is off until a
-  parent turns it on, on the phone's Location and help page: on demand (a parent's "Check
+- **Phases 4 and 7 on the server: location, and the kid's side.** A new phone starts with
+  seven days of scheduled location history kept by default. Parents choose how it shares location on the Location and help page: on demand (a parent's "Check
   now", which waits for the phone's answer: its fix, or why it couldn't) or every 15 to 120
   minutes within set hours, with the family's places, arrivals and departures (pushed to the
   parents if they ask), keeping

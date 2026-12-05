@@ -14,7 +14,7 @@ import { phoneHelp } from "../family/kidside.js";
 import { markHelpSeen, setKidNumber, setPhoneParentNumbers } from "../family/kidside-changes.js";
 import { type LocationChange, locateNow, removePlace, savePlace, setLost, setLocation } from "../family/location/changes.js";
 import { describeFix, mapLink } from "../family/location/describe.js";
-import { checkOutcome, latestFix, listChecks, listPlaceEvents } from "../family/location/fixes.js";
+import { checkOutcome, latestFix, listChecks, listFixes, listPlaceEvents } from "../family/location/fixes.js";
 import { type Notify, listPlaces, locationSettings } from "../family/location/store.js";
 import { type PolicyContext, RuleRefused } from "../family/policy.js";
 import { unseenHelp } from "../family/requests.js";
@@ -54,10 +54,10 @@ export function parseCenter(text: string): { lat: number; lng: number } | null {
 }
 
 /** How the parent pages describe a fix: by the phone's places, and a link to the family's map site. */
-export function whereFor(db: DB): Where {
+export function whereFor(db: DB, placesFor = (deviceId: string) => listPlaces(db, deviceId)): Where {
   const site = getSettings(db).mapSite;
   return {
-    describe: (deviceId, fix) => describeFix(fix, listPlaces(db, deviceId)).words,
+    describe: (deviceId, fix) => describeFix(fix, placesFor(deviceId)).words,
     mapLink: (fix) => mapLink(site, fix.lat, fix.lng),
   };
 }
@@ -90,6 +90,11 @@ export function locationWebRoutes(deps: Deps, h: LocationWebHelpers): Hono<WebEn
     const checkedId = extra.checked ?? c.req.query("check");
     // Only this check's answer, or one of a check that took its place in its 2 minutes, as a caregiver's (the eighth review's K6).
     const checked = checkedId ? { command: checkedId, outcome: checkOutcome(db, device.id, checkedId, { withinMs: LOCATE_NOW_MS }) } : null;
+    const places = listPlaces(db, device.id);
+    const beforeId = c.req.query("before");
+    const pageSize = 48;
+    const fixes = listFixes(db, device.id, { reasons: ["periodic", "place"], beforeId, limit: pageSize + 1 });
+    const history = { fixes: fixes.slice(0, pageSize), older: fixes.length > pageSize ? fixes[pageSize - 1]?.id ?? null : null, first: beforeId === undefined };
     return render(
       c,
       <LocationPage
@@ -97,15 +102,16 @@ export function locationWebRoutes(deps: Deps, h: LocationWebHelpers): Hono<WebEn
         data={{
           device,
           settings: locationSettings(db, device.id),
-          places: listPlaces(db, device.id),
+          places,
           latest: latestFix(db, device.id),
+          history,
           checks: listChecks(db, device.id, now),
           events: listPlaceEvents(db, device.id, { from: now - 7 * 86_400_000 }),
           report: device.enforcement?.location ?? null,
           help: phoneHelp(db, device.id),
           familyNumbers: getSettings(db).parentNumbers,
           unseenHelp: unseenHelp(db, device.id),
-          where: whereFor(db),
+          where: whereFor(db, () => places),
           checked,
         }}
         message={extra.error ? undefined : SAVED[c.req.query("saved") ?? ""]}

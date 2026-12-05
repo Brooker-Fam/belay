@@ -249,10 +249,10 @@ const StepItem: FC<{ view: View; step: StartStep }> = ({ view, step }) => {
   }
 };
 
-/** The optional parts, each off until a parent turns it on: its page (the first phone's, for a phone's own), and the guide's section. */
+/** Per-feature settings and guide sections, with links to the first phone for its own settings. */
 const LATER: { name: string; what: string; page: (phone: StartPhone | null) => string | null; guide: string }[] = [
   { name: "Calls", what: "who can call the kid and whom they can call, and quiet times at bedtime and school.", page: (p) => p && `/devices/${p.id}/calls`, guide: "calls-with-belay-as-the-phone-app" },
-  { name: "Location", what: "where the phone is, when you check or on a schedule, with arrivals at your places.", page: (p) => p && `/devices/${p.id}/location`, guide: "location-off-by-default" },
+  { name: "Location", what: "new phones share GPS readings every 30 minutes, day and night. Change the schedule or turn it off here.", page: (p) => p && `/devices/${p.id}/location`, guide: "location-checks-and-scheduled-sharing" },
   { name: "Network logging", what: "which websites and online services its apps look up, by name.", page: (p) => p && `/devices/${p.id}#network-logging`, guide: "network-logging-off-by-default" },
   { name: "Mobile data", what: "apps kept to Wi-Fi, and how much mobile data each app uses.", page: (p) => p && `/devices/${p.id}/mobile-data`, guide: "mobile-data-off-by-default" },
   { name: "Caregivers", what: "a grandparent's or a babysitter's own sign-in, for a while.", page: () => "/caregivers", guide: "someone-else-looking-after-the-kid" },
@@ -281,7 +281,7 @@ export const GettingStartedCard: FC<{ view: View; start: GettingStarted }> = ({ 
       ))}
     </ol>
     <h3>When you're ready</h3>
-    <p class="small muted">Each is off until you turn it on.{laterWhere(start)}</p>
+    <p class="small muted">Choose the settings that suit your family.{laterWhere(start)}</p>
     <ul class="later small">
       {LATER.map((part) => {
         const page = part.page(start.phone);

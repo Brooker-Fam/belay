@@ -338,6 +338,7 @@ describe("checking where the phone is", () => {
     // Off for this caregiver: no form, refused.
     expect((await care.page()).html).not.toContain("Check where Alex&#39;s phone is now");
     expect((await care.form(`/care/phones/${f.phone.deviceId}/locate`)).status).toBe(403);
+    setLocation(f.ctx(), f.phone.deviceId, { mode: "off" }, f.parent);
     await f.form(`/caregivers/${id}`, { name: "Grandma", phone: [f.phone.deviceId], can: ["status", "pause", "help", "locate"] });
     // On for the caregiver, but location is off for the phone: the policy doesn't say they can, and they can't.
     expect(f.policy().caregivers[0]?.can).toEqual(["status", "pause", "help"]);

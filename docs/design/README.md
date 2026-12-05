@@ -32,8 +32,8 @@ the phone shows what the next stage changes, and a family agreement with an MCP 
 domains per app per day, off for AI by default.
 
 **[Phase 4: location](phase4-location.md).** Built; [phase4-checklist.md](../phase4-checklist.md).
-Off by default; on demand, or periodic with places (arrive, leave) computed on the phone, plus a
-lost-phone mode. Belay grants itself location only while the family turns it on, takes single fixes
+New phones start sharing a GPS reading every 30 minutes, day and night. Parents can turn sharing off,
+check on demand, add places for arrival and departure notices, or enable lost mode. Belay takes single fixes
 with the phone's own GPS by default (on a Pixel, the "fused" and "network" providers are expected to
 be Google's), and tells the kid about every check, from the phone's own record. AI access is off by
 default; the server never calls a map or geocoding service.

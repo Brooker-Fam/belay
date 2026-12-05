@@ -452,6 +452,16 @@ sleep "${SETTLE_SECONDS:-45}"
 types="$(account_types)"
 echo "accounts: ${types:-none}"
 
+# The emulator's GNSS answers with this point (`adb emu geo fix <longitude> <latitude>`).
+GEO_LAT=37.42
+GEO_LNG=-122.08
+geo_fix() { adb emu geo fix "$GEO_LNG" "$GEO_LAT" >/dev/null 2>&1 || echo "adb emu geo fix failed"; }
+if [ -n "$E2E_SERVER" ]; then
+  # New phones try their first scheduled reading at enrollment. Supply a location before then.
+  ash cmd location set-location-enabled true
+  geo_fix
+fi
+
 step "Provision the debug build with provision.sh"
 provision=(--yes --serial "$SERIAL")
 [ -z "$E2E_SERVER" ] || provision+=(--server "$E2E_SERVER" --code "$E2E_CODE")
@@ -523,6 +533,13 @@ if [ -n "$E2E_SERVER" ]; then
   wait_server '.last_app_list != null and .user_apps >= 0' "the phone's app list"
   wait_server '[.problems[] | select(test("device owner"))] | length == 0' "a status with Belay as device owner"
   server_status | jq '.phones[0] | {name, status, problems, user_apps, apps_to_review, last_app_list}'
+  if server_status | jq -e '.phones[0] | has("fixes")' >/dev/null; then
+    step "New enrollment: the first scheduled location reaches the server without a parent check"
+    geo_fix
+    wait_server '.enforcement.location.permission == true' "the phone's location permission"
+    wait_server 'any(.fixes[]?; .reason == "periodic" and .provider == "gps" and .command_id == null)' "a scheduled GPS reading"
+    if ash dumpsys user | contains 'no_config_location'; then die "a fresh phone can't switch location off"; fi
+  fi
 fi
 
 # Any layer may catch a change first (broadcast, getChangedPackages, full scan); what
@@ -790,10 +807,6 @@ wait_location_permission() {
   echo "--- Belay's fine location: $(fine_location)"
   return 1
 }
-# The emulator's GNSS answers with this point (`adb emu geo fix <longitude> <latitude>`).
-GEO_LAT=37.42
-GEO_LNG=-122.08
-geo_fix() { adb emu geo fix "$GEO_LNG" "$GEO_LAT" >/dev/null 2>&1 || echo "adb emu geo fix failed"; }
 # Opens Belay, as after the instrumented tests (am instrument force-stops it), and waits for its service.
 open_belay() {
   ash am start -W -n "$PKG/.ui.MainActivity" >/dev/null
@@ -816,7 +829,6 @@ elif [ -n "$E2E_CLI" ]; then
   phone="$(server_status | jq -r '.phones[0].name')"
 
   step "Phase 4: on demand, with location kept on: Belay holds location by policy, and the kid can't turn it off"
-  [ "$(fine_location)" != "granted=true" ] || { diagnose; die "with location off, Belay holds location"; }
   server_cli location "$phone" --mode on_demand --keep-on on
   wait_applied
   wait_location_permission true 30 || { diagnose; die "Belay wasn't granted location by policy within 30 s of on_demand"; }

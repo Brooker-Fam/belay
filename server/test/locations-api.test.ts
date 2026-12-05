@@ -60,7 +60,8 @@ describe("POST /api/v1/locations", () => {
     const { t, phone, ctx, parent, locations } = await family();
     const early = fix({ at: Date.UTC(2026, 10, 16, 11, 0) }); // 6:00 in New York, before the hours
     const inside = fix({ at: Date.UTC(2026, 10, 16, 13, 0), lat: 40.123456789, lng: -72.987654321 }); // 8:00
-    // Location off: the phone can stop sending them, and none is kept.
+    // A parent who chooses on-demand checks stops automatic locations.
+    setLocation(ctx(), phone.deviceId, { mode: "on_demand" }, parent);
     let res = await locations({ fixes: [early, inside], place_events: [] });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ server_time: t.now(), accepted: 2 });
@@ -75,7 +76,7 @@ describe("POST /api/v1/locations", () => {
     expect(await res.json()).toMatchObject({ accepted: 1 });
     expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM fixes").get()).toEqual({ n: 1 });
     // The dropped ones are counted, for the parent page.
-    expect(locationSettings(t.db, phone.deviceId)).toMatchObject({ dropped: 1, droppedAt: t.now() });
+    expect(locationSettings(t.db, phone.deviceId)).toMatchObject({ dropped: 3, droppedAt: t.now() });
     expect(t.logs).toContain("A phone sent 1 location item its rules didn't ask for: not kept.");
   });
 

@@ -53,7 +53,9 @@ class LocationInstrumentedTest {
     @Before
     fun deviceOwnerWithLocationOn() {
         assumeTrue("not device owner", DeviceOwnerSetup.isDeviceOwner(context))
-        assumeTrue("the server's policy has location off: CI's Phase 4 block runs this", LocationRules.collecting(store.policy()?.location))
+        // The initial all-tests run has periodic access. Phase 4 supplies coordinates for these checks.
+        assumeTrue("CI's Phase 4 block sets belayGeoLat and belayGeoLng", point() != null)
+        assumeTrue("the server's policy has location off", LocationRules.collecting(store.policy()?.location))
         agentStep()
     }
 
@@ -93,10 +95,7 @@ class LocationInstrumentedTest {
 
     @Test
     fun locateNowTakesAFixFromTheEmulatorsGps() {
-        val (lat, lng) = point() ?: run {
-            assumeTrue("no -e belayGeoLat/belayGeoLng: CI sets the point with adb emu geo fix", false)
-            return
-        }
+        val (lat, lng) = requireNotNull(point())
         val id = "test-locate-${UUID.randomUUID()}"
         val command = WireCommand(id, WireCommand.LOCATE_NOW, System.currentTimeMillis(), via = "Test app")
         DebugTools.policyOverride = withLocation(WireLocation(mode = WireLocationMode.ON_DEMAND, keepOn = true), 3).copy(commands = listOf(command))
@@ -130,7 +129,8 @@ class LocationInstrumentedTest {
         val fix = help.location
         assertNotNull("Belay found nothing: is the emulator's location on?", fix)
         assertEquals(WireFixReason.HELP, fix!!.reason)
-        point()?.let { (lat, lng) -> assertTrue("the fix isn't $lat,$lng", abs(fix.lat - lat) < 0.0002 && abs(fix.lng - lng) < 0.0002) }
+        val (lat, lng) = requireNotNull(point())
+        assertTrue("the fix isn't $lat,$lng", abs(fix.lat - lat) < 0.0002 && abs(fix.lng - lng) < 0.0002)
         assertTrue("sent again with the fix", help.revision >= 1)
         // With no screen of Belay's open, the share's grant is gone at the next step (location stays on by the policy).
         agentStep()

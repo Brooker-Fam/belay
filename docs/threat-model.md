@@ -188,9 +188,9 @@ owner, offline too. Mobile data use is a record, only while a parent measures it
 
 ## The kid and location (Phase 4)
 
-Off by default; on demand, or periodic with places, worked out on the phone, and lost mode. The
-phone takes single fixes as the rules say; the server keeps only what the rules asked for, and
-describes them by the family's places itself, with no outside service.
+Newly enrolled phones start sharing location every 30 minutes, day and night. Parents can change
+the schedule, check on demand or turn location off. The server keeps the individual readings
+the policy requested. It identifies the family's places locally.
 
 | What they could do | What Belay does |
 |---|---|

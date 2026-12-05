@@ -25,6 +25,7 @@ export interface LocationPageData {
   places: Place[];
   /** The newest fix the server keeps, of any kind. */
   latest: FixView | null;
+  history: { fixes: FixView[]; older: string | null; first: boolean };
   checks: Check[];
   events: PlaceEventView[];
   /** What Belay on the phone says about location (enforcement.location). */
@@ -133,13 +134,13 @@ const SharingForm: FC<{ view: View; device: DeviceView; settings: LocationSettin
           <strong>Share where the phone is</strong>
         </legend>
         <label class="check">
-          <input type="radio" name="mode" value="off" checked={mode === "off"} /> Off: never (the default)
+          <input type="radio" name="mode" value="off" checked={mode === "off"} /> Off: disable location checks
         </label>
         <label class="check">
           <input type="radio" name="mode" value="on_demand" checked={mode === "on_demand"} /> On demand: only when you check
         </label>
         <label class="check">
-          <input type="radio" name="mode" value="periodic" checked={mode === "periodic"} /> Periodic: on a schedule, with arrivals and departures
+          <input type="radio" name="mode" value="periodic" checked={mode === "periodic"} /> Periodic: on a schedule, with arrivals and departures (default for new phones)
         </label>
       </fieldset>
       <fieldset>
@@ -318,6 +319,7 @@ export const LocationPage: FC<{ view: View; data: LocationPageData; message?: st
       <OnThisPage
         links={[
           ["#where", "Where the phone is"],
+          ["#history", "Location history"],
           ["#sharing", "Sharing"],
           ["#checks", "Checks"],
           ["#events", "Arrivals and departures"],
@@ -367,6 +369,25 @@ export const LocationPage: FC<{ view: View; data: LocationPageData; message?: st
             The phone sent {s.dropped} fix{s.dropped === 1 ? "" : "es"} or place event{s.dropped === 1 ? "" : "s"} these rules didn't ask for; Belay didn't keep
             them{s.droppedAt !== null && <> (the last <Time ms={s.droppedAt} tz={view.tz} />)</>}.
           </p>
+        )}
+      </div>
+
+      <h2 id="history">Location history</h2>
+      <div class="card">
+        <p class="muted small">Locations the phone shared automatically, newest first. Times are shown in {view.tz}.</p>
+        {data.history.fixes.length === 0 && <p>{data.history.first ? "No automatic locations recorded yet." : "No older locations are available."}</p>}
+        {data.history.fixes.length > 0 && (
+          <ol class="stack">
+            {data.history.fixes.map((fix) => (
+              <li><FixLine view={view} deviceId={device.id} fix={fix} where={where} /></li>
+            ))}
+          </ol>
+        )}
+        {(!data.history.first || data.history.older) && (
+          <div class="row">
+            {!data.history.first && <a href={`/devices/${device.id}/location#history`}>Newest locations</a>}
+            {data.history.older && <a href={`/devices/${device.id}/location?before=${encodeURIComponent(data.history.older)}#history`}>Older locations</a>}
+          </div>
         )}
       </div>
 
