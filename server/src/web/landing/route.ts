@@ -27,19 +27,19 @@ export interface Feature {
 const ALWAYS: Feature[] = [
   { title: "New apps wait for you", text: "A new app stays paused until a parent says yes." },
   { title: "911 and 988 always work", text: "Whatever the rules say, at any hour." },
-  { title: "What your parent can see", text: "Your kid's phone lists exactly what you can see. Nothing is secret." },
+  { title: "What your parent can see", text: "Your kid's phone lists what you can see. Nothing is secret." },
 ];
 
 const SOMETIMES: Feature[] = [
   { title: "Why I want it", text: "Your kid can say why they want an app, and you see it with the request." },
-  { title: "Bedtime", text: "The phone keeps bedtime by itself, offline too." },
+  { title: "Bedtime", text: "The phone keeps bedtime, even offline." },
   { title: "School time", text: "School hours and daily limits, kept on the phone." },
   { title: "Ask for more time", text: "Your kid asks; you answer with 15, 30 or 60 minutes." },
   { title: "I need help", text: "One tap on your kid's phone tells you they need you." },
   { title: "Stages", text: "More freedom, one stage at a time, when you say so." },
-  { title: "Silence is a signal", text: "A phone that stops checking in shows up plainly on your page." },
-  { title: "Private by default", text: "No ads, no trackers, no analytics." },
-  { title: "AI optional", text: "An AI app can tighten a rule. Loosening one waits for your tap." },
+  { title: "Silence is a signal", text: "A phone that goes quiet shows up on your page." },
+  { title: "Private by default", text: "No ads and no trackers." },
+  { title: "AI optional", text: "Ask Claude about the phone, if you like. Everything works without it." },
   { title: "Open source", text: "Every line is there to read, under the Apache-2.0 license." },
 ];
 

@@ -29,7 +29,7 @@
 
   // ── Reveals and the altimeter (the whole page) ─────────────────────────
 
-  const revealables = doc.querySelectorAll(".ld-pitch-label, .ld-pitch h2, .ld-split-art, .ld-steps > li, .ld-cards > li, .ld-rack, .ld-faq-item, .ld-topo li");
+  const revealables = doc.querySelectorAll(".ld-sec h2, .ld-art, .ld-shots > li, .ld-icons > li, .ld-fit-card, .ld-steps > li, .ld-faq-item");
   if ("IntersectionObserver" in window && !still) {
     const seen = new IntersectionObserver(
       (entries) => {
@@ -57,7 +57,6 @@
   const altimeter = doc.querySelector(".ld-altimeter");
   const altM = altimeter && altimeter.querySelector(".ld-alt-m");
   const altP = altimeter && altimeter.querySelector(".ld-alt-p");
-  const pitches = Array.from(doc.querySelectorAll(".ld-pitch"));
   const SUMMIT_M = 312;
   let topped = false;
   let onTopOut = () => undefined;
@@ -75,13 +74,7 @@
       altTimer = setTimeout(() => altimeter.classList.remove("is-on"), y >= max - 4 ? 3000 : 1500);
     } else altimeter.classList.remove("is-on");
     altM.textContent = `${meters} m`;
-    let name = "The Warm-Up";
-    for (const p of pitches) {
-      if (p.getBoundingClientRect().top < window.innerHeight * 0.45) {
-        const tape = p.querySelector(".bl-tape");
-        if (tape) name = tape.textContent.replace(/^Pitch \d+: /, "").trim();
-      }
-    }
+    let name = "";
     altimeter.classList.toggle("is-top", y >= max - 4);
     if (y >= max - 4) {
       name = "Summit! You topped out the page";

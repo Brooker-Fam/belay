@@ -10,9 +10,9 @@ import { describe, expect, it } from "vitest";
 import { CHAT_BUDGET_DEFAULTS, type Config, loadConfig } from "../src/config.js";
 import { DEFAULT_CHAT_MODEL } from "../src/chat/prices.js";
 import { KID_NAMES, newRoute } from "../src/web/landing/route.js";
-import { PITCHES, REPO } from "../src/web/landing/page.js";
+import { REPO } from "../src/web/landing/page.js";
 import { ROBOTS } from "../src/web/landing.js";
-import { elements, parseHtml, structureProblems } from "./html.js";
+import { elements, parseHtml, structureProblems, textOf } from "./html.js";
 import { ORIGIN, get, postForm, signIn, testServer } from "./helpers.js";
 
 const on = (config: Partial<Config> = {}) => testServer({ config: { landing: true, ...config } });
@@ -22,6 +22,7 @@ const words = async (res: Response) =>
   (await res.text()).replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
 const STATIC = ["brand.css", "art.css", "landing.css", "landing.js"] as const;
+const GUIDE = `${REPO}/blob/main/docs/guide.md`;
 const staticFile = (name: string) => readFileSync(new URL(`../src/static/${name}`, import.meta.url), "utf8");
 
 describe("BELAY_LANDING", () => {
@@ -45,41 +46,36 @@ describe("BELAY_LANDING", () => {
 describe("the page about Belay", () => {
   it("says what Belay's chat sends only on a server that has it, and otherwise that the server calls no AI", async () => {
     const without = await words(await get(on(), "/"));
-    expect(without).toContain("Belay's server never calls an AI itself.");
-    expect(without).toContain("The server never calls an AI and never sends your family's data anywhere in readable form.");
-    expect(without).not.toContain("AI Gateway");
+    expect(without).toContain("<li>Ask Claude, if you like. You choose what it can read, and its maker sees that.</li>");
+    expect(without).toContain("<li>Belay's server never calls an AI itself.</li>");
+    expect(without).not.toContain("Belay's chat");
     const chat = { apiKey: "made-up-key", model: DEFAULT_CHAT_MODEL, budgets: { ...CHAT_BUDGET_DEFAULTS } };
     const withChat = await words(await get(on({ chat }), "/"));
-    expect(withChat).toContain("Ask Belay's chat, your own AI app, or neither");
-    expect(withChat).toContain("goes to its AI model through Vercel's AI Gateway, which must keep none of it and train on none of it.");
-    expect(withChat).toContain("except to the chat's AI model once a parent turns the chat on.");
+    expect(withChat).toContain("<li>Ask Belay's chat or Claude, if you like. You choose what they can read, and the company running the model sees that.</li>");
+    expect(withChat).toContain("<li>The chat is off until a parent turns it on. Its providers agreed not to keep what it reads or train on it.</li>");
     expect(withChat).not.toContain("never calls an AI");
     expect(withChat).not.toContain("made-up-key");
-    // How it works' last move names the chat only where there is one.
-    expect(without).toContain("change the rules on your parent page, or by asking your AI app.");
-    expect(withChat).toContain("change the rules on your parent page, or by asking Belay's chat or your own AI app.");
+    // Either way, an AI only tightens: loosening waits for a parent.
+    for (const page of [without, withChat]) expect(page).toContain("<li>AI can tighten a rule, like pausing the phone. Loosening one waits for your tap.</li>");
   });
 
-  it("starts How it works with an account here where a family can sign up, and with a server of their own where it can't", async () => {
+  it("starts setup with an account here where a family can sign up, and with a server of their own where it can't", async () => {
     const closed = await words(await get(on(), "/"));
-    expect(closed).toContain("<h3>Run your Belay server</h3>");
-    expect(closed).toContain("<li>Somewhere to run the server: Fly.io, Railway, a small VPS or a computer at home</li>");
+    expect(closed).toContain("<h3>Start your server</h3>");
     expect(closed).not.toContain("Sign up, or run your own");
     const open = on({ signup: "open", operator: "the Quill family" });
     await signIn(open, "wren", "Wren");
     const opened = await words(await get(open, "/"));
     expect(opened).toContain("<h3>Sign up, or run your own</h3>");
-    expect(opened).toContain(
-      "Make your family's account here, at belay.example.org. The Quill family runs it, and keeps each family's data walled off from the others'. Or run your own Belay server: one Docker image, on Fly.io, Railway, a small server you rent, or a computer at home.",
-    );
-    expect(opened).toContain("<li>An account here, or somewhere to run your own server: Fly.io, Railway, a small VPS or a computer at home</li>");
+    expect(opened).toContain("<p>Make your family's account here, or start a server of your own.</p>");
+    expect(opened).not.toContain("Start your server");
     const invite = on({ signup: "invite", operator: "the Quill family" });
     await signIn(invite, "wren", "Wren");
-    expect(await words(await get(invite, "/"))).toContain("With a sign-up link from the Quill family, make your family's account here, at belay.example.org. They run it,");
-    // Full, the first move is a server of their own again: there's no sign-up behind an account here.
+    expect(await words(await get(invite, "/"))).toContain("<h3>Sign up, or run your own</h3>");
+    // Full, the first step is a server of their own again: there's no sign-up behind an account here.
     const full = on({ signup: "open", operator: "the Quill family", maxFamilies: 1 });
     await signIn(full, "wren", "Wren");
-    expect(await words(await get(full, "/"))).toContain("<h3>Run your Belay server</h3>");
+    expect(await words(await get(full, "/"))).toContain("<h3>Start your server</h3>");
   });
 
   it("is / for GET and HEAD without a session cookie", async () => {
@@ -89,8 +85,11 @@ describe("the page about Belay", () => {
     expect(res.headers.get("content-type")).toBe("text/html; charset=UTF-8");
     const html = await words(res);
     expect(html).toContain("Belay holds the rope <span class=\"ld-nowrap\">while your kid climbs.</span>");
-    expect(html).toContain("Parental controls your kid can see, that loosen as they grow.");
-    expect(html).toContain("Works with your own AI app, like Claude, or none.");
+    expect(html).toContain("Parental controls for a kid's first Android phone, with rules your kid can see and more freedom as they grow.");
+    // Where it stands, said once and plainly, before anything else.
+    expect(html).toContain(
+      "<b>Still in testing.</b> Belay is free and open source, and made for a used Pixel 8. It runs end to end on the Android 17 emulator but hasn't been tried on a real phone yet.",
+    );
     const head = await t.app.request("/", { method: "HEAD" });
     expect(head.status).toBe(200);
     expect(head.headers.get("content-type")).toBe("text/html; charset=UTF-8");
@@ -204,6 +203,25 @@ describe("the page about Belay", () => {
     expect(html).toContain('<a class="bl-skip" href="#main">');
   });
 
+  it("keeps its questions few and closed, each answered in 40 words or fewer, whatever sign-up is", async () => {
+    const open = on({ signup: "open", operator: "the Quill family" });
+    const invite = on({ signup: "invite", operator: "the Quill family" });
+    await signIn(open, "wren", "Wren");
+    await signIn(invite, "wren", "Wren");
+    // Closed, open, by invitation, and not set up yet (no family here).
+    for (const t of [on(), open, invite, on({ signup: "open", operator: "the Quill family" })]) {
+      const all = elements(parseHtml(await (await get(t, "/")).text()));
+      const items = all.filter((el) => el.tag === "details" && el.attrs.get("class") === "ld-faq-item");
+      expect(items.length).toBeGreaterThanOrEqual(4);
+      expect(items.length).toBeLessThanOrEqual(6);
+      for (const item of items) {
+        expect(item.attrs.has("open")).toBe(false);
+        const answer = item.children.flatMap((c) => (typeof c === "string" ? [c] : c.tag === "summary" ? [] : [textOf(c)])).join(" ");
+        expect(answer.split(/\s+/).filter(Boolean).length).toBeLessThanOrEqual(40);
+      }
+    }
+  });
+
   it("says what it is to search engines and link previews, at this server's address", async () => {
     const t = on();
     const html = await words(await get(t, "/"));
@@ -214,16 +232,21 @@ describe("the page about Belay", () => {
     expect(html).toContain('<meta property="og:title" content="Belay holds the rope while your kid climbs"/>');
   });
 
-  it("has every pitch, the game, and its buttons: sign in and run it yourself, where sign-up is closed", async () => {
+  it("has every section, the game, and its buttons: Start here to the guide where sign-up is closed, and Sign in in the header", async () => {
     const t = on();
     const html = await words(await get(t, "/"));
-    for (const [id] of PITCHES) expect(html).toContain(`id="${id}"`);
-    expect(html).toContain('id="climb"');
-    expect(html).toContain('<a class="bl-btn bl-btn-primary" href="/login">Sign in</a>');
-    expect(html).toContain('<a class="bl-btn bl-btn-secondary" href="https://github.com/brooker-fam/belay/blob/main/docs/server.md">Run it yourself</a>');
-    expect(html).toContain("Hosted accounts at belay.example.org are in early testing, so sign-up isn't open.");
+    const ids = ["climb", "kid", "phone", "stages", "privacy", "fit", "setup", "faq", "summit"];
+    for (const id of ids) expect(html).toContain(`id="${id}"`);
+    // In this order, from the game at the top to the summit at the bottom.
+    const at = ids.map((id) => html.indexOf(`id="${id}"`));
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(html.split(`<a class="bl-btn bl-btn-primary" href="${GUIDE}">Start here</a>`)).toHaveLength(3);
+    expect(html.split('href="/login"')).toHaveLength(2);
+    expect(html).toContain('<a class="bl-btn bl-btn-small bl-btn-secondary ld-top-signin" href="/login">Sign in</a>');
+    expect(html).toContain(`<p>Not yet. Accounts here are still in testing. You can run your own Belay server today, and <a href="${GUIDE}">the guide</a> walks you through it.</p>`);
     expect(html).not.toContain('href="/signup"');
     expect(html).not.toContain("Sign up");
+    expect(html).not.toContain('class="ld-note"');
     // The game's buttons work by script; the words around it carry everything without it.
     for (const act of ["start", "slack", "take", "again", "chalk", "sound", "logbook"]) expect(html).toContain(`data-act="${act}"`);
     expect(html).toContain('<div class="ld-panel" hidden="">');
@@ -288,7 +311,7 @@ describe("the route up the wall", () => {
   it("draws in the page with the kid's name and nothing from a family", async () => {
     const t = on();
     const html = await words(await get(t, "/"));
-    const name = /<p class="ld-game-intro">\s*(\w+) climbs; you hold the rope\./.exec(html)?.[1] ?? "";
+    const name = /<p class="ld-game-intro">\s*(\w+) climbs\. You hold the rope\./.exec(html)?.[1] ?? "";
     expect(KID_NAMES).toContain(name);
     expect(html).toContain('data-scene="');
   });
