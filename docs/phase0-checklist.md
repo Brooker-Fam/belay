@@ -1,6 +1,6 @@
-# Phase 0 checklist: the real-phone path on the Pixel 8
+# Phase 0 checklist: the real-phone path on the Pixel
 
-Phase 0 asks one question before anything else is built: does a Google-certified Pixel 8
+Phase 0 asks one question before anything else is built: does a Google-certified Pixel
 on Android 17 accept Belay as device owner over adb, keep it there, and let a parent-owned
 Google account use the Play Store next to it?
 
@@ -13,7 +13,7 @@ step 2), stop there. The plan changes.
 
 ## What you need
 
-- The Pixel 8, with nothing on it you need: it gets factory reset twice.
+- The Pixel, with nothing on it you need: it gets factory reset twice.
 - A computer with JDK 21, the Android SDK (platform 37.0, build-tools, platform-tools for
   `adb`) and this repository. `export ANDROID_HOME=...` if the SDK isn't in `~/Android/Sdk`.
 - A USB-C data cable.

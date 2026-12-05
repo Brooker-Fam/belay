@@ -126,7 +126,7 @@ Rosetta for x86_64/amd64 emulation" in Docker Desktop's settings; the build is s
 
 **Windows.** Use Docker Desktop (WSL 2), and in PowerShell give the folder as
 `-v "$env:USERPROFILE\.config\belay:/keys"`. On Windows, Chrome's WebUSB can only open a USB
-interface that uses Windows' WinUSB driver. **Not checked yet for the Pixel 8** (platform notes
+interface that uses Windows' WinUSB driver. **Not checked yet for the Pixel** (platform notes
 X1): if Chrome lists the phone but can't open it, try Google's
 [USB driver](https://developer.android.com/studio/run/win-usb), which Google says adb needs on
 Windows with Google devices. Windows lets only one program open the interface at a time: stop
@@ -236,6 +236,6 @@ battery exemption, usage access, the exempt standby bucket, the enrollment) and 
 The Android workflow's emulator job, with `provision.sh`, stays the required one.
 
 Not checked by CI: WebUSB itself (no browser can reach the emulator's USB), the page's
-reconnection after the restart, Windows' driver, and a real Pixel 8. The by-hand check, from a
-factory-fresh Pixel 8 with desktop Chrome on Linux, macOS and Windows, is in the
+reconnection after the restart, Windows' driver, and a real Pixel. The by-hand check, from a
+factory-fresh Pixel with desktop Chrome on Linux, macOS and Windows, is in the
 [design](design/phase8-setup-without-sdk.md#test-plan).

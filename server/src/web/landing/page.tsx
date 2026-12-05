@@ -114,7 +114,7 @@ const Hero: FC<{ view: LandingView }> = ({ view }) => (
       </div>
       <SignupNote view={view} />
       <p class="ld-status">
-        <b>Still in testing.</b> Belay is free and open source, and made for a used Pixel 8. It runs end to end on the Android 17 emulator but hasn't
+        <b>Still in testing.</b> Belay is free and open source, and made for a used Pixel. It runs end to end on the Android 17 emulator but hasn't
         been tried on a real phone yet.
       </p>
     </div>
@@ -309,7 +309,7 @@ const Setup: FC<{ view: LandingView }> = ({ view }) => (
           2
         </span>
         <h3>Set up the phone</h3>
-        <p>Reset a used Pixel 8 and plug it into your computer. The setup kit makes Belay its manager.</p>
+        <p>Reset a used Pixel and plug it into your computer. The setup kit makes Belay its manager.</p>
       </li>
       <li>
         <span class="ld-step-hold ld-step-hold-3" aria-hidden="true">
@@ -370,7 +370,7 @@ const CanSignUp: FC<{ view: LandingView }> = ({ view }) => {
 const Faq: FC<{ view: LandingView }> = ({ view }) => {
   const items: [string, Child][] = [
     ["Is it ready to use?", <p>Not for your kid yet. Until someone checks it on a real Pixel, your first Belay phone is a test phone. The guide has the checklists.</p>],
-    ["Which phones does it work on?", <p>A used Pixel 8 on Android 17. Belay refuses anything older than Android 12, and only Android 17 has been checked so far.</p>],
+    ["Which phones does it work on?", <p>A Pixel on Android 17 that still gets Google's updates. Belay refuses anything older than Android 12, and only Android 17 has been checked so far.</p>],
     [
       "Does Belay read my kid's messages?",
       <p>

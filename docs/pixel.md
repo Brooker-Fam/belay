@@ -1,11 +1,16 @@
-# The Pixel 8
+# The Pixel
 
-Belay targets a used Pixel 8 on Android 17. Google supports the Pixel 8 with updates
-until October 2030. Before your kid has it, [pixel-day.md](pixel-day.md) runs every Pixel
-checklist on it, in order, from a factory-fresh phone.
+Belay targets a Pixel on Android 17 that still gets Google's updates. Before your kid has
+it, [pixel-day.md](pixel-day.md) runs every Pixel checklist on it, in order, from a
+factory-fresh phone.
 
-## Buying a used one
+## Choosing one
 
+- **Years of Google updates left.** Google updates the Pixel 8 and later for 7 years from the
+  month the Google Store in the US first sold them: a Pixel 9 until August 2031, a Pixel 10
+  until August 2032, a Pixel 11 until August 2033. Check the model's end date before you buy
+  ([Google's page](https://support.google.com/pixelphone/answer/4457705), and
+  [each model's month](https://support.google.com/pixelphone/answer/15738422)).
 - **The seller must remove their Google account** before handing it over, and ideally
   factory reset it in front of you. Otherwise factory reset protection asks for their
   account after any reset, and the phone is useless.

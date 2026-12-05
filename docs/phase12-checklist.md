@@ -1,4 +1,4 @@
-# Phase 12 checklist: caregivers on the Pixel 8
+# Phase 12 checklist: caregivers on the Pixel
 
 The server's side is tested in CI: every capability on and off, every refusal (another phone, a
 choice a parent didn't make, ended or expired access, a used link, a form without its CSRF token

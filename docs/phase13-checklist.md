@@ -1,4 +1,4 @@
-# Phase 13 checklist: mobile data on the Pixel 8
+# Phase 13 checklist: mobile data on the Pixel
 
 CI proves the debug build's side on the Android 17 emulator: a Wi-Fi-only app reaches Android's
 list for Belay (`getMeteredDataDisabledPackages`) and the report, the phone app never does, an
@@ -8,7 +8,7 @@ the server's `wifi-only` reaches Android's admin dump (`meteredDisabledPackages=
 `--remove` empties it, and `mobile-data --measure on` gets a day to the server
 (`ci-emulator-test.sh`). Only a real phone shows an app actually losing mobile data, what the kid
 sees, a hotspot, Wi-Fi marked metered, real byte counts, and the battery. This checklist is for
-the real Pixel 8 with the **release** build and a real SIM with mobile data.
+the real Pixel with the **release** build and a real SIM with mobile data.
 [platform-notes.md](platform-notes.md) Q1 to Q9 say what each step expects, as read in AOSP.
 
 Use made-up apps where you can (any free video app the family doesn't use will do), a made-up kid

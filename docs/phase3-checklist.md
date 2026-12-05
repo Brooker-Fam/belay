@@ -1,11 +1,11 @@
-# Phase 3 checklist: screen time on the Pixel 8
+# Phase 3 checklist: screen time on the Pixel
 
 CI proves the phone's side on the Android 17 emulator: opening the fixture app shows up in
 Belay's count, a 0-minute limit suspends it and removing it lets it run, a schedule on now
 suspends it but not Belay or the dialer, usage reaches the server, `lock-now` turns the screen
 off and is reported done, turning usage access off and on is noticed by itself, and network
 logging turns Android's logging on and off and gets an app's lookup to the server. This
-checklist is for the real Pixel 8 with the **release** build: what only a real phone, a real
+checklist is for the real Pixel with the **release** build: what only a real phone, a real
 kid's apps and a night of Doze can show. Do [phase2-checklist.md](phase2-checklist.md) first.
 
 Record what you see in the table at the end. Write Android's and Belay's words word for word.

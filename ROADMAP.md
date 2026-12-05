@@ -11,14 +11,14 @@ inventory and change detection, kept on the phone), `provision.sh` / `unprovisio
 the platform notes, and CI that provisions it on the Android 17 emulator. Verified on the
 Android 17 emulator (two images).
 
-**Still open:** [docs/phase0-checklist.md](docs/phase0-checklist.md) on the Pixel 8. If an
+**Still open:** [docs/phase0-checklist.md](docs/phase0-checklist.md) on the Pixel. If an
 adb-provisioned device owner is blocked on the real phone, the plan changes.
 
 ## Phase 1: foundation and monitoring, no blocking (built)
 
 Built as described below, and checked end to end on the Android 17 emulator against a
 real server in CI. **Still open:** [docs/phase1-checklist.md](docs/phase1-checklist.md) on
-the Pixel 8, over cellular, with Claude.
+the Pixel, over cellular, with Claude.
 
 The plumbing and the AI interface. **Not safe to hand to a kid:** they could still reset
 the phone from Settings, install anything, or browse anything.
@@ -64,7 +64,7 @@ example. One family per server.
 Built, and on `main`. CI runs it end to end on the Android 17 emulator against a real server
 (both images): a new app is suspended on install, approved from the server and unsuspended
 within seconds, then blocked. **Still open:** [docs/phase2-checklist.md](docs/phase2-checklist.md)
-on the Pixel 8: Private DNS, Chrome's settings, the hardening locks and reset protection only
+on the Pixel: Private DNS, Chrome's settings, the hardening locks and reset protection only
 work on the real phone with a release build.
 
 The contract is in [docs/protocol.md](docs/protocol.md) (Policy, long-poll, requests,
@@ -288,7 +288,7 @@ on the Pixel, including the emergency card while paused.
 Built ([docs/setup-kit.md](docs/setup-kit.md)): `provision.sh`'s steps are a plan,
 `android/scripts/provision-plan.json`, run by lib.sh and by the kit, both held to the same
 fixtures; the kit's container, page and command-line runner; CI's informational emulator job with
-the kit's runner. **Still open:** a factory-fresh Pixel 8 with desktop Chrome on Linux, macOS and
+the kit's runner. **Still open:** a factory-fresh Pixel with desktop Chrome on Linux, macOS and
 Windows (and Windows' USB driver).
 
 - A setup kit on the parent's computer that makes the key, builds and signs the APK, and provisions

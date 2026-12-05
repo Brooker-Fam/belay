@@ -1,12 +1,12 @@
 # The emulator
 
-Develop on the Android 17 emulator; prove things on the real Pixel 8, with its checklists in
+Develop on the Android 17 emulator; prove things on the real Pixel, with its checklists in
 the order of [pixel-day.md](pixel-day.md), from [phase0-checklist.md](phase0-checklist.md) on.
 
 ## The image
 
 Use **`system-images;android-37.0;google_apis;x86_64`** (or `arm64-v8a` on an Apple
-silicon Mac). It's the newest Android 17 image with 4 KB memory pages, like the Pixel 8:
+silicon Mac). It's the newest Android 17 image with 4 KB memory pages, like most Pixels:
 37.1 and 37.2 only come as 16 KB-page images (`_ps16k`).
 
 - *Google APIs* has no Play Store, so Play Protect never interrupts. CI uses it, and the

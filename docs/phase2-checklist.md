@@ -1,4 +1,4 @@
-# Phase 2 checklist: is the Pixel 8 safe to hand over?
+# Phase 2 checklist: is the Pixel safe to hand over?
 
 Phase 2 is the milestone where the phone can go to the kid: new apps wait for a parent,
 the web is filtered, and the settings that undo Belay are locked. CI proves the rules on
