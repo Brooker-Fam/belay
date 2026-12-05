@@ -314,5 +314,7 @@ describe("the route up the wall", () => {
     const name = /<p class="ld-game-intro">\s*(\w+) climbs\. You hold the rope\./.exec(html)?.[1] ?? "";
     expect(KID_NAMES).toContain(name);
     expect(html).toContain('data-scene="');
+    // Cropped before the climb (landing.css, landing.js), the wall keeps its bottom, where the people are.
+    expect(html).toContain('preserveAspectRatio="xMidYMax slice"');
   });
 });

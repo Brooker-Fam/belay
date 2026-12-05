@@ -82,6 +82,7 @@ export const Game: FC<{ route: Route }> = ({ route }) => {
           <svg
             class="ld-scene"
             viewBox={`0 0 ${STAGE.width} ${STAGE.height}`}
+            preserveAspectRatio="xMidYMax slice"
             role="img"
             aria-label={`A drawn climbing wall. ${kid.name}, a kid in a ${helmetWords[kid.look.helmet] ?? ""} helmet, is ready to climb a route of ${route.tape} holds, numbered 1 to ${route.holds.length}. Their grown-up holds the rope at the bottom, and a dog watches.`}
           >

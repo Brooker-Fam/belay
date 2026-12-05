@@ -253,6 +253,12 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* The wall starts cropped to its bottom, where the people are, and opens out when the climb
+   starts (landing.js). Without the script it's whole. */
+.ld-js .ld-stage:not(.is-open) {
+  aspect-ratio: 4 / 3;
+}
+
 .ld-scene {
   display: block;
   width: 100%;
