@@ -4,8 +4,9 @@
  * checked here as well as in the callers:
  *
  * - The mode, the interval and hours, the provider, keep_on, the places and lost mode are a
- *   parent's alone (the parent page, or the server's CLI acting as one). They decide what is
- *   collected, so an AI app can't change them, and can't propose to either.
+ *   parent's alone (the parent page, the server's CLI acting as one, or a parent approving an AI
+ *   app's proposal, family/parts/location.ts). They decide what is collected, so an AI app never
+ *   changes them itself.
  * - A check (locate_now) is a person's, or an AI app's with the location scope on (the caller
  *   checks the scope), and only while the phone takes checks: on demand or periodic. The kid gets
  *   a notice for every one, naming the AI app when one asked.
@@ -33,7 +34,7 @@ import {
 
 /** The types already say so; this keeps it true at run time too. */
 function onlyPeople(who: { kind: string }): void {
-  if (who.kind === "ai") throw new Error("Only a parent changes where the phone shares its location: an AI app can't, not even as a proposal");
+  if (who.kind === "ai") throw new Error("Only a parent changes where the phone shares its location: an AI app only proposes it");
 }
 
 export interface LocationChange {

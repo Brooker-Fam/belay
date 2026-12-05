@@ -631,6 +631,15 @@ const TOOL_ARGS: Record<string, (ids: Ids) => Record<string, unknown>> = {
   change_screen_time: (ids) => ({ change: { limits: [{ packages: [ids.package], minutes: 60 }] }, reason: "A daily cap." }),
   change_calls: () => ({ change: { quiet: true }, reason: "Quiet at bedtime." }),
   change_wifi_only: (ids) => ({ change: { add: [ids.package] }, reason: "It uses most of the data plan." }),
+  change_web_filter: () => ({ change: { block_sites: ["example.com"] }, reason: "A site the parent named." }),
+  change_phone: (ids) => ({ change: { clear_before_install: [ids.package] }, reason: "It isn't on the phone." }),
+  change_texts: () => ({ change: { on: true }, reason: "The parent asked." }),
+  change_location: () => ({ change: { share: "on_demand" }, reason: "The parent asked." }),
+  answer_request: (ids) => ({ request: ids.request, answer: "yes", words: null, reason: "The parent said yes." }),
+  change_caregivers: (ids) => ({ action: "add", name: "Grandma", phones: [ids.phoneName, ids.device], may: ["status"], until: "2026-11-20T18:00", reason: "Visiting." }),
+  change_family: () => ({ change: { silent_hours: 12 }, reason: "The parent asked." }),
+  change_stages: (ids) => ({ action: "delete", stage: ids.stage, reason: "The parent asked." }),
+  open_parent_page: () => ({ page: "hardening" }),
 };
 
 /** Every tool, given the other family's phone by its name and by its id, and the viewer's own phone with the other's app; every prompt alike. */

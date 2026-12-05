@@ -14,8 +14,8 @@
  * name for a contact: the kid sees the name.
  *
  * Turning calls on or off, recording them (`log`) and the private numbers are neither too: they
- * decide what Belay collects, so they're a parent's alone, never an AI app's, not even as a
- * proposal (`collection`).
+ * decide what Belay collects, so they're a parent's alone: an AI app proposes them only as calls'
+ * settings (family/parts/calls.ts), never in a change to the rules (`collection`).
  */
 import type { CallAction, CallMode, CallRules, ContactData, Outgoing } from "./store.js";
 

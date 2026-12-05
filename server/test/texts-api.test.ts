@@ -84,7 +84,7 @@ describe("the policy's texts", () => {
     expect(() => setTexts(ctx(), phone.deviceId, { tier: 4 }, parent)).toThrow("Choose what Belay sends: who and when, alerts, or alerts with the message.");
   });
 
-  it("is a parent's alone: never an AI app's or a caregiver's, not even as a proposal", async () => {
+  it("is a parent's alone: never an AI app's itself (it only proposes) or a caregiver's", async () => {
     const { phone, ctx, sam } = await family();
     const ai = { kind: "ai", parentId: sam.parent.id, clientName: "Claude" } as unknown as { kind: "parent"; parentId: string };
     expect(() => setTexts(ctx(), phone.deviceId, { enabled: true }, ai)).toThrow("Only a parent turns texts on or off");

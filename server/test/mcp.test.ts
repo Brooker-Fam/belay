@@ -83,8 +83,11 @@ describe("the MCP server", () => {
       const name = AI_SCOPES[scope].split(":")[0] ?? scope;
       expect(OFF_BY_DEFAULT.includes(scope) ? off : on, scope).toContain(name);
     }
-    // Phase 5: a contact's name it proposes is the one way its words reach the kid, and only once a parent approves.
-    expect(instructions).toContain("Your words reach the kid's phone only as the name of a contact you propose, once a parent approves it");
+    // Its words reach the kid only once a parent approves them, as the Approve card shows them.
+    expect(instructions).toContain("Your words reach the kid's phone only as a parent approves them, as the card shows");
+    // And what's a parent's alone, it never proposes: it shows the way there.
+    expect(instructions).toContain("never yours, even as a proposal: what AI apps and the chat may read");
+    expect(instructions).toContain("open_parent_page shows the parent the way there.");
     expect(instructions).toContain("whatever a contact's can_text says, texting works with anyone but a blocked number");
     expect(instructions).toContain("(a schedule that locks the screen is always a proposal)");
     expect(instructions).toContain(`at most ${MAX_PENDING_PROPOSALS} wait per phone`);
@@ -94,13 +97,21 @@ describe("the MCP server", () => {
     expect(instructions.length).toBeLessThan(5_500);
   });
 
-  it("annotates its tools: reads are read-only, blocking, pausing, locking, screen-time and calls changes change the phone, the rest only record", async () => {
+  it("annotates its tools: reads are read-only, the ones that may tighten at once change the phone, the rest only record or propose", async () => {
     const { client } = await family();
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
+      "answer_request",
       "block_app",
       "change_calls",
+      "change_caregivers",
+      "change_family",
+      "change_location",
+      "change_phone",
       "change_screen_time",
+      "change_stages",
+      "change_texts",
+      "change_web_filter",
       "change_wifi_only",
       "get_app_changes",
       "get_calls",
@@ -122,12 +133,15 @@ describe("the MCP server", () => {
       "locate_now",
       "lock_phone",
       "mark_apps_reviewed",
+      "open_parent_page",
       "pause_phone",
       "propose_change",
     ]);
-    const changes = ["block_app", "pause_phone", "lock_phone", "change_screen_time", "change_calls", "change_wifi_only"];
-    // locate_now sends the phone a check (the kid sees a notice), and changes no rule.
-    const writes = ["mark_apps_reviewed", "propose_change", "locate_now", ...changes];
+    const changes = ["block_app", "pause_phone", "lock_phone", "change_screen_time", "change_calls", "change_wifi_only", "change_web_filter", "change_phone", "change_caregivers"];
+    // Only ever proposals: nothing changes until a parent approves.
+    const proposals = ["propose_change", "change_texts", "change_location", "answer_request", "change_family", "change_stages"];
+    // locate_now sends the phone a check (the kid sees a notice), and changes no rule; open_parent_page only shows a button.
+    const writes = ["mark_apps_reviewed", "locate_now", ...proposals, ...changes];
     for (const tool of tools) {
       expect(tool.annotations?.readOnlyHint).toBe(!writes.includes(tool.name));
       expect(tool.annotations?.destructiveHint).toBe(changes.includes(tool.name));
@@ -135,8 +149,10 @@ describe("the MCP server", () => {
     }
     // A client sends every tool's description and schema to its model, every time: they stay compact.
     // Phase 13's two tools (get_mobile_data, change_wifi_only) took it past the 35,000 before them, and
-    // Phase 5's texts' get_text_alerts past the 37,000 before it.
-    expect(JSON.stringify({ tools }).length).toBeLessThan(38_500);
+    // Phase 5's texts' get_text_alerts past the 37,000 before it. The chat's parity with the parent
+    // page (docs/mcp.md, "Every action on the parent page, from the chat") added nine tools and the
+    // settings of three, past the 38,500 before it.
+    expect(JSON.stringify({ tools }).length).toBeLessThan(53_500);
   });
 
   it("list_devices: status, model, patch age, counts, and no ids", async () => {
@@ -280,6 +296,17 @@ describe("AI data scopes", () => {
       ["get_place_events", "location", { device: "Sam's phone" }],
       ["get_calls", "calls", { device: "Sam's phone" }],
       ["get_network_activity", "network", { device: "Sam's phone" }],
+      // The chat's parity with the parent page (docs/mcp.md, "Every action on the parent page, from the chat").
+      ["change_texts", "text_alerts", { device: "Sam's phone", change: { on: true }, reason: "x" }],
+      ["answer_request", "requests", { device: "Sam's phone", request: "request-0001", answer: "yes", words: null, reason: "x" }],
+      ["change_stages", "agreement", { action: "add", stage: "Base camp", reason: "x" }],
+      ["change_screen_time", "agreement", { for_stage: "Base camp", change: { limits: [{ packages: ["*"], minutes: 60 }] }, reason: "x" }],
+      ["change_location", "location", { device: "Sam's phone", change: { lost: { message: "Call home", number: null } }, reason: "x" }],
+      ["change_web_filter", "network", { device: "Sam's phone", change: { network_logging: true }, reason: "x" }],
+      ["change_phone", "apps", { device: "Sam's phone", change: { clear_before_install: ["com.example.chat"] }, reason: "x" }],
+      ["change_phone", "agreement", { device: "Sam's phone", change: { agreement: [{ title: "Phones at dinner", text: "We put them away." }] }, reason: "x" }],
+      ["change_family", "calls", { change: { parent_numbers: [{ name: "Mom", number: "+15555550100" }] }, reason: "x" }],
+      ["change_calls", "calls", { device: "Sam's phone", change: { block_numbers: ["+15555550199"] }, reason: "x" }],
     ];
     for (const [name, scope, args] of needs) {
       const category = AI_SCOPES[scope].split(":")[0] ?? scope;
@@ -382,6 +409,7 @@ describe("the kid's requests over MCP", () => {
     const { json } = await call(client, "list_requests", {});
     expect(json.count).toBe(1);
     expect(json.requests[0]).toEqual({
+      id: "request-0001",
       phone: "Sam's phone",
       status: "waiting for a parent",
       asked: "2026-11-17T09:59:00-05:00",

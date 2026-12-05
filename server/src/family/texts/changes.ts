@@ -1,8 +1,8 @@
 /**
  * Phase 5's texts changes, through family/policy.ts's changePolicy: one transaction, the activity
  * log, and a new policy version when what the phone would see changed. Each is a parent's decision
- * (the parent page, or the server's CLI acting as one), never an AI app's, not even as a proposal,
- * and never a caregiver's:
+ * (the parent page, the server's CLI acting as one, or a parent approving an AI app's proposal,
+ * family/parts/texts.ts), never an AI app's itself, and never a caregiver's:
  * - turning texts on or off, the tier and the self-harm alerts decide what Belay reads and sends:
  *   collection, not a safety tightening;
  * - "This was a mistake" is a parent's note on an alert (it deletes the alert's line, the one
@@ -18,7 +18,7 @@ import type { Tier } from "./words.js";
 /** The types already say so; this keeps it true at run time too. */
 function onlyPeople(who: Person, what: string): void {
   const kind = (who as { kind: string }).kind;
-  if (kind === "ai" || kind === "caregiver" || kind === "phone") throw new Error(`Only a parent ${what}: an AI app can't, and can't propose it`);
+  if (kind === "ai" || kind === "caregiver" || kind === "phone") throw new Error(`Only a parent ${what}: an AI app only proposes it`);
 }
 
 export interface TextsChange {

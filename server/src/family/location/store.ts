@@ -4,8 +4,8 @@
  * the lowest-level writes only: changes to the settings, with who may make them, are in changes.ts,
  * and what the phone sends (POST /api/v1/locations) in fixes.ts.
  *
- * Only a parent changes any of it, on the parent page or the server's CLI: never an AI app, not
- * even as a proposal, since what is collected is a parent's decision.
+ * Only a parent changes any of it, on the parent page, the server's CLI, or by approving an AI
+ * app's proposal (family/parts/location.ts): what is collected is a parent's decision.
  */
 import { randomBytes } from "node:crypto";
 import type { DB } from "../../db.js";

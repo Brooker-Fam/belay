@@ -2,7 +2,9 @@
  * Phase 12 on the parent pages: the Caregivers page (docs/design/phase12-caregivers.md). Mounted
  * inside the parent pages (web/routes.tsx), after the sign-in and CSRF checks, so every form here
  * is a signed-in parent's. Each change goes through family/caregivers/changes.ts, which logs it and
- * gives the phones it touches new policies. Never an AI app's: there's no tool for any of it.
+ * gives the phones it touches new policies. An AI app ends a caregiver's access at once when a
+ * parent asks (it only tightens), and proposes the rest (mcp/caregivers.ts), for a parent to approve
+ * on the Proposals page; a caregiver's new link is only ever made here.
  */
 import type { DB } from "../db.js";
 import { type Context, Hono } from "hono";

@@ -2,7 +2,7 @@
  * Whether a change to screen-time rules tightens or loosens them (docs/design/phase3-screen-time.md,
  * "Tighten or loosen"). An AI app may apply a change only when every part of it tightens;
  * anything else is a proposal for a parent (Phase 2's rule). Turning measuring on or off is
- * neither: it's a parent's choice about collecting, never an AI app's, either way.
+ * neither: it's a parent's choice about collecting, which an AI app only proposes (change_phone).
  *
  * The parts a stage bundles (limits, schedules, exempt apps, self-serve, "can't count",
  * warnings) are compared exactly as the phone's core/screentime/Stages.kt compares two stages,
@@ -106,7 +106,7 @@ export interface Classification {
   none: boolean;
   /** Every part tightens (and something does): an AI app may apply it. */
   onlyTightens: boolean;
-  /** It turns measuring on or off: a parent's choice, never an AI app's, in either direction. */
+  /** It turns measuring on or off: a parent's choice, in either direction (an AI app proposes it with change_phone). */
   collection: boolean;
   /** "loosens" when any part does, "tightens" when every part does, else "neither"; "none" for no change. */
   effect: Effect | "none";

@@ -133,7 +133,7 @@ export function registerNetworkTools(server: McpServer, deps: Deps, caller: Call
         to: last,
         days_follow: `the phone's own time zone (${zone})`,
         network_logging: !s?.enabled
-          ? "off: the phone notes nothing now, so newer days aren't here. Only a parent turns it on."
+          ? "off: the phone notes nothing now, so newer days aren't here. Only a parent turns it on; change_web_filter can propose it."
           : report?.paused
             ? "on, but Android paused it: another user or profile is on the phone, so the phone notes nothing until it's gone."
             : "on",

@@ -191,7 +191,7 @@ const SharingForm: FC<{ view: View; device: DeviceView; settings: LocationSettin
       </p>
       <p class="muted small">
         The kid always sees what's shared, how often, and every check, on Belay's screen; Android shows "Your organization allows Belay to access your
-        location". Only a parent changes any of this: AI apps can't, and can't propose it.
+        location". Only a parent changes any of this: AI apps only propose it, for you to approve.
       </p>
       <div>
         <button type="submit">Save</button>

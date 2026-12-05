@@ -1,9 +1,9 @@
 /**
  * Phase 13's mobile data changes, through family/policy.ts's changePolicy: one transaction, the
  * activity log, and a new policy version for the phone.
- * - The measuring switch is a parent's alone (the parent page, or the server's CLI acting as one):
- *   collecting more is a privacy choice, not a safety tightening, so an AI app can't turn it on or
- *   off, and can't propose it.
+ * - The measuring switch is a parent's alone (the parent page, the server's CLI acting as one, or
+ *   a parent approving an AI app's proposal, family/parts/phone.ts): collecting more is a privacy
+ *   choice, not a safety tightening, so an AI app never turns it on or off itself.
  * - The Wi-Fi-only apps: adding an app tightens, so an AI app may (when the parent asks), but only
  *   an app the phone has reported; taking one off loosens, so it's a person's, or a parent
  *   approving an AI app's proposal (family/proposals.ts). Nobody adds an app the phone never
@@ -24,7 +24,7 @@ export interface WifiOnlyPatch {
 
 /** The types already say so; these keep it true at run time too. */
 function onlyPeople(who: Changer, what: string): void {
-  if (who.kind === "ai") throw new Error(`Only a parent ${what}: an AI app can't, and can't propose it`);
+  if (who.kind === "ai") throw new Error(`Only a parent ${what}: an AI app only proposes it`);
 }
 
 /** Turns measuring mobile data on or off for the phone. `already`: it was that way, and nothing changed. */

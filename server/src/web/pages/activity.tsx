@@ -44,11 +44,31 @@ function caregiverWords(d: Record<string, unknown>): { name: string; phones: str
 
 const str = (v: unknown): string => (typeof v === "string" || typeof v === "number" ? String(v) : "");
 
+/** What each of the newer tools changes, after "a change to" (mcp/parts.ts). */
+const TOOL_SUBJECTS: Record<string, string> = {
+  change_web_filter: "the web filter",
+  change_phone: "the phone's settings",
+  change_texts: "texts",
+  change_location: "location",
+  change_caregivers: "caregivers",
+  answer_request: "an answer to the kid",
+  change_stages: "the stages",
+  change_family: "the family's settings",
+};
+
 /** What an AI app tried that the server refused (mcp/limits.ts's aiRefused), after "it tried". */
 function refusedWords(tool: string, why: string): string {
   if (tool === "change_screen_time") {
     if (why === "apps") return "to change screen time with apps while AI access to apps is off";
     return why === "short_schedule" ? `to add or change a schedule shorter than ${AI_MIN_SCHEDULE_MINUTES} minutes` : "a change to screen time that Belay doesn't allow an AI app";
+  }
+  const subject = TOOL_SUBJECTS[tool];
+  if (subject) {
+    if (why === "category") return `a change to ${subject} while AI access to what it needs is off`;
+    if (why === "apps") return `a change to ${subject} with apps while AI access to apps is off`;
+    if (why === "numbers") return `a change to ${subject} with phone numbers while AI access to calls is off`;
+    if (why === "parents_only") return `a change to ${subject} that only a parent makes, on the parent page`;
+    return `a change to ${subject} that Belay doesn't allow an AI app`;
   }
   switch (why) {
     case "numbers":

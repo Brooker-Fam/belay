@@ -1,6 +1,7 @@
 /**
- * What AI apps propose that would loosen a rule (docs/protocol.md: "anything that loosens is
- * only a proposal until a parent approves it on the parent page"). Approving applies the
+ * What AI apps propose for a parent to approve: whatever would loosen a rule (docs/protocol.md:
+ * "anything that loosens is only a proposal until a parent approves it on the parent page"),
+ * collect more, give someone access, answer the kid or change a setting. Approving applies the
  * change in the approving parent's name; rejecting changes nothing.
  *
  * There is no kind of proposal for hardening (factory reset, debugging, reset protection) or

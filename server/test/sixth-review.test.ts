@@ -187,6 +187,43 @@ const WRITE_CALLS: { tool: string; args: (app: string) => Record<string, unknown
   { tool: "change_screen_time", args: (app) => ({ change: { schedules: [{ kind: "bedtime", start: "21:00", end: "07:00", allow: [app] }] }, reason: "Bedtime." }) },
   { tool: "change_screen_time", args: () => ({ change: { limits: [{ id: "l-homework", name: "Belay's name" }] }, reason: "Its apps' names." }) },
   { tool: "locate_now", args: () => ({}) },
+  // The chat's parity with the parent page (docs/mcp.md, "Every action on the parent page, from the chat").
+  { tool: "change_phone", args: (app) => ({ change: { clear_before_install: [app] }, reason: "It isn't on the phone." }) },
+  { tool: "change_texts", args: () => ({ change: { on: true }, reason: "The parent asked." }) },
+  { tool: "answer_request", args: () => ({ request: "request-0001", answer: "no", words: null, reason: "Not now." }) },
+  { tool: "change_stages", args: () => ({ action: "change", stage: "Stage 1", how: "Fewer apps.", reason: "The parent asked." }) },
+  { tool: "change_screen_time", args: () => ({ change: { stage: "Stage 2" }, reason: "Ready for more." }) },
+  {
+    tool: "change_web_filter",
+    args: () => ({ change: { block_sites: ["example.com"] }, reason: "The parent asked." }),
+    keys: { phone: "The phone", status: "Its rules", changes: "Its rules", what_happens: "about the answer", reminder: "about the answer" },
+  },
+  {
+    tool: "change_phone",
+    args: () => ({ change: { locks: { add_user: true } }, reason: "The parent asked." }),
+    keys: { phone: "The phone", status: "Its rules", changes: "Its rules", what_happens: "about the answer", reminder: "about the answer" },
+  },
+  {
+    tool: "change_location",
+    args: () => ({ change: { share: "on_demand" }, reason: "The parent asked." }),
+    keys: { phone: "The phone", status: "Location's", why: "about the answer", changes: "Location's", where: "about the answer", reminder: "about the answer" },
+  },
+  // An AI app reads nothing about caregivers or the family's own settings: these answers only say back what was asked.
+  {
+    tool: "change_caregivers",
+    args: () => ({ action: "add", name: "Grandma", phones: ["Alex's phone"], may: ["status"], until: "2026-11-20T18:00", reason: "Visiting." }),
+    keys: { about: "about the answer", status: "about the answer", why: "about the answer", changes: "about the answer", where: "about the answer", reminder: "about the answer" },
+  },
+  {
+    tool: "change_caregivers",
+    args: () => ({ action: "end", name: "Grandma", reason: "The visit's over." }),
+    keys: { status: "about the answer", untrusted: "about the answer", what_happens: "about the answer", reminder: "about the answer" },
+  },
+  {
+    tool: "change_family",
+    args: () => ({ change: { silent_hours: 12 }, reason: "The parent asked." }),
+    keys: { about: "about the answer", status: "about the answer", why: "about the answer", changes: "about the answer", where: "about the answer", reminder: "about the answer" },
+  },
   {
     tool: "pause_phone",
     args: () => ({ minutes: 30 }),
@@ -231,10 +268,13 @@ describe("G4: what an AI app reads with every category off is what the kid's pho
     // A parent's limit on an app, with a name of their own: an AI app with Apps off sees it as "Homework" on 1 app.
     const homework = { id: "l-homework", name: "Homework", packages: ["com.example.video"], minutes: 60, by_day: null };
     setPhoneRules({ db: t.db, now: t.now() }, phone.deviceId, { ...NO_RULES, limits: [homework] }, { kind: "parent", parentId });
-    const writes = (await client.listTools()).tools.filter((tool) => tool.annotations?.readOnlyHint !== true).map((tool) => tool.name);
+    const tools = (await client.listTools()).tools;
+    const writes = tools.filter((tool) => tool.annotations?.readOnlyHint !== true).map((tool) => tool.name);
     expect([...new Set(WRITE_CALLS.map((w) => w.tool))].sort()).toEqual(writes.sort());
+    // The family's tools (caregivers, stages, its settings) take no phone.
+    const takesPhone = new Set(tools.filter((tool) => "device" in ((tool.inputSchema as { properties?: object }).properties ?? {})).map((tool) => tool.name));
     for (const w of WRITE_CALLS) {
-      const at = (app: string) => call(w.tool, { device: "Alex's phone", ...w.args(app) });
+      const at = (app: string) => call(w.tool, { ...(takesPhone.has(w.tool) ? { device: "Alex's phone" } : {}), ...w.args(app) });
       const answer = await at("com.example.video");
       for (const label of ["Video Tube", "Secret Diary"]) expect(answer.text, `${w.tool} ${JSON.stringify(w.args("com.example.video"))}`).not.toContain(label);
       if (!w.keys) {

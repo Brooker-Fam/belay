@@ -2,10 +2,12 @@
  * Phase 4 over MCP (docs/design/phase4-location.md, "MCP"): get_location, locate_now and
  * get_place_events, all under the `location` scope, which is off for every family until a parent
  * turns it on. While it's off, an AI app sees that a phone has location on (get_policy says so),
- * never a fix or a place event. No tool changes the mode, the places, keep_on or lost mode: those
- * are a parent's, on the parent page. The places' names are the family's words: they're under
- * `untrusted`, and so is every sentence that holds one. Every call is in the activity log; a check
- * is a command the kid's phone shows a notice for, naming the AI app.
+ * never a fix or a place event. change_location proposes a change to how the phone shares where it
+ * is, keeping location on, the places or lost mode: each decides what Belay collects, so each is a
+ * parent's to approve (mcp/parts.ts), never applied by an AI app; the places and lost mode's words
+ * need the scope. The places' names are the family's words: they're under `untrusted`, and so is
+ * every sentence that holds one. Every call is in the activity log; a check is a command the kid's
+ * phone shows a notice for, naming the AI app.
  */
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -17,13 +19,16 @@ import { type DeviceRow, findDeviceByName, listDevices } from "../family/devices
 import { locateNow } from "../family/location/changes.js";
 import { describeFix, distanceWords } from "../family/location/describe.js";
 import { checkOutcome, latestFix, listPlaceEvents } from "../family/location/fixes.js";
-import { type FixView, type LocationSettings, listPlaces, locationSettings } from "../family/location/store.js";
+import { DEFAULT_LOCATION, type FixView, LOCATION_LIMITS, type LocationSettings, listPlaces, locationSettings } from "../family/location/store.js";
+import { placeProblem } from "../family/location/changes.js";
+import type { LocationPart } from "../family/parts/location.js";
 import { type Changer, type PolicyContext, RuleRefused } from "../family/policy.js";
 import { AI_PER_HOUR } from "../ratelimit.js";
 import { AI_SCOPES, getSettings } from "../settings.js";
 import { oneLine } from "../text.js";
 import { durations, formatAgo, isoInZone, parseWhen } from "../time.js";
 import { aiCounted, aiLimited } from "./limits.js";
+import { PROPOSE, applyOrPropose, refusedBy } from "./parts.js";
 import type { Caller } from "./server.js";
 
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
@@ -32,6 +37,15 @@ const result = (value: unknown): CallToolResult => ({ content: [{ type: "text", 
 const refusal = (message: string): CallToolResult => ({ content: [{ type: "text", text: message }], isError: true });
 
 const deviceParam = z.string().min(1).max(100).describe("The phone's name, as list_devices shows it");
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "a time like 08:00");
+const notify = z.array(z.enum(["arrive", "leave"])).max(2);
+const placeInput = z.strictObject({
+  name: z.string().min(1).max(LOCATION_LIMITS.placeName),
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
+  radius_m: z.int().min(LOCATION_LIMITS.minRadius).max(LOCATION_LIMITS.maxRadius).optional(),
+  notify: notify.optional().describe("Tell the parents"),
+});
 
 /** The most days get_place_events reads at once. */
 const MAX_DAYS = 92;
@@ -65,12 +79,8 @@ export function registerLocationTools(server: McpServer, deps: Deps, caller: Cal
   });
   const tz = () => getSettings(db).timezone;
   const iso = (ms: number | null | undefined) => (ms == null ? null : isoInZone(ms, tz()));
-  const scopeOff = (): CallToolResult | null =>
-    getSettings(db).aiScopes.location
-      ? null
-      : refusal(
-          `A parent turned off AI access to location in Belay's settings (it starts off), so this isn't available. You can still see whether a phone has location on, with get_policy. To change it, a parent ticks "${AI_SCOPES.location.split(":")[0] ?? "Location"}" in Settings.`,
-        );
+  const offWords = `A parent turned off AI access to location in Belay's settings (it starts off), so this isn't available. You can still see whether a phone has location on, with get_policy. To change it, a parent ticks "${AI_SCOPES.location.split(":")[0] ?? "Location"}" in Settings.`;
+  const scopeOff = (): CallToolResult | null => (getSettings(db).aiScopes.location ? null : refusal(offWords));
   const logRead = (what: string, deviceId: string) => {
     audit(db, deps.now(), ai, "ai.read", { deviceId, detail: { what } });
   };
@@ -150,7 +160,7 @@ export function registerLocationTools(server: McpServer, deps: Deps, caller: Cal
       if (row.revoked_at !== null) return refusal(`${row.name} is disconnected, so it can't answer.`);
       const s = locationSettings(db, row.id);
       if (!s || s.mode === "off") {
-        return refusal(`Location is off for ${row.name}, so it doesn't answer a check. Only a parent turns it on, on the phone's Location page; you can't, and can't propose it.`);
+        return refusal(`Location is off for ${row.name}, so it doesn't answer a check. Only a parent turns it on; change_location can propose it.`);
       }
       const limited = aiLimited(deps, caller, "locate_now", row);
       if (limited) return limited;
@@ -238,6 +248,78 @@ export function registerLocationTools(server: McpServer, deps: Deps, caller: Cal
         events: events.map((e) => ({ when: iso(e.at), event: e.kind === "arrived" ? "arrived" : "left", untrusted: { place: e.placeName } })),
         ...(events.length === 0 ? { note: s?.mode === "periodic" ? "No arrivals or departures in that time." : "Arrivals and departures need the phone to share where it is periodically." } : {}),
       });
+    },
+  );
+
+  // ── change_location ────────────────────────────────────────────────
+
+  server.registerTool(
+    "change_location",
+    {
+      title: "Change location",
+      description:
+        "Proposes, for a parent to approve, how a phone shares where it is (on_demand: when a parent checks), and with the Location category, the places and lost mode. Never at once: what Belay collects is a parent's choice.",
+      inputSchema: {
+        device: deviceParam,
+        change: z.strictObject({
+          share: z.enum(["off", "on_demand", "periodic"]).optional(),
+          every_minutes: z.int().min(LOCATION_LIMITS.minEvery).max(LOCATION_LIMITS.maxEvery).optional(),
+          hours: z.strictObject({ start: hhmm, end: hhmm }).nullable().optional().describe("Periodic only then; null: all day"),
+          provider: z.enum(["gps", "fused"]).optional(),
+          fallback: z.boolean().optional().describe("Combined provider when GPS fails"),
+          keep_on: z.boolean().optional(),
+          places: z.array(placeInput).max(LOCATION_LIMITS.maxPlaces).optional().describe("Add, or change by name"),
+          remove_places: z.array(z.string().min(1).max(LOCATION_LIMITS.placeName)).max(LOCATION_LIMITS.maxPlaces).optional(),
+          lost: z
+            .strictObject({ message: z.string().min(1).max(LOCATION_LIMITS.lostMessage), number: z.string().min(1).max(LOCATION_LIMITS.lostNumber).nullable() })
+            .nullable()
+            .optional()
+            .describe("Lost mode's lock screen; null: off"),
+        }),
+        reason: z.string().min(1).max(1000).describe("Why, for the parent"),
+      },
+      annotations: PROPOSE,
+    },
+    ({ device, change, reason }) => {
+      const row = phone(device);
+      if (isRefusal(row)) return row;
+      // Before anything looks at the phone's places or lost mode: the same answer whatever they are.
+      const needsScope = !!(change.places?.length || change.remove_places?.length || change.lost);
+      if (needsScope && scopeOff()) return refusedBy(deps, caller, "change_location", row.id, "category", offWords);
+      if (row.revoked_at !== null) return refusal(`${row.name} is disconnected, so Belay can't change anything on it.`);
+      const s = locationSettings(db, row.id) ?? { ...DEFAULT_LOCATION, changedAt: 0 };
+      const parts: LocationPart[] = [];
+      if (change.share !== undefined) parts.push({ what: "mode", from: s.mode, to: change.share });
+      if (change.every_minutes !== undefined) parts.push({ what: "every", from: s.everyMinutes, to: change.every_minutes });
+      if (change.hours !== undefined) parts.push({ what: "hours", from: s.hours, to: change.hours });
+      if (change.provider !== undefined) parts.push({ what: "provider", from: s.provider, to: change.provider });
+      if (change.fallback !== undefined) parts.push({ what: "fallback", from: s.fallbackFused, to: change.fallback });
+      if (change.keep_on !== undefined) parts.push({ what: "keep_on", from: s.keepOn, to: change.keep_on });
+      const places = listPlaces(db, row.id);
+      const placeNow = (name: string) => {
+        const p = places.find((x) => x.name.toLowerCase() === oneLine(name, LOCATION_LIMITS.placeName).toLowerCase());
+        return p ? { name: p.name, lat: p.lat, lng: p.lng, radius_m: p.radiusM, notify: [...p.notify].sort() } : null;
+      };
+      for (const input of change.places ?? []) {
+        const was = placeNow(input.name);
+        const lat = input.lat ?? was?.lat;
+        const lng = input.lng ?? was?.lng;
+        if (lat === undefined || lng === undefined) return refusal(`Nothing changed: a new place needs its center, lat and lng, like 40.10000 and -73.20000.`);
+        const to = { name: oneLine(input.name, LOCATION_LIMITS.placeName), lat, lng, radius_m: input.radius_m ?? was?.radius_m ?? 150, notify: [...new Set(input.notify ?? was?.notify ?? [])].sort() };
+        const problem = placeProblem({ name: to.name, lat: to.lat, lng: to.lng, radiusM: to.radius_m, notify: to.notify });
+        if (problem) return refusal(`Nothing changed. ${problem}`);
+        parts.push({ what: "place", name: was?.name ?? to.name, from: was, to });
+      }
+      for (const name of new Set(change.remove_places)) {
+        const was = placeNow(name);
+        if (!was) return refusal(`Nothing changed: ${row.name} has no place called ${oneLine(name, LOCATION_LIMITS.placeName)}. get_location lists them.`);
+        parts.push({ what: "place", name: was.name, from: was, to: null });
+      }
+      if (change.lost !== undefined) {
+        parts.push({ what: "lost", from: s.lost ? { message: s.lost.message, number: s.lost.number } : null, to: change.lost && { message: oneLine(change.lost.message, LOCATION_LIMITS.lostMessage), number: change.lost.number?.trim() || null } });
+      }
+      if (!parts.length) return refusal("Nothing to change: say what to change.");
+      return applyOrPropose(deps, caller, { tool: "change_location", kind: "location", phone: row, parts, reason });
     },
   );
 }

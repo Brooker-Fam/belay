@@ -53,24 +53,35 @@ export function aiCounted(deps: Deps, caller: Caller, action: AiAction, deviceId
 }
 
 /** The tools whose refusals the activity log keeps (aiRefused). */
-export type RefusingTool = "change_calls" | "change_screen_time";
+export type RefusingTool =
+  | "change_calls"
+  | "change_screen_time"
+  | "change_web_filter"
+  | "change_phone"
+  | "change_texts"
+  | "change_location"
+  | "change_caregivers"
+  | "answer_request"
+  | "change_stages"
+  | "change_family";
 
 /**
  * Why the server refused an AI app's change, for the activity log (web/pages/activity.tsx words
  * each): it named phone numbers while a parent keeps calls from AI apps (`numbers`), or apps while
- * a parent keeps apps from them (`apps`), it was a parent's alone (`parents_only`), it was about
- * who may text, which Belay doesn't decide (`texts`: Google Messages is the texting app), a
- * schedule was too short (`short_schedule`), or
- * anything else Belay doesn't allow it (`other`).
+ * a parent keeps apps from them (`apps`), it needed another category a parent keeps from AI apps
+ * (`category`), it was a parent's alone (`parents_only`), it was about who may text, which Belay
+ * doesn't decide (`texts`: Google Messages is the texting app), a schedule was too short
+ * (`short_schedule`), or anything else Belay doesn't allow it (`other`).
  */
-export type RefusedWhy = "numbers" | "apps" | "parents_only" | "texts" | "short_schedule" | "other";
+export type RefusedWhy = "numbers" | "apps" | "category" | "parents_only" | "texts" | "short_schedule" | "other";
 
 /**
  * Puts an AI app's refused change in the activity log (`ai.refused`), so a parent sees what it
- * tried: once an hour per connection, phone, tool and reason, however often it tries, like
- * ai.limited. The entry names no number, contact, app or rule: only the tool and the kind of reason.
+ * tried: once an hour per connection, phone (or the family, `deviceId` null), tool and reason,
+ * however often it tries, like ai.limited. The entry names no number, contact, app or rule: only
+ * the tool and the kind of reason.
  */
-export function aiRefused(deps: Deps, caller: Caller, tool: RefusingTool, deviceId: string, why: RefusedWhy): void {
-  if (!deps.limits.aiRefusedLog.hit(`${key(caller, deviceId)} ${tool} ${why}`).ok) return;
+export function aiRefused(deps: Deps, caller: Caller, tool: RefusingTool, deviceId: string | null, why: RefusedWhy): void {
+  if (!deps.limits.aiRefusedLog.hit(`${key(caller, deviceId ?? "family")} ${tool} ${why}`).ok) return;
   audit(caller.db, deps.now(), { kind: "ai", parentId: caller.parentId, clientName: caller.clientName }, "ai.refused", { deviceId, detail: { tool, why } });
 }

@@ -1,8 +1,8 @@
 /**
  * Phase 3's network logging changes, through family/policy.ts's changePolicy: one transaction, the
  * activity log, and a new policy version for the phone. Each is a parent's decision: the parent
- * page, or the server's CLI acting as one. An AI app can't make one, in either direction, and
- * can't propose one either:
+ * page, the server's CLI acting as one, or a parent approving an AI app's proposal
+ * (family/parts/web.ts). An AI app never makes one itself, in either direction:
  * - the switch: more collection is a privacy choice, not a safety tightening;
  * - the private websites: they decide what's never collected, like a helpline's site the kid may
  *   use, and an AI app never sees which they are, or whether there are any.
@@ -14,7 +14,7 @@ import { networkSettings, privateDomainsOf } from "./store.js";
 
 /** The types already say so; these keep it true at run time too. */
 function onlyPeople(who: Person, what: string): void {
-  if ((who as { kind: string }).kind === "ai") throw new Error(`Only a parent ${what}: an AI app can't, and can't propose it`);
+  if ((who as { kind: string }).kind === "ai") throw new Error(`Only a parent ${what}: an AI app only proposes it`);
 }
 
 /** Turns the phone's network logging on or off. `already`: it was that way, and nothing changed. */

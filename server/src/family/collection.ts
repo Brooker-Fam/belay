@@ -3,7 +3,8 @@
  * keeps about one phone, data category by data category (the AI scopes' ids, settings.ts, and the
  * phone's core/DataCategory.kt), and a parent's choice to stop collecting one and delete what's
  * kept of it, after a confirmation that lists exactly what goes. Only a person does it (the parent
- * page), never an AI app, and it's in the activity log with what went.
+ * page, or a parent approving an AI app's proposal, whose Approve card lists the same:
+ * family/parts/phone.ts), never an AI app itself, and it's in the activity log with what went.
  *
  * Stopping is a switch where the phone has one: screen time's measuring, location (with lost mode
  * and keeping location on), recording calls (Phase 5), reading texts (Phase 5's texts), network
