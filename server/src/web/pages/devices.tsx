@@ -634,6 +634,9 @@ const STATE_WORDS: Record<AppRule["state"], string> = {
   runs: "Runs: there's no decision, and new apps run without asking",
 };
 
+/** An app's rule beside its icon: allowed, blocked, waiting for a parent, or no decision. */
+const RULE_ICONS: Record<AppRule["state"], IconName> = { allowed: "allowed", blocked: "blocked", waiting: "time", runs: "app" };
+
 const ANSWER_WORDS: Record<RequestView["status"], string> = {
   pending: "Waiting for you",
   approved: "Approved",
@@ -657,15 +660,19 @@ const AppRuleCard: FC<{ view: View; device: DeviceView; app: App; rule: AppRule;
     <>
       <h2>Rule</h2>
       <div class="card">
-        <p>
-          <strong>{app.system && rule.state === "runs" ? "Runs: it's a system app" : STATE_WORDS[rule.state]}</strong>
-          {rule.decision && (
-            <span class="small muted">
-              {" "}
-              {decidedByWords(rule.decision)}, <Time ms={rule.decision.decidedAt} tz={view.tz} />
-            </span>
-          )}
-        </p>
+        <div class="ask-head">
+          <span class="list-icon">
+            <Icon name={RULE_ICONS[rule.state]} />
+          </span>
+          <div>
+            <strong>{app.system && rule.state === "runs" ? "Runs: it's a system app" : STATE_WORDS[rule.state]}</strong>
+            {rule.decision && (
+              <p class="small muted">
+                {decidedByWords(rule.decision)}, <Time ms={rule.decision.decidedAt} tz={view.tz} />
+              </p>
+            )}
+          </div>
+        </div>
         {rule.decision?.note && <blockquote>{rule.decision.note}</blockquote>}
         {rule.neverWhy !== null && <p class="muted small">{rule.neverWhy}</p>}
         {open && (
@@ -763,8 +770,9 @@ export const AppPage: FC<{
     {!app.present && <Notice kind="warn">This app isn't on the phone any more.</Notice>}
     {app.unreviewed && <Notice>{unreviewedText(app)}</Notice>}
     <AppRuleCard view={view} device={device} app={app} rule={rule} history={history} requests={requests} />
+    <h2>Details</h2>
     <div class="card">
-      <dl class="facts">
+      <dl class="facts pairs">
         <dt>Version</dt>
         <dd>{versionText(app.versionName, app.versionCode)}</dd>
         <dt>Came from</dt>
@@ -799,29 +807,37 @@ export const AppPage: FC<{
     </div>
 
     <h2>Reviews</h2>
-    {reviews.length ? (
-      <ul>
-        {reviews.map((r) => (
-          <ReviewLine review={r} view={view} />
-        ))}
-      </ul>
-    ) : (
-      <p class="muted">Not reviewed yet.</p>
-    )}
-    {app.present && (
-      <form class="stack card" method="post" action={`/devices/${device.id}/review`}>
-        <Csrf view={view} />
-        <input type="hidden" name="package" value={app.package} />
-        <input type="hidden" name="back" value="app" />
-        <label for="note">Note (optional): what you decided and why</label>
-        <textarea id="note" name="note" maxlength={2000}></textarea>
-        <div>
-          <button type="submit">Mark reviewed</button>
-        </div>
-      </form>
-    )}
+    <div class="card">
+      {reviews.length ? (
+        <ul class="reviews">
+          {reviews.map((r) => (
+            <ReviewLine review={r} view={view} />
+          ))}
+        </ul>
+      ) : (
+        <p class="muted">Not reviewed yet.</p>
+      )}
+      {app.present && (
+        <form class="stack" method="post" action={`/devices/${device.id}/review`}>
+          <Csrf view={view} />
+          <input type="hidden" name="package" value={app.package} />
+          <input type="hidden" name="back" value="app" />
+          <label for="note">Note (optional): what you decided and why</label>
+          <textarea id="note" name="note" maxlength={2000}></textarea>
+          <div>
+            <button type="submit">Mark reviewed</button>
+          </div>
+        </form>
+      )}
+    </div>
 
     <h2>Changes</h2>
-    {changes.length ? changes.map((c) => <ChangeLine change={c} view={view} showDevice={false} />) : <p class="muted">None recorded since Belay started watching.</p>}
+    <div class="card">
+      {changes.length ? (
+        changes.map((c) => <ChangeLine change={c} view={view} showDevice={false} withDate />)
+      ) : (
+        <p class="muted">None recorded since Belay started watching.</p>
+      )}
+    </div>
   </Layout>
 );

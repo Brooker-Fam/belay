@@ -5,8 +5,9 @@
  */
 import type { FC } from "hono/jsx";
 import type { DeviceView } from "../../family/devices.js";
-import { AGREEMENT_LIMITS, type AgreementView } from "../../family/screentime/agreement.js";
-import { Csrf, Layout, Notice, Time, type View } from "../ui.js";
+import { AGREEMENT_LIMITS, type AgreementView, type Section } from "../../family/screentime/agreement.js";
+import { Icon } from "../icons.js";
+import { Csrf, Empty, Layout, Notice, Time, type View } from "../ui.js";
 import { PhoneTabs } from "./screentime.js";
 
 const KidAnswer: FC<{ view: View; a: AgreementView }> = ({ view, a }) =>
@@ -22,6 +23,19 @@ const KidAnswer: FC<{ view: View; a: AgreementView }> = ({ view, a }) =>
     <span class="muted">The kid hasn't answered yet.</span>
   );
 
+/** One section's title and text, numbered: the form sends them in this order, an empty one dropped. */
+const SectionFields: FC<{ section: Section; i: number }> = ({ section, i }) => (
+  <fieldset>
+    <legend>Section {i + 1}</legend>
+    <label for={`title-${i}`}>Title</label>
+    <input id={`title-${i}`} type="text" name="title" maxlength={AGREEMENT_LIMITS.title} value={section.title} />
+    <label for={`text-${i}`}>Text</label>
+    <textarea id={`text-${i}`} name="text" rows={4} maxlength={AGREEMENT_LIMITS.text}>
+      {section.text}
+    </textarea>
+  </fieldset>
+);
+
 export const AgreementPage: FC<{ view: View; device: DeviceView; versions: AgreementView[]; message?: string; error?: string }> = ({
   view,
   device,
@@ -30,8 +44,12 @@ export const AgreementPage: FC<{ view: View; device: DeviceView; versions: Agree
   error,
 }) => {
   const [current] = versions;
-  const blanks = Math.max(1, Math.min(3, AGREEMENT_LIMITS.sections - (current?.sections.length ?? 0)));
+  const written = current?.sections.length ?? 0;
+  const blanks = Math.max(1, Math.min(3, AGREEMENT_LIMITS.sections - written));
   const sections = [...(current?.sections ?? []), ...Array.from({ length: blanks }, () => ({ title: "", text: "" }))];
+  // The sections written so far and one empty one; the other empty ones folded, in the same order.
+  const shown = sections.slice(0, written + 1);
+  const more = sections.slice(written + 1);
   return (
     <Layout view={view} title={`${device.name}: agreement`}>
       <h1>{device.name}</h1>
@@ -44,13 +62,20 @@ export const AgreementPage: FC<{ view: View; device: DeviceView; versions: Agree
       </p>
       {current ? (
         <div class="card">
-          <div class="row spread">
-            <h2 class="in-card">Version {current.version}</h2>
-            <KidAnswer view={view} a={current} />
+          <div class="ask-head">
+            <span class="list-icon">
+              <Icon name="agreement" />
+            </span>
+            <div>
+              <h2 class="in-card">Version {current.version}</h2>
+              <p class="small muted">
+                Written <Time ms={current.createdAt} tz={view.tz} />
+                {current.createdBy && ` by ${current.createdBy}`}; the parents agreed as it was saved.
+              </p>
+            </div>
           </div>
-          <p class="small muted">
-            Written <Time ms={current.createdAt} tz={view.tz} />
-            {current.createdBy && ` by ${current.createdBy}`}; the parents agreed as it was saved.
+          <p>
+            <KidAnswer view={view} a={current} />
           </p>
           {current.sections.map((s) => (
             <>
@@ -60,7 +85,9 @@ export const AgreementPage: FC<{ view: View; device: DeviceView; versions: Agree
           ))}
         </div>
       ) : (
-        <p class="muted">No agreement yet.</p>
+        <Empty title="No agreement yet.">
+          <p>Write the first version below, together.</p>
+        </Empty>
       )}
       <h2>{current ? "Write a new version" : "Write the agreement"}</h2>
       <form class="card stack" method="post" action={`/devices/${device.id}/agreement`}>
@@ -68,20 +95,22 @@ export const AgreementPage: FC<{ view: View; device: DeviceView; versions: Agree
         <p class="muted small">
           At most {AGREEMENT_LIMITS.sections} sections of {AGREEMENT_LIMITS.text} characters. Leave a section empty to drop it. Saving asks the kid again.
         </p>
-        {sections.map((s, i) => (
-          <fieldset>
-            <legend>Section {i + 1}</legend>
-            <label for={`title-${i}`}>Title</label>
-            <input id={`title-${i}`} type="text" name="title" maxlength={AGREEMENT_LIMITS.title} value={s.title} />
-            <label for={`text-${i}`}>Text</label>
-            <textarea id={`text-${i}`} name="text" maxlength={AGREEMENT_LIMITS.text}>
-              {s.text}
-            </textarea>
-          </fieldset>
+        {shown.map((s, i) => (
+          <SectionFields section={s} i={i} />
         ))}
-        <p>
+        {more.length > 0 && (
+          <details class="more-sections">
+            <summary>More sections</summary>
+            <div class="stack">
+              {more.map((s, i) => (
+                <SectionFields section={s} i={shown.length + i} />
+              ))}
+            </div>
+          </details>
+        )}
+        <div>
           <button type="submit">Save{current ? " the new version" : ""}</button>
-        </p>
+        </div>
       </form>
       {versions.length > 1 && (
         <>

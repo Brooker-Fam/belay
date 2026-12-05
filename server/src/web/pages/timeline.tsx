@@ -18,11 +18,16 @@ function versions(c: Change): string {
   return to;
 }
 
-export const ChangeLine: FC<{ change: Change; view: View; showDevice: boolean }> = ({ change: c, view, showDevice }) => (
-  <div class="change">
-    <Time ms={c.at} tz={view.tz}>
-      {formatTime(c.at, view.tz)}
-    </Time>
+/** One change: its time (with its date where no day's heading gives it), what happened, and to which app. */
+export const ChangeLine: FC<{ change: Change; view: View; showDevice: boolean; withDate?: boolean }> = ({ change: c, view, showDevice, withDate }) => (
+  <div class={withDate ? "change dated" : "change"}>
+    {withDate ? (
+      <Time ms={c.at} tz={view.tz} />
+    ) : (
+      <Time ms={c.at} tz={view.tz}>
+        {formatTime(c.at, view.tz)}
+      </Time>
+    )}
     <div>
       <span class={`kind ${c.kind}`}>{KIND_WORDS[c.kind]}</span>{" "}
       <a href={`/devices/${c.deviceId}/apps/${encodeURIComponent(c.package)}`}>{c.label}</a> <span class="small muted">{versions(c)}</span>
