@@ -97,8 +97,9 @@ repository, and by hand (`workflow_dispatch`).
 - *The emulator job,* on two images: `system-images;android-37.0;aosp_atd;x86_64`, the Automated
   Test Device image (no Google services), which must pass, and `google_apis`, closer to a phone,
   informational for now (see platform-notes.md). It starts a real Belay server on the runner,
-  makes an enrollment code with its CLI, and runs `ci-emulator-test.sh`. Then it uploads
-  [the kid's screens](#the-kids-screens), screenshots of what the kid sees, with made-up data.
+  makes an enrollment code with its CLI, and runs `ci-emulator-test.sh`. On the Google APIs
+  image, it then uploads [the kid's screens](#the-kids-screens), screenshots of what the kid sees,
+  with made-up data.
 
 `android/scripts/ci-emulator-test.sh <debug APK> <androidTest APK> [<fixture v1> <fixture v2>]`
 refuses to run on anything but an emulator. It waits 45 seconds after boot first: the Google APIs
@@ -249,11 +250,12 @@ server workflow runs too, but only when `server/` changes).
 ## The kid's screens
 
 Screenshots of what the kid sees, with made-up data, for a parent who wants to see the kid's side.
-Each emulator job uploads its own as an artifact, **`kid-screens-aosp_atd`** and
-**`kid-screens-google_apis`**: on the workflow run's page (Actions, then the run), under
-Artifacts, kept for 7 days. Each is a zip of PNGs, 720 × 1600 pixels: CI's emulator has a Pixel
-8's screen in dp (411 × 914, at 280 dpi) instead of the AVD's default 320 × 640 at 160 dpi
-(`pre-emulator-launch-script` in android.yml). SystemUI's demo mode keeps the status bar the same
+The Google APIs emulator job uploads them as an artifact, **`kid-screens-google_apis`**: on the
+workflow run's page (Actions, then the run), under Artifacts, kept for 7 days. The ATD job takes
+none: there, every screenshot came out solid black (`screencap`, with the job's `-no-window -gpu
+swiftshader_indirect`; seen in CI, December 2026). It's a zip of PNGs, 720 × 1600 pixels: CI's
+emulator has a Pixel 8's screen in dp (411 × 914, at 280 dpi) instead of the AVD's default
+320 × 640 at 160 dpi (`pre-emulator-launch-script` in android.yml). SystemUI's demo mode keeps the status bar the same
 in each: the clock stopped at the emulator's time then, a full battery and signal, and no
 notification icons.
 
@@ -292,7 +294,7 @@ button, which a release build doesn't have.
 | `15-incoming-call` | Phase 5, calls on: the made-up "CI Contact" ringing on Belay's own call screen, as the screen shows it (full screen, or a heads-up over what was open). |
 | `16-dialer` | Phase 5, calls on: Belay's dialer, Calls. |
 | `17-988-card` | Phase 5's texts: Home's first page with 988's card, after the kid's made-up text about hurting themselves. |
-| `18-988-notice` | The shade with 988's notice (on the Google APIs image, with Google Messages' notices of the made-up texts it got, too). |
+| `18-988-notice` | The shade with 988's notice, and Google Messages' notices of the made-up texts it got. |
 | `19-home-dark` | Home again, with the emulator's dark theme on (Belay follows it). |
 
 Screenshots never fail the test. One that can't be taken is logged (`screenshot: no

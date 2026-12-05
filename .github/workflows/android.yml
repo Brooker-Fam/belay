@@ -155,7 +155,8 @@ jobs:
           # Phases 6 and 10: the update Belay installs on itself (BELAY_E2E_UPDATE_CODE is set above).
           BELAY_E2E_UPDATE_APK: apks/app-debug-update.apk
           # The kid's screens: screenshots of what the kid sees, uploaded below (docs/emulator.md).
-          BELAY_E2E_SCREENS: ${{ runner.temp }}/kid-screens
+          # Only on the Google APIs image: on the ATD image every screenshot came out black.
+          BELAY_E2E_SCREENS: ${{ matrix.target == 'google_apis' && format('{0}/kid-screens', runner.temp) || '' }}
         with:
           api-level: "37.0"
           target: ${{ matrix.target }}
@@ -174,7 +175,7 @@ jobs:
       # What the kid sees, with made-up data, for a parent: PNGs named like 01-home.png
       # (docs/emulator.md lists them). Whatever the test took, also when it failed part way.
       - name: The kid's screens
-        if: always()
+        if: always() && matrix.target == 'google_apis'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kid-screens-${{ matrix.target }}
