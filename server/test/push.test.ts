@@ -1,4 +1,5 @@
 import { createDecipheriv, createECDH, createHmac, createPublicKey, randomBytes, verify, type ECDH } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { listAudit } from "../src/audit.js";
 import { allowedEndpoint, encryptPayload, listSubscriptions, saveSubscription, sendNotice, vapidJwt, vapidKeys, VAPID_EXPIRY_SECONDS } from "../src/push.js";
@@ -310,6 +311,8 @@ describe("turning notifications on and off", () => {
 });
 
 describe("the web app pieces", () => {
+  const staticFile = (name: string) => readFileSync(new URL(`../src/static/${name}`, import.meta.url));
+
   it("serve the service worker, the manifest and the icon from this site, and allow them in the CSP", async () => {
     const { t, sam } = await family();
     const page = await get(t, "/settings", sam.cookie);
@@ -328,5 +331,16 @@ describe("the web app pieces", () => {
     expect(manifest.headers.get("content-type")).toBe("application/manifest+json");
     expect(JSON.parse(await manifest.text())).toMatchObject({ display: "standalone", start_url: "/", scope: "/" });
     expect((await t.app.request("/static/icon.svg")).headers.get("content-type")).toBe("image/svg+xml");
+  });
+
+  it("draw Belay's mark from the tab's icon, so the two can't differ", async () => {
+    const { t, sam } = await family();
+    const html = await (await get(t, "/settings", sam.cookie)).text();
+    // The header's mark is static/icon.svg's drawing, inline: Belay's own file, with nothing in it
+    // to clash with the page or to run.
+    const drawing = staticFile("icon.svg").toString("utf8").trim().replace(/^<svg[^>]*>|<\/svg>$/g, "");
+    expect(drawing).toContain("<path");
+    expect(drawing).not.toMatch(/\sid=|\sstyle=|<script|href/);
+    expect(html).toContain(`<svg class="bl-mark" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true" focusable="false">${drawing}</svg>`);
   });
 });

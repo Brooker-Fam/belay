@@ -1,8 +1,9 @@
 /*
  * Colours and small motions for Belay's drawings (web/art/*.tsx): the kid climbing, the grown-up
- * belaying, holds, the wall, quickdraws, the anchor, the crag dog, Belay's mark and the drawn
- * phone. Bold, chunky, outlined in one warm near-black, like a cartoon. Pages pick a look with
- * classes (skin-3, helmet-red, tape-pink, …), never a colour of their own.
+ * belaying, holds, the wall, quickdraws, the anchor, the crag dog and the drawn phone. Bold,
+ * chunky, outlined in one warm near-black, like a cartoon. Pages pick a look with classes
+ * (skin-3, helmet-red, tape-pink, …), never a colour of their own. Belay's mark (web/art/phone.tsx)
+ * brings its own colours, from static/icon.svg.
  *
  * Needs brand.css's tokens for the phone's screen. Everything that moves stops under
  * prefers-reduced-motion.
@@ -249,11 +250,6 @@
   transform-origin: 0% 100%;
   animation: art-wag 0.9s ease-in-out infinite;
 }
-
-/* ── Belay's mark ────────────────────────────────────────────────────── */
-
-.bl-mark-tile { fill: var(--bl-accent, #1f6f5c); }
-.bl-mark-b { fill: none; stroke: var(--bl-on-accent, #ffffff); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ── The drawn phone ─────────────────────────────────────────────────── */
 
