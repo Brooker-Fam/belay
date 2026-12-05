@@ -701,6 +701,9 @@ details.about li { margin: 4px 0; }
 .route > li:not(.on) .hold-bolt { fill: var(--field); }
 /* A flag on these pages stands still. */
 main .anchor-pennant { animation: none; }
+/* In the dark, the drawings sit on a dark card, not on the page about Belay's lit wall: their
+   near-black outlines would vanish there, so they're drawn in chalk instead. */
+@media (prefers-color-scheme: dark) { .bl-art { --art-line: var(--bl-ink-3); } }
 /* Its TOP runs past the pennant at this size; the words around it say it. */
 .off-belay-art .anchor-flag-text { display: none; }
 /* Off belay's page: the anchor at the top of the route, over its words. */
