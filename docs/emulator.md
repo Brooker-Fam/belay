@@ -97,7 +97,8 @@ repository, and by hand (`workflow_dispatch`).
 - *The emulator job,* on two images: `system-images;android-37.0;aosp_atd;x86_64`, the Automated
   Test Device image (no Google services), which must pass, and `google_apis`, closer to a phone,
   informational for now (see platform-notes.md). It starts a real Belay server on the runner,
-  makes an enrollment code with its CLI, and runs `ci-emulator-test.sh`.
+  makes an enrollment code with its CLI, and runs `ci-emulator-test.sh`. Then it uploads
+  [the kid's screens](#the-kids-screens), screenshots of what the kid sees, with made-up data.
 
 `android/scripts/ci-emulator-test.sh <debug APK> <androidTest APK> [<fixture v1> <fixture v2>]`
 refuses to run on anything but an emulator. It waits 45 seconds after boot first: the Google APIs
@@ -193,6 +194,8 @@ server's view, and `BELAY_E2E_CLI` (the server's CLI) sets the rules. Then, in t
   page, with the form's CSRF token and a browser's Origin (one from another site is refused). The
   phone has the pause as theirs and holds the fixture app for it; `caregiver-end` takes them off
   the phone's list and signs them out, and a parent's `resume` ends their pause.
+- **The kid's screens** (with `BELAY_E2E_SCREENS`): a tour of Belay's screens, with made-up things
+  to show, taking screenshots ([below](#the-kids-screens)); never a failure.
 - **Phase 11:** `handover` reaches the phone, and its debug state shows the hand-over carried out:
   none of its locks held, and reset protection left alone (a debug build never sets it, and says
   so).
@@ -242,3 +245,59 @@ end state `provision.sh` leaves, then unprovisions
 **`.github/workflows/docs.yml`** (pushes touching any Markdown file): every relative link and
 `#anchor` in the repository's Markdown resolves (`server/test/docs-links.test.ts`, which the
 server workflow runs too, but only when `server/` changes).
+
+## The kid's screens
+
+Screenshots of what the kid sees, with made-up data, for a parent who wants to see the kid's side.
+Each emulator job uploads its own as an artifact, **`kid-screens-aosp_atd`** and
+**`kid-screens-google_apis`**: on the workflow run's page (Actions, then the run), under
+Artifacts, kept for 7 days. Each is a zip of PNGs, 720 × 1600 pixels: CI's emulator has a Pixel
+8's screen in dp (411 × 914, at 280 dpi) instead of the AVD's default 320 × 640 at 160 dpi
+(`pre-emulator-launch-script` in android.yml). SystemUI's demo mode keeps the status bar the same
+in each: the clock stopped at the emulator's time then, a full battery and signal, and no
+notification icons.
+
+`ci-emulator-test.sh` takes them when `BELAY_E2E_SCREENS` names a directory (in CI,
+`$RUNNER_TEMP/kid-screens`). A few come where the test has something to show; the rest come in a
+tour of Belay's screens after Phase 12 and before Phase 11's hand-over. The tour first gives the
+phone made-up things to show, with the server's CLI and a made-up parent's pages (curl with a
+cookie jar, as for Phase 12's caregiver): today's screen time (measured, 2 hours a day in all, and
+a Bedtime or School schedule that isn't on then), Mom on the emergency card (+1 555-555-0111), two
+stages, Starter (the phone's rules then) and Explorer (no rules, and the family's words for getting
+there), with the phone on Starter, a family agreement in three parts, and the fixture app ("Belay
+test fixture") waiting for a parent; later, a 30-minute pause. Then it puts all of that back,
+except the made-up parent's account ("CI Parent") and the agreement, which stay on CI's server.
+
+A screen longer than the emulator's is saved a page at a time, `01-home-1.png`, `01-home-2.png`
+and on (each page after a slow swipe up: a drag, which no button takes as a tap); one that fits is
+`01-home.png`. Nothing taps a button. Belay is the debug build, so About ends with its Release
+button, which a release build doesn't have.
+
+| File | What it shows |
+| --- | --- |
+| `01-home` | Home from the top: "This phone is managed by your parent." and what Belay collects; the line on what works now; the I need help button; the emergency card (911, 988 and Mom); today's screen time; location; the app waiting for a parent; and the links to Belay's other screens. |
+| `02-requests` | My requests: talking to a parent, the waiting app with the kid's way to say why, and the kid's requests so far (Phase 7's help requests among them). |
+| `03-my-stage` | My stage: Starter, since today; what changes at Explorer (no daily limit, no schedule) and how to get there; Off belay, last; the family agreement, with I agree and I want to talk about it. |
+| `04-rules` | This phone's rules: each setting Belay holds on the phone then, and why, and that Belay never blocks 911 or 988. |
+| `05-what-your-parent-can-see` | What your parent can see: each kind of data Belay collects, made from its collectors, and what the parent's AI app may read; the connection to the family's server; recent app changes. |
+| `06-what-belay-told-your-parent` | What Belay told your parent: location, and each thing Belay told the parent, with when (from the phases before, such as a location check and the help requests). |
+| `07-help` | Help before any help request (taken in Phase 7, before its first): I need help, one tap; the emergency card; talking to a parent. |
+| `08-help-sent` | Help once the kid has asked (Phase 7's made-up help requests): that it was sent, 911 and 988, the kid's few words, and sharing where the phone is. |
+| `09-about` | About Belay: set up, the connection, Belay's checks, the phone, Belay's version and its heartbeats (and the debug build's Release button). |
+| `10-managed-notice` | The notification shade with Belay's managed notice, which can't be dismissed. |
+| `11-waiting-app` | Opening the waiting app: Android's own screen for an app the phone's admin holds. |
+| `12-waiting-notice` | The shade with Belay's "Waiting for your parent" notice. |
+| `13-paused-home` | Home during the pause: paused until when, the parent's made-up note ("Dinner time") and what still works (2 pages at most). |
+| `14-paused-notice` | The shade with "Paused by your parent". |
+| `15-incoming-call` | Phase 5, calls on: the made-up "CI Contact" ringing on Belay's own call screen, as the screen shows it (full screen, or a heads-up over what was open). |
+| `16-dialer` | Phase 5, calls on: Belay's dialer, Calls. |
+| `17-988-card` | Phase 5's texts: Home's first page with 988's card, after the kid's made-up text about hurting themselves. |
+| `18-988-notice` | The shade with 988's notice (on the Google APIs image, with Google Messages' notices of the made-up texts it got, too). |
+| `19-home-dark` | Home again, with the emulator's dark theme on (Belay follows it). |
+
+Screenshots never fail the test. One that can't be taken is logged (`screenshot: no
+11-waiting-app.png (…); going on`) and left out, and a part that goes wrong ends only that part:
+the tour still puts the phone back. Nothing calls or texts 911 or 988 for them. To take them on
+your own emulator, run `ci-emulator-test.sh` as CI does (the end-to-end settings above) with
+`BELAY_E2E_SCREENS=<a directory>`; without `BELAY_E2E_CLI` the tour shows only what the phone
+already has.

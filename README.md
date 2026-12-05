@@ -285,7 +285,8 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
 - **CI** ([docs/emulator.md](docs/emulator.md#what-ci-runs)): the Android build, unit tests,
   lint and a check that the release APK has no debug-only parts; an Android 17 emulator job, on
   two images, that provisions the agent and runs each phase's phone side end to end against a
-  real server; the server's tests (among them, a check that every Markdown link in the
+  real server, and uploads screenshots of [the kid's screens](docs/emulator.md#the-kids-screens)
+  with made-up data; the server's tests (among them, a check that every Markdown link in the
   repository resolves), its Docker image on amd64 and arm64, and an encrypted backup restored
   with Docker Compose on a new machine; and the setup kit's tests, with an informational
   emulator job that provisions with the kit's runner.

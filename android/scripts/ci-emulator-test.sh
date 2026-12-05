@@ -118,6 +118,14 @@
 # parent hands the phone over; the phone applies that policy, and its debug state shows the hand-over
 # carried out, holding none of its locks and no reset protection (a debug build never sets it, and
 # says it left it alone). Then the restart and unprovision.sh, as without it.
+#
+# The kid's screens, with BELAY_E2E_SCREENS (a directory on this computer): screenshots of what the
+# kid sees, for a parent, as NN-name.png (docs/emulator.md lists them). Some are taken where the run
+# has something to show (Belay's Help screen before Phase 7's help request; a call ringing and Belay's
+# dialer while calls are on; 988's card); the rest in a tour of Belay's screens just before Phase 11,
+# which gives the phone made-up things to show (today's screen time, a stage and a family agreement,
+# an app waiting for a parent, a pause) and puts it back after. Never a failure: a screen that can't
+# be captured is logged and left out, and nothing taps a button.
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
@@ -148,6 +156,11 @@ if [ -n "$UPDATE_APK" ]; then
   [ -n "$E2E_CLI" ] || die "BELAY_E2E_UPDATE_APK needs BELAY_E2E_CLI (and the server) too."
   [ -f "$UPDATE_APK" ] || die "update APK not found: $UPDATE_APK"
   [[ "$UPDATE_CODE" =~ ^[0-9]+$ ]] || die "BELAY_E2E_UPDATE_CODE must be the update APK's version code, not '$UPDATE_CODE'."
+fi
+SCREENS="${BELAY_E2E_SCREENS:-}"
+if [ -n "$SCREENS" ] && ! mkdir -p "$SCREENS"; then
+  echo "couldn't make BELAY_E2E_SCREENS ($SCREENS): no screenshots"
+  SCREENS=""
 fi
 
 find_adb
@@ -296,6 +309,140 @@ wait_boot() {
     sleep 2
   done
   die "the emulator didn't finish booting"
+}
+
+# The kid's screens (BELAY_E2E_SCREENS). Every screenshot part runs through `screens`, which runs it
+# in a subshell on the left of ||, where `set -e` doesn't apply and `die` only ends the subshell: a
+# failure is logged, and the test goes on as if nothing had happened.
+screens() {
+  [ -n "$SCREENS" ] || return 0
+  ("$@") || echo "screenshots: $1 ended with an error (above); going on"
+}
+# adb shell for the screenshots: quiet, at most 30 seconds, and never a failure.
+quiet_shell() { timeout 30 "$ADB_BIN" -s "$SERIAL" shell "$@" >/dev/null 2>&1 || true; }
+wake_quietly() {
+  quiet_shell input keyevent KEYCODE_WAKEUP
+  quiet_shell wm dismiss-keyguard
+  sleep 1
+}
+# SystemUI's demo mode, so that the status bar is the same in every screenshot: the clock stopped at
+# the phone's time now, a full battery, full bars and no notification icons. A restart ends it, so
+# each part with screenshots starts it again.
+demo_on() {
+  local hhmm command
+  hhmm="$(timeout 30 "$ADB_BIN" -s "$SERIAL" shell date +%H%M 2>/dev/null | tr -d '\r')" || true
+  [[ "$hhmm" =~ ^[0-9]{4}$ ]] || hhmm=1200
+  quiet_shell settings put global sysui_demo_allowed 1
+  for command in enter "clock -e hhmm $hhmm" "battery -e level 100 -e plugged false" "network -e wifi show -e level 4" \
+    "network -e mobile show -e datatype none -e level 4" "notifications -e visible false"; do
+    # shellcheck disable=SC2086 # the demo command's words, one argument each
+    quiet_shell am broadcast -a com.android.systemui.demo -e command $command
+  done
+  sleep 1
+}
+demo_off() { quiet_shell am broadcast -a com.android.systemui.demo -e command exit; }
+# Saves the screen in $1, as a PNG; fails when what came isn't one.
+grab() {
+  timeout 30 "$ADB_BIN" -s "$SERIAL" exec-out screencap -p >"$1" 2>/dev/null || true
+  [ "$(head -c 4 "$1" 2>/dev/null | tail -c 3)" = PNG ]
+}
+# Moves the PNG $1 to $SCREENS/$2.png, and says so.
+keep() { mv -f "$1" "$SCREENS/$2.png" && echo "screenshot: $2.png ($(($(wc -c <"$SCREENS/$2.png") / 1024)) KB)"; }
+# The screen as it is now, as $1.png.
+shot() {
+  local tmp
+  tmp="$(mktemp)"
+  if grab "$tmp"; then keep "$tmp" "$1"; else echo "screenshot: no $1.png (screencap gave no PNG); going on"; fi
+  rm -f "$tmp"
+}
+# The screen's size in pixels, like "720 1600" (wm size; its override, if there is one).
+screen_size() {
+  timeout 30 "$ADB_BIN" -s "$SERIAL" shell wm size 2>/dev/null | tr -d '\r' | sed -n 's/^.* size: \([0-9]*\)x\([0-9]*\)$/\1 \2/p' | tail -n 1
+}
+# What the screen shows now and below it, a page at a time: after each page, a slow swipe up (from
+# 4/5 of the screen's height to 1/5; a drag, which no button takes as a tap) while the next page
+# still differs, up to $2 pages (8). Saved as $1.png, or $1-1.png, $1-2.png and on for more than one.
+shot_pages() {
+  local name="$1" max="${2:-8}" tmp size w h n=1 i
+  tmp="$(mktemp -d)"
+  if grab "$tmp/1.png"; then
+    size="$(screen_size)"
+    w="${size% *}"
+    h="${size#* }"
+    while [ "$n" -lt "$max" ] && [[ "$w" =~ ^[0-9]+$ ]] && [[ "$h" =~ ^[0-9]+$ ]]; do
+      quiet_shell input swipe $((w / 2)) $((h * 4 / 5)) $((w / 2)) $((h / 5)) 1200
+      sleep 2
+      grab "$tmp/next.png" || break
+      if cmp -s "$tmp/$n.png" "$tmp/next.png"; then break; fi
+      n=$((n + 1))
+      mv "$tmp/next.png" "$tmp/$n.png"
+    done
+    if [ "$n" = 1 ]; then
+      keep "$tmp/1.png" "$name"
+    else
+      for i in $(seq 1 "$n"); do keep "$tmp/$i.png" "$name-$i"; done
+    fi
+  else
+    echo "screenshot: no $name.png (screencap gave no PNG); going on"
+  fi
+  rm -rf "$tmp"
+}
+# The activity on top now, like family.brooker.belay/.ui.MainActivity: AOSP 17's dumpsys activity
+# activities ends with "  ResumedActivity: ActivityRecord{<id> u0 <component> t<task>}"
+# (ActivityTaskManagerService.dumpActivitiesLocked). Empty if it doesn't say.
+top_activity() {
+  timeout 30 "$ADB_BIN" -s "$SERIAL" shell dumpsys activity activities 2>/dev/null | tr -d '\r' |
+    sed -n 's/^ *ResumedActivity: ActivityRecord{[^ ]* [^ ]* \([^ }]*\).*/\1/p' | tail -n 1
+}
+# The home screen's package: the package manager's answer for HOME (the last line, its component).
+home_package() {
+  timeout 30 "$ADB_BIN" -s "$SERIAL" shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null |
+    tr -d '\r' | tail -n 1 | cut -d / -f 1
+}
+# Opens Belay on its screen $2 (ui/Screens.kt's names: MainActivity takes the extra in every build)
+# as a new MainActivity, scrolled to the top, and saves it a page at a time as $1 (at most $3 pages).
+shot_belay() {
+  local top
+  wake_quietly
+  # FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_CLEAR_TASK
+  quiet_shell am start -f 0x10008000 -n "$PKG/.ui.MainActivity" --es "$PKG.extra.SCREEN" "$2"
+  sleep 3
+  top="$(top_activity)"
+  if [ -n "$top" ] && [ "${top%%/*}" != "$PKG" ]; then
+    echo "screenshot: no $1.png (Belay didn't open: $top is on top); going on"
+  else
+    shot_pages "$1" "${3:-8}"
+  fi
+  quiet_shell input keyevent KEYCODE_HOME
+}
+# Starts an activity (am start's arguments: $2 on) and saves the screen as $1.png, unless only the
+# home screen shows; then back and home.
+shot_open() {
+  local name="$1" top
+  shift
+  wake_quietly
+  quiet_shell input keyevent KEYCODE_HOME
+  quiet_shell am start "$@"
+  sleep 3
+  top="$(top_activity)"
+  if [ -n "$top" ] && [ "${top%%/*}" = "$(home_package)" ]; then
+    echo "screenshot: no $name.png (nothing opened over the home screen); going on"
+  else
+    echo "on top: ${top:-not known}"
+    shot "$name"
+  fi
+  quiet_shell input keyevent KEYCODE_BACK
+  quiet_shell input keyevent KEYCODE_HOME
+}
+# The notification shade, pulled down over the home screen, as $1.png.
+shot_shade() {
+  wake_quietly
+  quiet_shell input keyevent KEYCODE_HOME
+  quiet_shell cmd statusbar expand-notifications
+  sleep 2
+  shot "$1"
+  quiet_shell cmd statusbar collapse
+  sleep 1
 }
 
 step "Let the freshly booted system settle, then list its accounts (types only)"
@@ -699,6 +846,9 @@ elif [ -n "$E2E_CLI" ]; then
   printf '%s\n' "$out"
   grep -q '^OK (' <<<"$out" || { diagnose; die "the location instrumented tests failed"; }
   open_belay
+  # The kid's Help screen before any help request ("I need help"), for a parent to see.
+  screens demo_on
+  screens shot_belay 07-help HELP
 
   step "Phase 7: a help request reaches the server at once, and a parent seeing it reaches the phone"
   geo_fix
@@ -843,12 +993,15 @@ elif [ -n "$E2E_CLI" ]; then
   contact_id="$(server_cli_out contact "$phone" --name "CI Contact" --number "$CONTACT_NUMBER" --calls on)"
   [[ "$contact_id" =~ ^c-[A-Za-z0-9_-]+$ ]] || die "contact should print only the new contact's id" "$contact_id"
   wait_applied
+  screens demo_on
   gsm_call "$CONTACT_NUMBER"
   ring="[.decided[]? | select(.action == \"ring\" and .contact_id == \"$contact_id\" and .rang and (.screened | not))] | length > 0"
   wait_calls_state "$ring" 30 || { gsm_cancel "$CONTACT_NUMBER"; diagnose; die "a call from the contact's number didn't ring Belay's screen"; }
   wait_calls_state '[.now[]? | select(.direction == "in" and .shown == "true")] | length > 0' 10 ||
     { gsm_cancel "$CONTACT_NUMBER"; diagnose; die "Belay's in-call service doesn't show the contact's call"; }
   echo "Belay rings: $(calls_state | jq -c '{ringing, now}')"
+  # The ringing call as the kid sees it, for a parent: the screen as it is, untouched.
+  screens shot 15-incoming-call
 
   step "Phase 5: lock-now while a call rings is done at once, and its lock waits for the call to end, and 2 minutes more"
   lock_id="$(server_cli_out lock-now "$phone")"
@@ -911,6 +1064,8 @@ elif [ -n "$E2E_CLI" ]; then
   wait_applied
   for _ in $(seq 1 30); do blocked_on_android "$BLOCKED_NUMBER" || { blocked=0; break; }; sleep 1; done
   [ "$blocked" = 0 ] || { diagnose; die "$BLOCKED_NUMBER is still on Android's block list 30 s after unblock-number"; }
+  # Belay's dialer while calls are on, for a parent to see: its top, never tapped.
+  screens shot_open 16-dialer -n "$PKG/.calls.DialerActivity"
 
   step "Phase 5: calls off gives the default dialer back; Android restarts Belay, which comes back"
   server_cli contact "$phone" --remove "$contact_id" >/dev/null
@@ -1068,6 +1223,10 @@ elif [ -n "$E2E_CLI" ]; then
   notice="$(notice_988)"
   [ -n "$notice" ] || { diagnose; die "no 988 notice (notification id 11) after the kid's text about hurting themselves"; }
   echo "988's notice: ${notice%%$'\n'*}"
+  # 988's card on Home and its notice, for a parent to see.
+  screens demo_on
+  screens shot_belay 17-988-card HOME 1
+  screens shot_shade 18-988-notice
   server_status | jq -c '.phones[0] | {text_alerts: [.text_alerts[]? | {category, severity, direction, contact_id, number, line}], text_stats}'
 
   # T8 on the emulator (docs/platform-notes.md): where Google Messages is the texting app and wrote the
@@ -1461,6 +1620,219 @@ elif [ -n "$E2E_CLI" ]; then
   echo "the phone: $(caregivers_state)"
 elif [ -n "$E2E_SERVER" ]; then
   echo "BELAY_E2E_CLI not given: the caregiver checks are skipped"
+fi
+
+# The kid's screens (BELAY_E2E_SCREENS): a tour of Belay's screens, after the other phases and before
+# the hand-over (Phase 11), whose card would come first on Home. With the server's CLI the phone first
+# gets made-up things to show: today's screen time (measured, a 2-hour daily total and a schedule
+# that isn't on now), Mom on the emergency card (a made-up 555-01xx number), a stage with the next
+# one's words and a family agreement (on a made-up parent's pages), and with the fixture APKs a new
+# app waiting for a parent; then a pause. The put-back undoes all of that, also when the tour stops
+# early, for the hand-over and the restart; the parent's account and the agreement stay on the server.
+tour_phone=""
+tour_device=""
+tour_schedule=""
+tour_waiting=""
+tour_starter=""
+tour_explorer=""
+# Like wait_applied, without stopping the test: whether the phone applies the server's policy within a minute.
+applied_soon() {
+  local version _
+  version="$(server_status 2>/dev/null | jq -r '.phones[0].policy_version' 2>/dev/null)"
+  [[ "$version" =~ ^[0-9]+$ ]] || return 1
+  for _ in $(seq 1 30); do
+    if server_status 2>/dev/null | jq -e ".phones[0].enforcement.policy_version >= $version" >/dev/null 2>&1; then return 0; fi
+    sleep 2
+  done
+  echo "the phone didn't apply policy $version within a minute; going on"
+  return 1
+}
+# Waits up to $2 seconds until the jq filter $1 holds for Belay's debug state; fails if it never does.
+wait_state() {
+  local _
+  for _ in $(seq 1 "${2:-30}"); do
+    if state 2>/dev/null | jq -e "$1" >/dev/null 2>&1; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+# A made-up parent's browser, on this computer: curl with a cookie jar, as the caregiver's above.
+page_jar=""
+page_origin=""
+page_csrf=""
+page_curl() { curl -sS --max-time 30 --connect-to 10.0.2.2::127.0.0.1: -b "$page_jar" -c "$page_jar" "$@"; }
+# Posts a form on the parent's pages (the path, then curl's fields) with their form token and the
+# Origin a browser sends; prints the answer's status and where it sends the browser next.
+page_post() {
+  local path="$1" head
+  shift
+  head="$(page_curl -o /dev/null -D - -H "Origin: $page_origin" --data-urlencode "_csrf=$page_csrf" "$@" "$page_origin$path" | tr -d '\r')"
+  printf '%s %s\n' "$(sed -n '1s/^HTTP\/[0-9.]* \([0-9]*\).*/\1/p' <<<"$head")" "$(sed -n 's/^[Ll]ocation: //p' <<<"$head")"
+}
+# The server's setup link (a server with no parent yet, like CI's) makes the made-up parent's account
+# and signs them in; then their pages' form token.
+parent_signs_in() {
+  local link password zone signed_in page csrf_re='name="_csrf" value="([^"]+)"'
+  link="$(server_cli_out setup-link 2>/dev/null)"
+  link="${link%%$'\n'*}"
+  if [[ "$link" != http*/setup\?token=* ]]; then
+    echo "the server gave no setup link (it has a parent already?): no stage or agreement to show"
+    return 1
+  fi
+  page_origin="${link%%/setup\?*}"
+  page_jar="$(mktemp)"
+  # Made-up, for this run only: nobody keeps the password.
+  password="ci-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  zone="$(ash getprop persist.sys.timezone)"
+  signed_in="$(page_post /setup --data-urlencode "token=${link##*token=}" --data-urlencode "name=CI Parent" --data-urlencode "username=ci-parent" \
+    --data-urlencode "timezone=${zone:-UTC}" --data-urlencode "password=$password" --data-urlencode "repeat=$password")"
+  [ "$signed_in" = "302 /" ] || { echo "the setup link didn't make the parent's account: $signed_in"; return 1; }
+  page="$(page_curl "$page_origin/stages")"
+  [[ $page =~ $csrf_re ]] && page_csrf="${BASH_REMATCH[1]}"
+  [ -n "$page_csrf" ] || { echo "the parent's pages have no form token"; return 1; }
+  echo "a made-up parent signed in on $page_origin"
+}
+# On the parent's pages: two stages, Starter (the phone's rules now) and Explorer (no rules, with the
+# family's words for getting there); the phone on Starter; and a family agreement.
+tour_stage() {
+  local out stage_re='s#^302 /stages/\([A-Za-z0-9_-]*\)?saved=stage_created$#\1#p'
+  out="$(page_post /stages --data-urlencode "name=Starter" --data-urlencode "how=" --data-urlencode "from=phone:$tour_device")"
+  tour_starter="$(sed -n "$stage_re" <<<"$out")"
+  out="$(page_post /stages --data-urlencode "name=Explorer" --data-urlencode "how=A month of keeping to our agreement, then we talk about it together." --data-urlencode "from=")"
+  tour_explorer="$(sed -n "$stage_re" <<<"$out")"
+  if [ -z "$tour_starter" ] || [ -z "$tour_explorer" ]; then
+    echo "the parent's pages didn't make both stages: $out"
+    return 1
+  fi
+  echo "stages: Starter ($tour_starter), then Explorer ($tour_explorer)"
+  out="$(page_post "/devices/$tour_device/screen-time/rules/stage" --data-urlencode "stage=$tour_starter")"
+  [ "${out%% *}" = 302 ] || echo "the phone wasn't put on Starter: $out"
+  out="$(page_post "/devices/$tour_device/agreement" \
+    --data-urlencode "title=Screen time" --data-urlencode "text=We agree on the limits together, and talk before we change them." \
+    --data-urlencode "title=New apps" --data-urlencode "text=Ask first, and say why you'd like the app." \
+    --data-urlencode "title=If something feels wrong" --data-urlencode "text=Tell us, or tap I need help. You won't be in trouble for asking.")"
+  [ "${out%% *}" = 302 ] || echo "the family agreement wasn't saved: $out"
+}
+# Made-up things for the kid's screens to show (with the server's CLI).
+tour_arrange() {
+  local hour _
+  tour_phone="$(server_status | jq -r '.phones[0].name // empty')"
+  tour_device="$(state | jq -r '.connection.device_id // empty')"
+  if [ -z "$tour_phone" ]; then
+    echo "the server's status names no phone: nothing made up to show"
+    return 1
+  fi
+  server_cli screen-time "$tour_phone" --measure on
+  server_cli limit "$tour_phone" '*' --minutes 120 --name "Screen time"
+  # A schedule that isn't on now, by the phone's clock, so that it holds nothing during the tour.
+  hour="$(ash date +%H)"
+  [[ "$hour" =~ ^[0-9][0-9]$ ]] || hour=12
+  if [ "$((10#$hour))" -ge 7 ] && [ "$((10#$hour))" -lt 20 ]; then
+    tour_schedule="$(server_cli_out schedule "$tour_phone" --name Bedtime --start 21:00 --end 07:00)"
+  else
+    tour_schedule="$(server_cli_out schedule "$tour_phone" --name School --start 08:00 --end 15:00 --days mon,tue,wed,thu,fri)"
+  fi
+  [[ "$tour_schedule" =~ ^[A-Za-z0-9_-]+$ ]] || tour_schedule=""
+  server_cli parent-number "$tour_phone" --name Mom --number +15555550111
+  applied_soon
+  if [ -n "$tour_device" ] && parent_signs_in; then
+    tour_stage
+    applied_soon
+  fi
+  if [ -n "$FIXTURE_V1" ]; then
+    server_cli policy "$tour_phone" --new-apps ask
+    applied_soon
+    adb uninstall "$FIXTURE_PKG" >/dev/null 2>&1
+    adb install -r -t "$FIXTURE_V1" >/dev/null
+    if wait_fixture "hidden=false suspended=true" 30; then
+      tour_waiting=1
+      # Its request on the server, as the kid's screens show it.
+      for _ in $(seq 1 15); do
+        if server_status 2>/dev/null | jq -e "[.phones[0].requests[]? | select(.package == \"$FIXTURE_PKG\" and .status == \"pending\")] | length > 0" >/dev/null 2>&1; then break; fi
+        sleep 2
+      done
+    else
+      echo "the fixture app isn't waiting for a parent: no waiting-app screens"
+    fi
+  fi
+  applied_soon
+}
+tour_shots() {
+  local help=07-help
+  demo_on
+  # The managed notice, alone in the shade before anything waits or is paused.
+  shot_shade 10-managed-notice
+  if [ -n "$E2E_CLI" ]; then tour_arrange; fi
+  shot_belay 01-home HOME
+  shot_belay 02-requests REQUESTS
+  shot_belay 03-my-stage STAGE
+  shot_belay 04-rules RULES
+  shot_belay 05-what-your-parent-can-see CAN_SEE
+  shot_belay 06-what-belay-told-your-parent TOLD
+  # Help after asking for it (Phase 7's help requests); before any, Phase 7 took 07-help.
+  if wait_state '[.requests[]? | select(.kind == "help")] | length > 0' 1; then help=08-help-sent; fi
+  shot_belay "$help" HELP
+  shot_belay 09-about ABOUT
+  # Home in the phone's dark theme, which Belay follows.
+  quiet_shell cmd uimode night yes
+  sleep 2
+  shot_belay 19-home-dark HOME
+  quiet_shell cmd uimode night no
+  sleep 2
+  if [ -n "$tour_waiting" ]; then
+    # Opening the waiting app: Android's screen for a suspended app; then Belay's notice in the shade.
+    shot_open 11-waiting-app -n "$FIXTURE_PKG/.FixtureActivity"
+    shot_shade 12-waiting-notice
+  fi
+  if [ -n "$tour_phone" ]; then
+    server_cli pause "$tour_phone" --minutes 30 --note "Dinner time"
+    applied_soon
+    if wait_state '.pause != null' 30; then
+      shot_belay 13-paused-home HOME 2
+      shot_shade 14-paused-notice
+    else
+      echo "the phone never had the pause: no paused screens"
+    fi
+  fi
+  return 0
+}
+tour_put_back() {
+  quiet_shell cmd uimode night no
+  quiet_shell cmd statusbar collapse
+  quiet_shell input keyevent KEYCODE_HOME
+  if [ -n "$tour_phone" ]; then
+    step "Put the phone back after the tour"
+    server_cli resume "$tour_phone"
+    if [ -n "$FIXTURE_V1" ]; then
+      server_cli policy "$tour_phone" --new-apps allow
+      server_cli decide "$tour_phone" "$FIXTURE_PKG" undecided
+      adb uninstall "$FIXTURE_PKG" >/dev/null 2>&1
+    fi
+    if [ -n "$page_csrf" ] && [ -n "$tour_device" ]; then
+      echo "off its stage: $(page_post "/devices/$tour_device/screen-time/rules/stage" --data-urlencode "stage=")"
+      [ -z "$tour_explorer" ] || echo "Explorer deleted: $(page_post "/stages/$tour_explorer/delete")"
+      [ -z "$tour_starter" ] || echo "Starter deleted: $(page_post "/stages/$tour_starter/delete")"
+    fi
+    [ -z "$tour_schedule" ] || server_cli schedule "$tour_phone" --remove "$tour_schedule"
+    server_cli limit "$tour_phone" '*' --remove
+    server_cli screen-time "$tour_phone" --measure off
+    server_cli parent-number "$tour_phone" --remove Mom
+    applied_soon
+    wait_state '.pause == null' 30 || echo "the phone still has a pause after the tour"
+  fi
+  [ -z "$page_jar" ] || rm -f "$page_jar"
+  demo_off
+}
+# The tour, and its put-back when the tour ends, however it ends: the subshell's EXIT trap, on the left
+# of || there too, since `set -e` applies again in a trap.
+kid_tour() {
+  trap 'tour_put_back || true' EXIT
+  tour_shots
+}
+
+if [ -n "$SCREENS" ]; then
+  step "The kid's screens: a tour of Belay's screens, with made-up things to show (screenshots; never a failure)"
+  screens kid_tour
 fi
 
 if [ -n "$E2E_CLI" ] && ! server_status | jq -e '.phones[0] | has("handover")' >/dev/null 2>&1; then
