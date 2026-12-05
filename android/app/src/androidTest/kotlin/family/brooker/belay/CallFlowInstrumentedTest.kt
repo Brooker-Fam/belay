@@ -48,6 +48,7 @@ class CallFlowInstrumentedTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context: Context = instrumentation.targetContext
     private val records = CopyOnWriteArrayList<EndedCall>()
+    private val added = CopyOnWriteArrayList<FakeCall>()
     private val android = EmergencyNumbers { it == "911" }
     private val rules = WireCalls(mode = WireCallMode.CONTACTS, unknown = WireCallAction.REJECT, withheld = WireCallAction.VOICEMAIL, outgoing = WireOutgoing.CONTACTS)
 
@@ -58,10 +59,22 @@ class CallFlowInstrumentedTest {
         CallFlow.outgoingRules = { _, number, _ -> CallRules.outgoing(number, now, android) }
         CallFlow.record = { _, call -> records += call }
         CallFlow.stepAfter = {}
+        // An earlier test's call takes its incoming notice down asynchronously (NotificationManager's
+        // cancel is queued): start each test without one, so "never shown" checks see only this test.
+        CallNotices.cancelIncoming(context)
+        val until = System.currentTimeMillis() + 5_000
+        while (incomingShown() && System.currentTimeMillis() < until) Thread.sleep(50)
+        assertFalse("an earlier test's incoming notice stayed up", incomingShown())
     }
 
     @After
     fun putBack() {
+        // A test that failed partway leaves its call in CallFlow, which would hold later tests' screen
+        // locks off as a call in progress: end it here, while the records still come to this test.
+        added.filter { it.state != Call.STATE_DISCONNECTED }.forEach { call ->
+            call.state = Call.STATE_DISCONNECTED
+            instrumentation.runOnMainSync { CallFlow.removed(context, call) }
+        }
         CallFlow.incomingRules = family.brooker.belay.calls.CallsGate::incoming
         CallFlow.outgoingRules = family.brooker.belay.calls.CallsGate::outgoing
         CallFlow.record = Agent::recordCall
@@ -187,6 +200,7 @@ class CallFlowInstrumentedTest {
             CallRules.incoming(call, CallsNow(calls = rules, contacts = listOf(SAM), now = System.currentTimeMillis()), android)
         }
         val call = FakeCall(incoming = true, number = "+15555550199")
+        added += call
         val from = System.currentTimeMillis()
         instrumentation.runOnMainSync { CallFlow.added(context, call) }
         // On Belay's screen, ringing (whatever the phone's ringer mode lets it play).
@@ -213,6 +227,7 @@ class CallFlowInstrumentedTest {
     @Test
     fun anOutgoingCallBelayDidntPlaceToANumberItDoesntAllowIsEndedBeforeItConnects() {
         val call = FakeCall(incoming = false, number = "+15555550199", state = Call.STATE_DIALING)
+        added += call
         instrumentation.runOnMainSync { CallFlow.added(context, call) }
         await("the call wasn't ended") { call.disconnected }
         call.state = Call.STATE_DISCONNECTED
@@ -225,6 +240,7 @@ class CallFlowInstrumentedTest {
 
     /** Gives [call] to CallFlow as Telecom would, and waits for its decision. */
     private fun add(call: FakeCall): CallFlow.Decided {
+        added += call
         val from = System.currentTimeMillis()
         instrumentation.runOnMainSync { CallFlow.added(context, call) }
         var found: CallFlow.Decided? = null
