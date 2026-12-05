@@ -13,6 +13,10 @@
   overflow-x: clip;
 }
 
+@media (prefers-color-scheme: dark) {
+  .ld { --ld-dot: rgb(243 236 224 / 0.1); }
+}
+
 @media (min-width: 600px) {
   .ld { --ld-gutter: 24px; }
 }
@@ -65,6 +69,13 @@
   background-size: 18px 18px;
   background-position: 9px 9px;
   box-shadow: inset 0 0 0 1px var(--bl-edge);
+}
+
+/* In the dark, the drawn phones get a light rim (3.2:1 on the wall), so they stand off it. */
+@media (prefers-color-scheme: dark) {
+  .ld .bl-phone {
+    box-shadow: 0 0 0 2px #7d879b, 0 30px 60px -30px rgb(0 0 0 / 0.9), inset 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 0 0 3px #0a0d14;
+  }
 }
 
 /* ── Header ──────────────────────────────────────────────────────────── */
@@ -803,6 +814,10 @@
 .ld-spark:nth-of-type(2) { animation-delay: 0.6s; }
 .ld-spark:nth-of-type(3) { animation-delay: 1.2s; }
 
+@media (prefers-color-scheme: dark) {
+  .ld-pic-shadow { fill: rgb(0 0 0 / 0.35); }
+}
+
 .ld-shots h3,
 .ld-icons h3,
 .ld-steps h3 {
@@ -861,6 +876,10 @@
 .ld-ico {
   --ico-free: #23202b;
   overflow: visible;
+}
+
+@media (prefers-color-scheme: dark) {
+  .ld-ico { --ico-free: var(--bl-ink); }
 }
 
 .ld-ico-shape { stroke: #23202b; stroke-width: 2.5; stroke-linejoin: round; }
@@ -953,6 +972,14 @@
 .ld-ladder li.is-top::before {
   content: "⚑";
   background: #ffd65a;
+}
+
+/* In the dark a sunny fill turns olive: the top stage keeps the surface, with a sunny edge. */
+@media (prefers-color-scheme: dark) {
+  .ld-ladder li.is-top {
+    background: var(--bl-surface);
+    box-shadow: inset 0 0 0 2px var(--bl-sun), var(--bl-shadow-sm);
+  }
 }
 
 .ld-ladder-belayer {
