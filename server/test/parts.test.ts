@@ -24,7 +24,7 @@ import { DNS_FILTERS, RuleRefused, SAFE_CHROME, answerRequest, buildPolicy, setW
 import { approveFields, approveProposal, createProposal, getProposal, listProposals, parentWords, pendingFor, proposalWords, rejectProposal } from "../src/family/proposals.js";
 import { getRequest } from "../src/family/requests.js";
 import { moveToStage, saveStage } from "../src/family/screentime/changes.js";
-import { NO_RULES, findStageByName, offBelayStage } from "../src/family/screentime/rules.js";
+import { NO_RULES, findStageByName, offBelayStage, phoneRules } from "../src/family/screentime/rules.js";
 import { setTexts } from "../src/family/texts/changes.js";
 import { textSettings } from "../src/family/texts/store.js";
 import { getSettings, updateSettings } from "../src/settings.js";
@@ -141,6 +141,17 @@ describe("a proposal in parts", () => {
     expect(findDeviceByName(t.db, "Alex's tablet")?.id).toBe(phone.deviceId);
     expect(Policy.parse(buildPolicy(t.db, phone.deviceId, t.now())).apps.new_apps).toBe("ask");
     expect(listAudit(t.db, { limit: 30, includeReads: false }).find((e) => e.action === "device.renamed")).toMatchObject({ actor: "parent", detail: { from: "Alex's phone", to: "Alex's tablet" } });
+  });
+
+  it("a screen-time zone the phone can't follow is out of date at Approve, so it doesn't wait for ever", async () => {
+    const { t, phone, propose, approve } = await family();
+    // change_phone refuses one; a proposal that has one anyway (made before it checked) can't be approved.
+    const { proposal } = propose("phone", [{ what: "screen_time_zone", from: "phone", to: "Not/AZone" }]);
+    expect(approve(proposal.id)).toEqual({ ok: false, outdated: true, reason: "Pick a time zone from the list, or the phone's own." });
+    expect(pendingFor(t.db, phone.deviceId)).toBe(0);
+    const { proposal: real } = propose("phone", [{ what: "screen_time_zone", from: "phone", to: "America/Toronto" }]);
+    expect(approve(real.id)).toMatchObject({ ok: true });
+    expect(phoneRules(t.db, phone.deviceId).settings.zone).toBe("America/Toronto");
   });
 
   it("an AI app's words name nothing a parent keeps from it, and never what a private number, website or caregiver is", async () => {

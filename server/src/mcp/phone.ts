@@ -15,7 +15,7 @@ import { COLLECTED, keptFor } from "../family/collection.js";
 import { mobileDataSettings } from "../family/mobiledata/store.js";
 import { networkSettings, privateDomainsOf } from "../family/network/store.js";
 import { typedWebsite } from "../family/network/domains.js";
-import { LOCKABLE, PHONE_NAME_MAX, type PhonePart } from "../family/parts/phone.js";
+import { LOCKABLE, PHONE_NAME_MAX, type PhonePart, screenTimeZone } from "../family/parts/phone.js";
 import { type WebPart, chromeOf } from "../family/parts/web.js";
 import { DNS_FILTERS, LIMITS, MORE_TIME_CHOICES, getRules, preDecisions } from "../family/policy.js";
 import { AGREEMENT_LIMITS, currentAgreement } from "../family/screentime/agreement.js";
@@ -172,7 +172,10 @@ export function registerPhoneTools(server: McpServer, deps: Deps, caller: Caller
       for (const [r, to] of Object.entries(change.locks ?? {}) as [(typeof LOCKABLE)[number], boolean][]) parts.push({ what: "lock", restriction: r, from: rules.restrictions[r], to });
       if (change.blocked_screen_message !== undefined) parts.push({ what: "blocked_message", from: rules.supportMessage, to: change.blocked_screen_message });
       if (change.measure_screen_time !== undefined) parts.push({ what: "measure_screen_time", from: screen.settings.measure, to: change.measure_screen_time });
-      if (change.screen_time_zone !== undefined) parts.push({ what: "screen_time_zone", from: screen.settings.zone, to: change.screen_time_zone });
+      if (change.screen_time_zone !== undefined) {
+        if (!screenTimeZone(change.screen_time_zone)) return refusal('Nothing changed: screen_time_zone is "phone" (the phone\'s own) or a time zone like America/Toronto.');
+        parts.push({ what: "screen_time_zone", from: screen.settings.zone, to: change.screen_time_zone });
+      }
       if (change.day_starts !== undefined) parts.push({ what: "day_starts", from: screen.settings.day_starts, to: change.day_starts });
       if (change.extra_time) {
         const limit = change.extra_time.limit ?? "*";

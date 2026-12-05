@@ -235,6 +235,8 @@ describe("refusals", () => {
       ["change_stages", { action: "change", stage: off.name, how: "Whenever." }, "Nothing changed. Only a parent changes Off belay, on the parent page."],
       ["change_web_filter", { device: "Alex's phone", change: { manage_chrome: false, block_sites: ["games.example.com"] } }, "Nothing changed: Chrome's settings and sites stop with managing it. Ask for one or the other."],
       ["change_phone", { device: "Alex's phone", change: {} }, "Nothing to change: say what to change."],
+      // A zone the phone can't follow would wait, and never be approved.
+      ["change_phone", { device: "Alex's phone", change: { screen_time_zone: "Not/AZone" } }, 'Nothing changed: screen_time_zone is "phone" (the phone\'s own) or a time zone like America/Toronto.'],
       ["open_parent_page", { page: "hardening" }, "Hardening is on a phone's page: say which phone (device)."],
     ];
     for (const [tool, args, text] of refused) {
