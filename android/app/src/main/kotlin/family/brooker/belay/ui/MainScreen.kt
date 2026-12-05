@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -232,8 +231,7 @@ private fun Header(screen: Screen, onBack: () -> Unit) {
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // Back's words line up with the cards' edge; its whole button stays tappable.
-                QuietButton("‹ " + stringResource(R.string.back), onBack, Modifier.offset(x = (-12).dp))
+                QuietButton("‹ " + stringResource(R.string.back), onBack, QuietEdge)
                 Spacer(Modifier.weight(1f))
                 BelayMark(32.dp)
             }

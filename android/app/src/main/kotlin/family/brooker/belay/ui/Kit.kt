@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import family.brooker.belay.core.WireRequestStatus
 
 /*
  * The pieces every kid screen is built from, on BelayTheme: cards (24 dp, with a pastel that means
@@ -294,9 +296,12 @@ internal fun fieldColors(): TextFieldColors {
 /** Buttons side by side, and on the next line when they don't fit (large text, a long name). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun Buttons(content: @Composable FlowRowScope.() -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+internal fun Buttons(modifier: Modifier = Modifier, content: @Composable FlowRowScope.() -> Unit) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
 }
+
+/** For a row of [QuietButton]s on a card: their words line up with the card's other words, and each whole button stays tappable. */
+internal val QuietEdge = Modifier.offset(x = (-12).dp)
 
 /** A row that opens another of Belay's screens, on its own: its name, and a chevron. */
 @Composable
@@ -348,6 +353,14 @@ internal fun Well(fill: Color, modifier: Modifier = Modifier, content: @Composab
 @Composable
 internal fun StatusWell(text: String, fill: Color) {
     Well(fill) { Text(text, style = MaterialTheme.typography.bodyMedium) }
+}
+
+/** The well a parent's answer sits in: sage for yes, sky to talk, plain grey for no (never alarming), butter while it waits. */
+internal fun BelayColors.answer(status: WireRequestStatus): Color = when (status) {
+    WireRequestStatus.APPROVED -> sage
+    WireRequestStatus.TALK -> sky
+    WireRequestStatus.DECLINED -> sunken
+    WireRequestStatus.PENDING -> butter
 }
 
 /** Words that say something was done ("Sent. …"), after a green tick. */
