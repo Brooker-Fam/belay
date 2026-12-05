@@ -139,7 +139,7 @@ const KidSees: FC<{ kid: string }> = ({ kid }) => (
 /** The six smaller things the phone does, each a drawing, a name and one line (guide §6 and §7). */
 const EXTRAS = [
   ["lock", "Can't be uninstalled", "Turn protection on, and the settings that could undo it lock too."],
-  ["filter", "Web filter", "Pick a filter, and adult sites don't load in any app."],
+  ["filter", "Web filter", "Pick a filter, and adult sites are blocked in the browser and in most apps."],
   ["quiet", "Quiet phones get noticed", "A phone that stops checking in shows up as “Silent for 14 hours.”"],
   ["key", "Caregivers", "A grandparent gets their own sign-in, for up to 30 days."],
   ["pin", "Location, off by default", "When it's on, your kid gets a notification each time you check."],
