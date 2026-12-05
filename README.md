@@ -98,7 +98,8 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   card (911 and 988, call or text, the parents' numbers and Android's own emergency information)
   that work while the phone is paused; My requests shows every answer and lets the kid change or
   take back a waiting one; "Talk to my parent"; what the parent and their AI app can see; and what
-  Belay told the parent, from the phone's own record.
+  Belay told the parent, from the phone's own record. Its screens wear the parent pages' look,
+  light and dark ([the kid app's look](docs/design/kid-app.md)).
   **Phase 5 (the phone's side): calls.** While a parent has calls on, Belay is the phone's calling
   app (the app it took over from is again when calls goes off): a large-print dial pad,
   the approved contacts, recent calls, and its own incoming-call and in-call screens, with
