@@ -57,9 +57,11 @@ numbers (in North America's 555-01xx range, which is kept for fiction).
   hour of games on school days and an hour and a half at the weekend, school from 8:30 to 3 on
   weekdays and bedtime from 9 to 7, which locks the screen; Explorer as the next stage, and the
   family's words for Off belay; screen time measured; the family agreement, which Robin agreed to;
-  calls on, with four contacts, Jordan on the emergency card and calls recorded. Then the week:
-  apps updating, a math app Robin asked for and Jordan approved, a video app Jordan declined and
-  Robin removed, 15 more minutes of games given one evening, a restart, and a few calls.
+  calls on, with four contacts, Jordan on the emergency card and calls recorded; texts on, with
+  alerts (tier 2). Then the week: apps updating, a math app Robin asked for and Jordan approved, a
+  video app Jordan declined and Robin removed, 15 more minutes of games given one evening, a
+  restart, a few calls, and a week of texts: an afternoon's worth with Mia most days, a possible
+  scam from a stranger who then calls, and a first text from a friend's new number.
 - **Waiting for you:** Lantern Chat, a chat app Robin asked for, with why, and 30 more minutes of
   games.
 - **Off, as for every new family:** location, network logging and measuring mobile data, and no
@@ -111,8 +113,9 @@ What it can't do, it says in its own words, as Belay on a real phone reports wha
 - **Updating Belay:** it can't install a new version, so an update offered to it fails.
 
 There's no kid's screen: what Robin would see (an answer, a pause, "Time's up") is in the lines the
-terminal prints. No new calls happen while it runs: the ones on the Calls page are the week's. A
-parent who disconnects the phone on the parent page stops it for good, as a real one would be; give
+terminal prints. No new calls or texts happen while it runs: the ones on the Calls and Texts pages
+are the week's. A parent who disconnects the phone on the parent page stops it for good, as a real
+one would be; give
 `--dir` a new directory to start again.
 
 Everything it sends is checked against the server's own schemas (`server/src/device/schemas.ts`) by
@@ -140,7 +143,7 @@ Run it, start Claude Code, and ask what you'd ask about your own kid's phone:
   you approve it there.
 
 As for any family, Claude reads apps, the phone's status, requests, screen time, mobile data and
-the stage and agreement; calls, location and network activity stay hidden from it until you turn
+the stage and agreement; calls, text alerts, location and network activity stay hidden from it until you turn
 them on in Settings → "What AI apps may read". The name `belay-demo` keeps it apart from a real Belay you
 connect as `belay`; `claude mcp remove belay-demo` takes it away.
 
