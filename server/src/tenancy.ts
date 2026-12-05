@@ -163,10 +163,10 @@ export const familyOf = {
   /** A caregiver's username, for their sign-in page. */
   caregiverUsername: (server: ServerDb, username: string) => (usable(username.trim()) ? lookup(server, "caregivers", "username", username.trim()) : null),
   /**
-   * A phone, by its id: for the server's own work on a phone it already knows (waking its
+   * A connected phone, by its id: for the server's own work on a phone it already knows (waking its
    * long-poll after a change), never for a request that names a phone.
    */
-  phoneId: (server: ServerDb, deviceId: string) => lookup(server, "devices", "id", deviceId),
+  phoneId: (server: ServerDb, deviceId: string) => lookup(server, "devices", "id", deviceId, "AND x.revoked_at IS NULL"),
 };
 
 /** Whether a parent already has this username, in any family: usernames are the whole server's. */

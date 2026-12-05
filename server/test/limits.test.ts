@@ -160,6 +160,21 @@ describe("MCP batches", () => {
     expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
   });
 
+  it("shares a family limit across its grants and a server limit across families", async () => {
+    const { t, send } = await connect();
+    const { mcpPerFamily, mcpServer } = t.deps.limits;
+    mcpPerFamily.hit(t.db.familyId, mcpPerFamily.limit - 1);
+    expect((await send([ping(1), ping(2)])).status).toBe(429);
+    expect(mcpServer.remaining("server")).toBe(mcpServer.limit);
+    expect((await send(ping(1))).status).toBe(200);
+    t.advance(60_000);
+    mcpServer.hit("server", mcpServer.limit);
+    const busy = await send(ping(1));
+    expect(busy.status).toBe(429);
+    expect(busy.headers.get("retry-after")).toBe("60");
+    expect(mcpPerFamily.remaining(t.db.familyId)).toBe(mcpPerFamily.limit);
+  });
+
   it("an AI app flooding blocks can't make a policy the phone refuses", async () => {
     const { t, phone, send, size } = await connect();
     const long = "a".repeat(200);

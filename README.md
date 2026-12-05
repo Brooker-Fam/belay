@@ -7,7 +7,7 @@ Open-source, AI-first parental controls for a kid's first Android phone.
 
 **Status: built, and run end to end on the Android 17 emulator in CI; not yet checked on a
 real Pixel.** Phases 1 to 8 and 10 to 13 are built: the phone reports its apps to the family's
-own server, new apps wait until a parent approves them, the web is filtered, and the settings
+Belay server, new apps wait until a parent approves them, the web is filtered, and the settings
 that undo Belay are locked when a parent turns protection on; screen time, location, calls and
 texts, the kid's help button, self-updates and the recovery key, backups, Android's own Parental
 Controls reported and removed, the setup kit, the hand-over at the end, caregivers, and
@@ -25,9 +25,9 @@ the phase checklists, from
 before it's safe to hand over, in the order [docs/pixel-day.md](docs/pixel-day.md) runs them, and
 [ROADMAP.md](ROADMAP.md) has what comes next.
 
-**Setting up a phone for your kid?** Start with [docs/guide.md](docs/guide.md): one guide, for
-a parent who has never used adb, from a used Pixel to a phone your kid uses, and the years
-after.
+**Setting up a phone for your kid?** Visit [belaykids.com](https://belaykids.com/) for hosted
+family accounts and current signup availability. The [setup guide](docs/guide.md) walks you
+through connecting a used Pixel to your account. It also covers running your own server.
 
 **Try it without a phone:** with Node 24, `cd server && npm ci --ignore-scripts && npm run demo`
 starts the parent page on your own computer with a made-up family and a simulated phone, ready
@@ -36,8 +36,8 @@ for Claude Code ([docs/demo.md](docs/demo.md)).
 ## What Belay is for
 
 The model is Gabb's: parent-approved apps, approved contacts, no open web, and location.
-But it runs on a regular used Pixel and keeps its data on the family's own server, with
-no monthly fee and no company that can change or disappear. A parent mostly manages it by
+Belay runs on a regular used Pixel. A hosted account keeps your family's data with the
+operator you choose. You can also keep the data on your own server. A parent mostly manages it by
 asking Claude (or any MCP client) things like "what did they install this week, and is it
 OK?", with a web page as the fallback.
 

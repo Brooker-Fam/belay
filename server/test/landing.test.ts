@@ -59,23 +59,18 @@ describe("the page about Belay", () => {
     for (const page of [without, withChat]) expect(page).toContain("<li>AI can tighten a rule, like pausing the phone. Loosening one waits for your tap.</li>");
   });
 
-  it("starts setup with an account here where a family can sign up, and with a server of their own where it can't", async () => {
-    const closed = await words(await get(on(), "/"));
-    expect(closed).toContain("<h3>Start your server</h3>");
-    expect(closed).not.toContain("Sign up, or run your own");
-    const open = on({ signup: "open", operator: "the Quill family" });
-    await signIn(open, "wren", "Wren");
-    const opened = await words(await get(open, "/"));
-    expect(opened).toContain("<h3>Sign up, or run your own</h3>");
-    expect(opened).toContain("<p>Make your family's account here, or start a server of your own.</p>");
-    expect(opened).not.toContain("Start your server");
-    const invite = on({ signup: "invite", operator: "the Quill family" });
-    await signIn(invite, "wren", "Wren");
-    expect(await words(await get(invite, "/"))).toContain("<h3>Sign up, or run your own</h3>");
-    // Full, the first step is a server of their own again: there's no sign-up behind an account here.
-    const full = on({ signup: "open", operator: "the Quill family", maxFamilies: 1 });
-    await signIn(full, "wren", "Wren");
-    expect(await words(await get(full, "/"))).toContain("<h3>Start your server</h3>");
+  it("starts setup with a hosted parent account, and keeps self-hosting optional", async () => {
+    const t = on({ signup: "open", operator: "the Quill family", publicUrl: "https://belaykids.com" });
+    await signIn(t, "wren", "Wren");
+    const html = await words(await get(t, "/"));
+    expect(html).toContain("<h3>Start with a parent account</h3>");
+    expect(html).toContain("Manage your kid's first Android phone at belaykids.com.");
+    expect(html).toContain(`<a href="${GUIDE}#4-get-belay-onto-the-phone">the phone setup guide</a>`);
+    expect(html).toContain(`Prefer to host Belay yourself? <a href="${REPO}/blob/main/docs/server.md">Run your own server</a>`);
+    expect(html).toContain("In Settings, under Parents, choose “Invite another parent” and share the link.");
+    expect(html).toContain("can manage every phone in your family");
+    // Other installations name their own parent page.
+    expect(await words(await get(on(), "/"))).toContain(`Manage your kid's first Android phone at ${new URL(ORIGIN).host}.`);
   });
 
   it("is / for GET and HEAD without a session cookie", async () => {
@@ -85,7 +80,7 @@ describe("the page about Belay", () => {
     expect(res.headers.get("content-type")).toBe("text/html; charset=UTF-8");
     const html = await words(res);
     expect(html).toContain("Belay holds the rope <span class=\"ld-nowrap\">while your kid climbs.</span>");
-    expect(html).toContain("Parental controls for a kid's first Android phone, with rules your kid can see and more freedom as they grow.");
+    expect(html).toContain("Your kid can see every rule, and you can give them more freedom as they grow.");
     // Where it stands, said once and plainly, before anything else.
     expect(html).toContain(
       "<b>Still in testing.</b> Belay is free and open source, and made for a used Pixel. It runs end to end on the Android 17 emulator but hasn't been tried on a real phone yet.",
@@ -203,22 +198,15 @@ describe("the page about Belay", () => {
     expect(html).toContain('<a class="bl-skip" href="#main">');
   });
 
-  it("keeps its questions few and closed, each answered in 40 words or fewer, whatever sign-up is", async () => {
-    const open = on({ signup: "open", operator: "the Quill family" });
-    const invite = on({ signup: "invite", operator: "the Quill family" });
-    await signIn(open, "wren", "Wren");
-    await signIn(invite, "wren", "Wren");
-    // Closed, open, by invitation, and not set up yet (no family here).
-    for (const t of [on(), open, invite, on({ signup: "open", operator: "the Quill family" })]) {
-      const all = elements(parseHtml(await (await get(t, "/")).text()));
-      const items = all.filter((el) => el.tag === "details" && el.attrs.get("class") === "ld-faq-item");
-      expect(items.length).toBeGreaterThanOrEqual(4);
-      expect(items.length).toBeLessThanOrEqual(6);
-      for (const item of items) {
-        expect(item.attrs.has("open")).toBe(false);
-        const answer = item.children.flatMap((c) => (typeof c === "string" ? [c] : c.tag === "summary" ? [] : [textOf(c)])).join(" ");
-        expect(answer.split(/\s+/).filter(Boolean).length).toBeLessThanOrEqual(40);
-      }
+  it("keeps its questions few and closed, each answered in 40 words or fewer", async () => {
+    const all = elements(parseHtml(await (await get(on(), "/")).text()));
+    const items = all.filter((el) => el.tag === "details" && el.attrs.get("class") === "ld-faq-item");
+    expect(items.length).toBeGreaterThanOrEqual(4);
+    expect(items.length).toBeLessThanOrEqual(6);
+    for (const item of items) {
+      expect(item.attrs.has("open")).toBe(false);
+      const answer = item.children.flatMap((c) => (typeof c === "string" ? [c] : c.tag === "summary" ? [] : [textOf(c)])).join(" ");
+      expect(answer.split(/\s+/).filter(Boolean).length).toBeLessThanOrEqual(40);
     }
   });
 
@@ -232,7 +220,7 @@ describe("the page about Belay", () => {
     expect(html).toContain('<meta property="og:title" content="Belay holds the rope while your kid climbs"/>');
   });
 
-  it("has every section, the game, and its buttons: Start here to the guide where sign-up is closed, and Sign in in the header", async () => {
+  it("has every section, the game, and a sign-in for existing families where sign-up is closed", async () => {
     const t = on();
     const html = await words(await get(t, "/"));
     const ids = ["climb", "kid", "phone", "stages", "privacy", "fit", "setup", "faq", "summit"];
@@ -240,13 +228,10 @@ describe("the page about Belay", () => {
     // In this order, from the game at the top to the summit at the bottom.
     const at = ids.map((id) => html.indexOf(`id="${id}"`));
     expect(at).toEqual([...at].sort((a, b) => a - b));
-    expect(html.split(`<a class="bl-btn bl-btn-primary" href="${GUIDE}">Start here</a>`)).toHaveLength(3);
-    expect(html.split('href="/login"')).toHaveLength(2);
+    expect(html.split('<a class="bl-btn bl-btn-primary" href="/login">Parent sign-in</a>')).toHaveLength(3);
     expect(html).toContain('<a class="bl-btn bl-btn-small bl-btn-secondary ld-top-signin" href="/login">Sign in</a>');
-    expect(html).toContain(`<p>Not yet. Accounts here are still in testing. You can run your own Belay server today, and <a href="${GUIDE}">the guide</a> walks you through it.</p>`);
+    expect(html).toContain("New family sign-ups are closed here. If your family already has an account, you can sign in.");
     expect(html).not.toContain('href="/signup"');
-    expect(html).not.toContain("Sign up");
-    expect(html).not.toContain('class="ld-note"');
     // The game's buttons work by script; the words around it carry everything without it.
     for (const act of ["start", "slack", "take", "again", "chalk", "sound", "logbook"]) expect(html).toContain(`data-act="${act}"`);
     expect(html).toContain('<div class="ld-panel" hidden="">');

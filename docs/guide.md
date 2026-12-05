@@ -5,7 +5,7 @@ with it for years, until you hand the phone over. You'll type a few commands, co
 but you don't need to know adb (Android's tool for computers), Docker or servers. Each step
 says what to do and links to the page with the details, which you don't need to read first.
 The examples use a made-up kid, Sam, and a made-up server, `belay.example.org`: put in your
-own.
+server address, such as `belaykids.com` for a family hosted there.
 
 > **Nobody has done this on a real Pixel yet.** Belay is built, and runs end to end on the
 > Android 17 emulator in CI, but none of it has been checked on a real Pixel. This guide
@@ -17,14 +17,15 @@ own.
 
 ## 1. What Belay is and isn't
 
-Belay is parental controls for a kid's first Android phone, in three parts that you run:
+Belay has three parts:
 
 - **An app on the phone** that Android makes the phone's manager, its *device owner*. It
   enforces the family's rules by itself, offline too: new apps wait for a parent, the web is
   filtered, the settings that would undo Belay are locked, and, if you turn them on, screen
   time, location and calls follow your rules.
-- **The family's own server**, which keeps the family's data and talks to the phone.
-- **Claude** (or another MCP app) and the **parent page**, a website on your server, where
+- **A Belay server**, which keeps your family's data and talks to the phone. You can use a
+  hosted family account or run your own server.
+- **Claude** (or another MCP app) and the **parent page**, a website on that server, where
   you manage it.
 
 Two rules hold everywhere. **The phone enforces; the AI advises:** Claude reads what you let
@@ -61,8 +62,6 @@ of it. [privacy.md](privacy.md) has every detail.
 
 **What Belay isn't:**
 
-- **A service.** No company runs it, and there's no account or fee. You run it and keep it
-  running, for years.
 - **A way to read your kid's life.** Belay never collects conversations, what's said on calls,
   photos, or what's on the screen, and it never tracks the phone continuously. With texts on, it
   reads new texts on the phone and sends you only what you chose (section 7): at most, the one
@@ -106,10 +105,9 @@ list. In short, a kid can:
 
 - **A computer** you'll keep (Linux, macOS or Windows): it sets up the phone, and it holds
   the family's signing key for every later update.
-- **A server**, the family's own: a small machine running Docker, either a computer at home
-  that's always on or a small rented server (a VPS).
-- **A domain name, or another way to reach the server**, so the phone can reach it over HTTPS
-  from anywhere, on cellular too (Tailscale Funnel gives you a name without buying one).
+- **A parent account** on a Belay server. Check [belaykids.com](https://belaykids.com/) for
+  hosted signup availability. If you choose to self-host, you'll need a server the phone can
+  reach over HTTPS, including on cellular.
 - A few hours the first time, and a first day with your kid.
 
 **Look first, before you buy anything:** [demo.md](demo.md) runs the parent page on your own
@@ -149,9 +147,12 @@ repository.
 
 ### The server
 
-The server keeps the family's data, talks to the phone and serves the parent page. It's one
-Docker image with its database in one folder; 1 GB of memory is plenty
-([server.md](server.md)). It can run:
+For hosted setup, [belaykids.com](https://belaykids.com/) shows how families can join.
+The operator of a shared server can read the family data it holds. Read the operator's
+privacy policy and terms when you [sign up](#on-a-server-someone-else-runs).
+
+If you prefer to run your own server, Belay is one Docker image with its database in one
+folder. A machine with 1 GB of memory is plenty. Hosting options include:
 
 - on **Fly.io**, deployed from GitHub, free within Fly's $5 a month once a card is on file:
   no server to look after and no domain needed, though Fly runs the disk and sees the traffic
@@ -165,10 +166,7 @@ Docker image with its database in one folder; 1 GB of memory is plenty
   never open ports on your router: Cloudflare Tunnel (free with a domain on Cloudflare, which
   can then see the traffic) or Tailscale Funnel (a `ts.net` name, no domain needed, and the
   encryption ends on your machine)
-  ([server.md, Option 2](server.md#option-2-a-computer-at-home-behind-a-tunnel));
-- or on **someone else's server**, if someone you trust hosts families on theirs and lets you
-  sign up: nothing to run, but they hold your family's data and can read it
-  ([On a server someone else runs](#on-a-server-someone-else-runs)).
+  ([server.md, Option 2](server.md#option-2-a-computer-at-home-behind-a-tunnel)).
 
 It **must be reachable over HTTPS from the phone on cellular**, not only on your Wi-Fi, and
 from claude.ai on the internet. Its certificate must come from a public certificate authority
@@ -263,7 +261,11 @@ Caregivers (section 7) always sign in with a password of their own.
 
 ## 3. Set up the server
 
-The shortest path is a small VPS with Docker, and Caddy for the certificate
+For a hosted account, skip to [On a server someone else runs](#on-a-server-someone-else-runs).
+If another parent already set up your family, ask them for a parent invite so you can manage
+the same phones with your own sign-in.
+
+To run your own server, these steps use a small VPS with Docker, and Caddy for the certificate
 ([server.md, Option 1](server.md#option-1-a-small-vps-with-caddy-simplest)). For a computer at
 home, follow [Option 2](server.md#option-2-a-computer-at-home-behind-a-tunnel) instead of steps
 1 to 3, then carry on. On Railway, follow
@@ -361,14 +363,16 @@ other family sees anything of yours, but whoever runs the server can read it all
 form, the sign-up page says who that is, and links their privacy policy and terms: read them
 first, since signing up means you agree to them.
 
-1. Open the server's address. Without a sign-up link, the page says whether anyone can sign up
-   or only by invitation (then ask them for a link: it works once, for 7 days).
+1. Open [belaykids.com](https://belaykids.com/) or the address of the host you chose. When
+   signup is open, choose to create a family account. If signup is by invitation, ask the
+   operator for a new-family link. It works once, for 7 days.
 2. Under **Start your family's Belay**, give your name, a username, a password of at least 15
    characters and **your family's timezone**, then **Sign up**. Or **Sign up with Google**, if
    the page has it, with your own Google account, never one a phone of your kid's uses.
-3. Belay opens the **Phones** page with **Getting started**, and from here the guide is the same
-   as on your own server: invite the second parent in Settings, turn on notifications, then
-   [get Belay onto the phone](#4-get-belay-onto-the-phone).
+3. Belay opens the **Phones** page with **Getting started**. Turn on notifications, then
+   [get Belay onto the phone](#4-get-belay-onto-the-phone). To give a co-parent full access
+   to every phone in this family, choose **Settings → Parents → Invite another parent** and
+   share the one-time link privately. They join your existing family with their own sign-in.
 
 What's different: the server's own health and backups are its operator's to look after, not
 yours, so your Phones page has no "This server". And the kid's phone says it reports to "your

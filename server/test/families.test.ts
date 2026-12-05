@@ -857,7 +857,12 @@ describe("a family the operator turned off", () => {
     const care = createCareSession(kestrel.db, t.now(), kestrel.ids.caregiver);
     const { code } = createEnrollmentCode(kestrel.db, t.now(), { deviceName: "Kestrel's laptop", createdBy: null });
     const invite = createInvite(kestrel.db, t.now(), kestrel.ids.parent);
+    const waiting = t.app.request(`/api/v1/policy?have=${policyVersion(kestrel.db, kestrel.ids.device)}&wait=30`, { headers: { authorization: `Bearer ${kestrel.token}` } });
+    await expect.poll(() => t.deps.waiters.size).toBe(1);
     expect(setFamilyDisabled(t.deps.server, kestrel.db.familyId, true, t.now())).toBe(true);
+    t.deps.waiters.changed(kestrel.ids.device);
+    const suspended = await waiting;
+    expect([suspended.status, suspended.headers.get("retry-after")]).toEqual([503, "3600"]);
 
     // Its parents: no session works, and the right password hears why (a wrong one hears nothing more).
     expect((await t.app.request("/", { headers: { cookie: kestrelCookie } })).headers.get("location")).toBe("/login?next=%2F");
@@ -924,8 +929,14 @@ describe("a family deleted", () => {
     expect(policyVersion(kestrel.db, kestrel.ids.device)).toBeGreaterThan(0);
     const waiting = poll(kestrel);
     const theirs = poll(quill);
+    // A newly enrolled phone has version zero, even when another family's phone has the same name.
+    const { code } = createEnrollmentCode(kestrel.db, t.now(), { deviceName: quill.ids.phoneName, createdBy: null });
+    const enrolled = await post(t, "/api/v1/enroll", { code, device: device() });
+    const newPhone = (await enrolled.json()) as { token: string; device_name: string };
+    expect(newPhone.device_name).toBe(quill.ids.phoneName);
+    const waitingAtZero = t.app.request("/api/v1/policy?have=0&wait=30", { headers: { authorization: `Bearer ${newPhone.token}` } });
     await vi.waitFor(() => {
-      expect(t.deps.waiters.size).toBe(2);
+      expect(t.deps.waiters.size).toBe(3);
     });
     expect(deleteFamily(t.deps.server, kestrel.db.familyId)).toBe(true);
     // The check on waiting phones each second (for changes made elsewhere, like the command line)
@@ -933,6 +944,7 @@ describe("a family deleted", () => {
     const answered = await waiting;
     expect(answered.status).toBe(401);
     expect(await answered.json()).toMatchObject({ error: "invalid_token" });
+    expect((await waitingAtZero).status).toBe(401);
     // The other family's phone waits on.
     expect(t.deps.waiters.size).toBe(1);
     t.deps.waiters.close();

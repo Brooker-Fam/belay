@@ -36,7 +36,7 @@ import {
 } from "../auth/parents.js";
 import { browserKind } from "../auth/browsers.js";
 import { signedIn, wayInChanged } from "../auth/signins.js";
-import { familiesNow, logFull, signUp, signupLinkValid, signupPath, signupState, signupWait, signupWaitWords } from "../auth/signup.js";
+import { familiesNow, logFull, signUp, signupFormWait, signupLinkValid, signupPath, signupState, signupWait, signupWaitWords } from "../auth/signup.js";
 import { newId } from "../crypto.js";
 import { type DB, familyDb } from "../db.js";
 import type { Deps } from "../deps.js";
@@ -137,11 +137,12 @@ import { ProposalsPage, RequestsPage } from "./pages/requests.js";
 import { AskAgainPage, MAINTENANCE_HOURS, PAUSE_MINUTES } from "./pages/rules.js";
 import { DigestCard, ServerCard } from "./pages/server.js";
 import { HelpBanner } from "./pages/help.js";
+import { HostedPrivacy, HostedTerms } from "./pages/hosted-legal.js";
 import { DELETE_WORDS, DeleteFamilyPage, SettingsPage, ShownOncePage } from "./pages/settings.js";
 import { GettingStartedCard, StartHiddenCard } from "./pages/start.js";
 import { TimelinePage } from "./pages/timeline.js";
 import { startWebRoutes } from "./start.js";
-import type { View } from "./ui.js";
+import { Layout, type View } from "./ui.js";
 import { FormReader, UploadError, type UploadProblem } from "./upload.js";
 
 /** `db`: the signed-in parent's family's handle (fam, below); null before sign-in. */
@@ -380,6 +381,19 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     }),
   );
 
+  // These policies belong to this operator. Other installations supply their own policy URLs.
+  if (config.publicUrl === "https://belaykids.com") {
+    const policies = [["/privacy", "Privacy policy", HostedPrivacy], ["/terms", "Terms of use", HostedTerms]] as const;
+    for (const [path, title, Policy] of policies) {
+      app.get(path, (c) => render(c,
+        <Layout view={view(c)} title={title}>
+          <p><a href="/">Back to Belay</a></p>
+          <Policy />
+        </Layout>,
+      ));
+    }
+  }
+
   // ── Setup, sign-in, invites ──────────────────────────────────────────
 
   /** An invite's family (tenancy.ts), "off" when the operator turned it off, or null for no such invite. */
@@ -488,8 +502,8 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   app.post("/invite/:token", async (c) => {
     const db = inviteFamily(c);
     if (db === "off") return message(c, "Belay is turned off", FAMILY_OFF, 403);
-    if (!db) return message(c, "This invite doesn't work", "It was used already or expired. Ask for a new one.", 400);
     const token = c.req.param("token");
+    if (!db || !inviteValid(db, token, deps.now())) return message(c, "This invite doesn't work", "It was used already or expired. Ask for a new one.", 400);
     const form = await c.req.parseBody({ all: true });
     const values = { name: first(form, "name"), username: first(form, "username") };
     const password = typeof form.password === "string" ? form.password : "";
@@ -508,18 +522,21 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
       c.header("Retry-After", String(tries.retryAfterSeconds));
       return again("Too many tries. Wait 15 minutes, then try again.", 429);
     }
-    if (usernameTaken(deps.server, values.username)) {
+    const taken = () => {
       deps.limits.loginPerClient.hit(client);
       return again("That username is taken.", 400);
-    }
+    };
+    if (usernameTaken(deps.server, values.username)) return taken();
     const passwordHash = await hashPassword(password);
     const now = deps.now();
     const parentId = db.transaction(() => {
-      if (!useInvite(db, token, now) || usernameTaken(deps.server, values.username)) return null;
+      if (usernameTaken(deps.server, values.username)) return "taken";
+      if (!useInvite(db, token, now)) return null;
       const id = newId();
       db.prepare("INSERT INTO parents (family_id, id, name, username, password_hash, created_at) VALUES (@family, ?, ?, ?, ?, ?)").run(id, values.name, values.username, passwordHash, now);
       return id;
     }).immediate();
+    if (parentId === "taken") return taken();
     if (!parentId) return message(c, "This invite doesn't work", "It was used already or expired. Ask for a new one.", 400);
     const browser = browserKind(c.req.header("user-agent"));
     const session = createSession(db, now, parentId, browser);
@@ -539,6 +556,17 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     const offer = { state, operator: config.operator ?? "", privacy: config.privacyUrl, terms: config.termsUrl, link: opts.link ?? null, google: google && config.signup === "open" };
     return render(googlePage(c), <SignUpPage view={view(c)} offer={offer} error={opts.error} values={opts.values} />, opts.status ?? 200);
   };
+
+  if (hosting) {
+    // Before either sign-up handler reads the form or looks up a username, invitation or Google flow.
+    app.post("/signup/:token?", (c, next) => {
+      const wait = signupFormWait(deps.limits, clientAddress(c, config.trustProxy));
+      if (wait === null) return next();
+      c.header("Retry-After", String(wait));
+      const minutes = Math.ceil(wait / 60);
+      return message(c, "Too many sign-up attempts", `Try signing up again in ${minutes} minute${minutes === 1 ? "" : "s"}.`, 429);
+    });
+  }
 
   // Sign in with Google: the buttons on the pages above, and Google's way back (web/google.tsx).
   // Without a Google client the paths don't exist, as before.
