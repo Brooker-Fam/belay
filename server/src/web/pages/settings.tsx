@@ -194,6 +194,7 @@ export const SettingsPage: FC<{
           ["#ai", "AI access"],
           ["#parents", "Parents"],
           ["#account", "Your account"],
+          ["#download", "Download your family's data"],
           ["#leave", "Delete our family's Belay"],
         ]}
       />
@@ -210,13 +211,88 @@ export const SettingsPage: FC<{
             ))}
           </datalist>
           <div class="num">
-            <label for="silent">Report a phone as silent after this many hours without contact</label>
-            <input id="silent" type="number" name="silent_hours" min={1} max={168} required value={String(settings.silentHours)} />
+            <label for="silent">Silent after, in hours</label>
+            <input id="silent" type="number" name="silent_hours" min={1} max={168} required value={String(settings.silentHours)} aria-describedby="silent-hint" />
+            <p class="hint small muted" id="silent-hint">
+              Belay reports a phone as silent when it's been this long without contact.
+            </p>
           </div>
-          <div class="num">
-            <label for="usage-months">Keep screen time for this many months, then delete it (with the extra time given that long ago)</label>
-            <input id="usage-months" type="number" name="usage_months" min={USAGE_MONTHS.min} max={USAGE_MONTHS.max} required value={String(settings.usageMonths)} />
-          </div>
+          <fieldset>
+            <legend>
+              <strong>How long Belay keeps records, then deletes them</strong>
+            </legend>
+            <div class="num">
+              <label for="usage-months">Screen time, in months</label>
+              <input
+                id="usage-months"
+                type="number"
+                name="usage_months"
+                min={USAGE_MONTHS.min}
+                max={USAGE_MONTHS.max}
+                required
+                value={String(settings.usageMonths)}
+                aria-describedby="usage-months-hint"
+              />
+              <p class="hint small muted" id="usage-months-hint">
+                Extra time given that long ago is deleted too.
+              </p>
+            </div>
+            <div class="num">
+              <label for="call-days">Calls, in days</label>
+              <input id="call-days" type="number" name="call_days" min={CALL_DAYS.min} max={CALL_DAYS.max} required value={String(settings.callDays)} aria-describedby="call-days-hint" />
+              <p class="hint small muted" id="call-days-hint">
+                The record of calls, for phones that record them.
+              </p>
+            </div>
+            <div class="num">
+              <label for="network-days">Network activity, in days</label>
+              <input
+                id="network-days"
+                type="number"
+                name="network_days"
+                min={NETWORK_DAYS.min}
+                max={NETWORK_DAYS.max}
+                required
+                value={String(settings.networkDays)}
+                aria-describedby="network-days-hint"
+              />
+              <p class="hint small muted" id="network-days-hint">
+                Which websites and services apps looked up, for phones with network logging on.
+              </p>
+            </div>
+            <div class="num">
+              <label for="mobile-data-days">Mobile data use, in days</label>
+              <input
+                id="mobile-data-days"
+                type="number"
+                name="mobile_data_days"
+                min={MOBILE_DATA_DAYS.min}
+                max={MOBILE_DATA_DAYS.max}
+                required
+                value={String(settings.mobileDataDays)}
+                aria-describedby="mobile-data-days-hint"
+              />
+              <p class="hint small muted" id="mobile-data-days-hint">
+                How much mobile data each app used, for phones that measure it.
+              </p>
+            </div>
+            <div class="num">
+              <label for="activity-days">Activity log, in days</label>
+              <input
+                id="activity-days"
+                type="number"
+                name="activity_days"
+                min={ACTIVITY_DAYS.min}
+                max={ACTIVITY_DAYS.max}
+                required
+                value={String(settings.activityDays)}
+                aria-describedby="activity-days-hint"
+              />
+              <p class="hint small muted" id="activity-days-hint">
+                Older entries are deleted. {ACTIVITY_DAYS.min} days at least.
+              </p>
+            </div>
+          </fieldset>
           <fieldset>
             <legend>
               <strong>How long Belay keeps where the phone was, in days</strong>
@@ -256,22 +332,6 @@ export const SettingsPage: FC<{
             </select>
             <p class="muted small">Only your browser follows that link, when you click it. Belay's server never asks a map site anything, and shows no map.</p>
           </fieldset>
-          <div class="num">
-            <label for="call-days">Keep the record of calls for this many days, then delete it (only for phones that record calls)</label>
-            <input id="call-days" type="number" name="call_days" min={CALL_DAYS.min} max={CALL_DAYS.max} required value={String(settings.callDays)} />
-          </div>
-          <div class="num">
-            <label for="network-days">Keep network activity (which websites and services apps looked up) for this many days, then delete it (only for phones with network logging on)</label>
-            <input id="network-days" type="number" name="network_days" min={NETWORK_DAYS.min} max={NETWORK_DAYS.max} required value={String(settings.networkDays)} />
-          </div>
-          <div class="num">
-            <label for="mobile-data-days">Keep mobile data use (how much mobile data each app used) for this many days, then delete it (only for phones that measure it)</label>
-            <input id="mobile-data-days" type="number" name="mobile_data_days" min={MOBILE_DATA_DAYS.min} max={MOBILE_DATA_DAYS.max} required value={String(settings.mobileDataDays)} />
-          </div>
-          <div class="num">
-            <label for="activity-days">Keep the activity log for this many days, then delete older entries ({ACTIVITY_DAYS.min} at least)</label>
-            <input id="activity-days" type="number" name="activity_days" min={ACTIVITY_DAYS.min} max={ACTIVITY_DAYS.max} required value={String(settings.activityDays)} />
-          </div>
           <fieldset id="ai-reads">
             <legend>
               <strong>What AI apps may read</strong>

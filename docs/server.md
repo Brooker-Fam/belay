@@ -1042,8 +1042,8 @@ what the parent can see explains it.
 Only a parent turns it on or off, or chooses the private websites: AI apps can't, and can't
 propose it, in either direction. With
 Settings' "Network" category on (it starts off for every family), an AI app reads it with
-`get_network_activity` ([mcp.md](mcp.md)), names as untrusted text. **Kept** (Settings, "Keep
-network activity"): 30 days by default (1 to 90), then deleted by the hourly clean-up; turning it
+`get_network_activity` ([mcp.md](mcp.md)), names as untrusted text. **Kept** (Settings, "Network
+activity, in days"): 30 days by default (1 to 90), then deleted by the hourly clean-up; turning it
 off keeps what's there until then, and Off belay's Stop collecting deletes it now (the private
 websites stay: they're the phone's rules). Days sent while it's off aren't kept, and are counted.
 
@@ -1077,7 +1077,7 @@ Two parts on a phone's **Mobile data** tab, always there, both off until a paren
   Wi-Fi, the top app), and a chosen day's apps the same way, each with "Make it Wi-Fi only"; a
   Wi-Fi-only app that used mobile data on a day that began after it was added is flagged. With
   Settings' "Mobile data" category on (it starts on, like screen time), an AI app reads each day
-  once it's over, never today so far, with `get_mobile_data` ([mcp.md](mcp.md)). **Kept** (Settings, "Keep mobile data use"): 90 days by default (1 to 400),
+  once it's over, never today so far, with `get_mobile_data` ([mcp.md](mcp.md)). **Kept** (Settings, "Mobile data use, in days"): 90 days by default (1 to 400),
   then deleted by the hourly clean-up; turning it off keeps what's there until then, and Off
   belay's Stop collecting deletes it now (the Wi-Fi-only apps stay: they're the phone's rules).
   Days sent while it's off aren't kept, and are counted.
@@ -1189,7 +1189,7 @@ contacts, quiet times, fewer contacts allowed to call, blocking a number) and pr
 else, adding a contact included; anything that takes from a parent contact is a parent's to
 approve too.
 
-**Kept** (Settings, "Keep the record of calls"): 90 days by default (1 to 365), then deleted by
+**Kept** (Settings, "Calls, in days"): 90 days by default (1 to 365), then deleted by
 the hourly clean-up. A record counts from its own time, or from when it arrived if the phone's
 clock was ahead. Records sent while Belay doesn't record calls aren't kept, and are counted on
 the Calls page; at most 1000 are kept a day per phone.

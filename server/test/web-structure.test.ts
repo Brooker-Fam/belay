@@ -500,6 +500,16 @@ describe("every parent page's structure", () => {
     expect(caring.some((e) => e.attrs.get("class") === "door-mark")).toBe(false);
   });
 
+  it("a footer says which timezone times are in only where a family is known: not before signing in", async () => {
+    const footer = (html: string) => textOf(elements(parseHtml(html)).find((e) => e.tag === "footer") ?? parseHtml("")).replace(/\s+/g, " ").trim();
+    for (const html of await Promise.all([page("/login", false), page(`/invite/${invite}`, false), page("/care/login", false), page(`/care/join/${careLink}`, false)])) {
+      expect(footer(html)).not.toContain("Times are in");
+    }
+    expect(footer(await page("/login", false))).toBe("Belay keeps each family's data on this server only.");
+    expect(footer(await page("/requests"))).toMatch(/^Times are in America\/New_York \(UTC-05:00\)\. Belay keeps this family's data on this server only\.$/);
+    expect(footer(await (await get(t, "/care", careCookie)).text())).toContain("Times are in America/New_York (UTC-05:00). A parent chose what you can see and do here.");
+  });
+
   it("a form's error is an alert, and the warnings that stand don't take the focus from it", async () => {
     const all = elements(parseHtml(await after(`${base}/hardening`, { factory_reset: "1", confirm: "" })));
     const error = all.find((e) => e.attrs.get("class") === "notice error");

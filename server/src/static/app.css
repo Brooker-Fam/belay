@@ -181,14 +181,18 @@ a.card:active { transform: scale(0.99); transition-duration: 0.1s; }
 blockquote { margin: 4px 0 8px; padding: 6px 12px; border-left: 3px solid var(--line-strong); border-radius: 3px 12px 12px 3px; white-space: pre-wrap; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
 .spread { justify-content: space-between; }
-/* A phone's state in a pill: a dot and the words, in a colour that reads on its wash. Inline, so a
-   status with a time in it wraps like a sentence. */
-.status { display: inline; padding: 3px 10px 3px 9px; border-radius: 999px; background: var(--chip); font-weight: 650; font-size: 0.9375rem; line-height: 1.5; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-.status::before { content: ""; display: inline-block; width: 0.55em; height: 0.55em; margin-right: 0.45em; border-radius: 50%; background: currentColor; vertical-align: 0.05em; }
+/* A phone's state in a pill: a dot and a word or two, in a colour that reads on its wash, on one line. */
+.status { display: inline; padding: 3px 10px 3px 9px; border-radius: 999px; background: var(--chip); font-weight: 650; font-size: 0.9375rem; line-height: 1.5; white-space: nowrap; }
+.status::before, .status-line::before { content: ""; display: inline-block; width: 0.55em; height: 0.55em; margin-right: 0.45em; border-radius: 50%; background: currentColor; vertical-align: 0.05em; }
 .status.ok { color: var(--ok); background: var(--tint-ok); }
 .status.attention { color: var(--warn); background: var(--tint-warn); }
 .status.silent { color: var(--bad); background: var(--tint-bad); }
 .status.disconnected, .status.waiting { color: var(--muted); }
+/* A status that's a sentence ("The phone applied them 2 minutes ago."): its dot and words in its
+   colour without the pill, so it wraps as any words do. */
+.status-line { font-weight: 650; }
+.status-line.ok { color: var(--ok); }
+.status-line.attention { color: var(--warn); }
 ul.problems { margin: 6px 0 0; padding-left: 20px; }
 ul.problems li { margin: 2px 0; }
 ul.problems li.tamper { color: var(--bad); font-weight: 600; }
@@ -425,6 +429,8 @@ legend { float: left; width: 100%; padding: 0; margin: 0 0 2px; font-weight: 650
    reads as one, in a column of boxes. */
 .num { display: grid; grid-template-columns: minmax(0, 1fr) 5.75rem; align-items: center; gap: 12px; }
 .num label { font-weight: 500; }
+/* A number's longer words, under its label and its box, read with the box (aria-describedby). */
+.num > .hint { grid-column: 1 / -1; margin: -8px 0 4px; }
 fieldset > .num + .num, .stack > .num + .num { margin-top: 2px; }
 /* The emergency card's numbers: each name beside its number. */
 form.numbers > .number-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; }
@@ -697,6 +703,9 @@ details.about li { margin: 4px 0; }
 .route > li:not(.on) .hold-bolt { fill: var(--field); }
 /* A flag on these pages stands still. */
 main .anchor-pennant { animation: none; }
+/* In the dark, the drawings sit on a dark card, not on the page about Belay's lit wall: their
+   near-black outlines would vanish there, so they're drawn in chalk instead. */
+@media (prefers-color-scheme: dark) { .bl-art { --art-line: var(--bl-ink-3); } }
 /* Its TOP runs past the pennant at this size; the words around it say it. */
 .off-belay-art .anchor-flag-text { display: none; }
 /* Off belay's page: the anchor at the top of the route, over its words. */

@@ -379,7 +379,7 @@ it up again starts from pixel.md (sitting 14).
 another device or the web; Claude (§1.3); the computer with adb, which needs maintenance mode now.
 
 **Run:** [Phase 11](phase11-checklist.md) §0 to §6. §6.1 waits for the phone to show as silent: set
-"Report a phone as silent after" to 1 hour, as in Phase 1 §3, and back to 12 afterwards.
+"Silent after, in hours" to 1, as in Phase 1 §3, and back to 12 afterwards.
 
 **A result for your decisions:** §5.4. If the setup wizard asks for the parent-owned account after
 the hand-over's reset, reset protection wasn't cleared as platform notes O1 expects. Send it before

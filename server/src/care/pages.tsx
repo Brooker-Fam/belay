@@ -66,9 +66,10 @@ export const CareLayout: FC<PropsWithChildren<{ view: CareView; title: string }>
         {view.caregiverName === null && <DoorMark />}
         {children}
       </main>
+      {/* Before signing in, no family is known: no timezone of theirs, and no times to read in it. */}
       <footer class="narrow">
         {view.endsAt !== null && <>Your access ends {formatDateTime(view.endsAt, view.tz)}. </>}
-        Times are in {view.tz} ({offsetLabel(view.now, view.tz)}). A parent chose what you can see and do here.
+        {view.caregiverName !== null && <>Times are in {view.tz} ({offsetLabel(view.now, view.tz)}). </>}A parent chose what you can see and do here.
         <LegalLinks view={view} />
       </footer>
     </body>

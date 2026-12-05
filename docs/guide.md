@@ -900,7 +900,7 @@ lock, check and notifications from another phone ([phase12-checklist.md](phase12
 
 ### The phone has gone silent
 
-After 12 hours without contact (Settings: "Report a phone as silent after…"), the phone shows
+After 12 hours without contact (Settings: "Silent after, in hours"), the phone shows
 as **Silent for 14 hours**, or however long, in the daily summary too. Usually it's off, flat,
 out of signal or in airplane mode: the phone keeps enforcing its rules offline, keeps what it
 noticed, and sends it when it's back. If it stays silent while the phone is on and online, open

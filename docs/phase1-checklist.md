@@ -44,7 +44,7 @@ asked. Afterwards, Settings > Apps > Belay > Permissions shows the camera as not
 
 ## 3. Silence is a signal
 
-1. Settings → set "Report a phone as silent after" to 1 hour.
+1. Settings → set "Silent after, in hours" to 1.
 2. Turn the phone off (or airplane mode) for over an hour.
 3. The phone shows as **Silent for 1 hour**. Turn it back on: it returns to OK at the next
    check-in (at most 2 hours, sooner after a restart).
