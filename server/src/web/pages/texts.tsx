@@ -2,9 +2,11 @@
  * Phase 5's texts on the parent pages (Option A): a phone's Texts tab. Turning texts on or off
  * (Google Messages stays the texting app, and Belay reads new texts on the phone for possible
  * dangers), what Belay sends (the tier, and self-harm alerts), what's never read and the private
- * numbers, the alerts (each with "This was a mistake", and "Add as contact" for a number that
- * isn't one), the week's counts, and exactly what the kid sees about it. A tier-3 message is the
- * kid's or someone else's words, and contact names the family's: escaped like everything in JSX.
+ * numbers, the alerts (a possible danger with "This was a mistake"; a new number with "Add as
+ * contact"; a number that isn't a contact's with "Block" while calls are on), the week's counts,
+ * and exactly what the kid sees about it. With texts on, the alerts and counts come first and the
+ * explanation folds away. A tier-3 message is the kid's or someone else's words, and contact names
+ * the family's: escaped like everything in JSX.
  */
 import type { FC } from "hono/jsx";
 import type { Enforcement } from "../../device/schemas.js";
@@ -40,6 +42,8 @@ export interface TextsPageData {
   privateNumbers: number;
   /** How many alerts, and days of counts, the server keeps. */
   kept: { alerts: number; days: number };
+  /** Calls' block list, which blocks texts too: Belay keeps it only while calls are on (it's the phone app then). */
+  calls: { on: boolean; blocked: string[] };
 }
 
 /** What Belay on the phone says about texts: the server's own words, and the phone's, quoted. */
@@ -49,7 +53,9 @@ const PhoneReport: FC<{ settings: TextSettings | null; report: Enforcement["text
   return (
     <>
       {report.reading ? (
-        <p class="small">On the phone: Belay reads new texts{report.via === "archival" ? ", as Google Messages' archival app" : ""}.</p>
+        <p class="small">
+          On the phone: Belay reads new texts{report.via === "archival" && !report.problem ? ", and has named itself Google Messages' archival app" : ""}.
+        </p>
       ) : (
         <Notice kind="warn">Belay can't read texts on the phone, so it can't count them or find possible dangers. Texting still works.</Notice>
       )}
@@ -125,14 +131,20 @@ const AddContact: FC<{ view: View; device: DeviceView; number: string }> = ({ vi
   </form>
 );
 
-/** One alert: when, what kind, which way and with whom, the message at tier 3, and what a parent can do. */
-const AlertRow: FC<{ view: View; device: DeviceView; alert: TextAlertView; names: ReadonlyMap<string, string>; byNumber: ReadonlyMap<string, string> }> = ({
-  view,
-  device,
-  alert: a,
-  names,
-  byNumber,
-}) => {
+/**
+ * One alert: when, what kind, which way and with whom, the message at tier 3, and what a parent can
+ * do. "This was a mistake" is for a possible danger the rules found, not a new number (a fact);
+ * "Add as contact" is for a new number; "Block" for any number that isn't a contact's, while calls
+ * are on.
+ */
+const AlertRow: FC<{
+  view: View;
+  device: DeviceView;
+  alert: TextAlertView;
+  names: ReadonlyMap<string, string>;
+  byNumber: ReadonlyMap<string, string>;
+  calls: TextsPageData["calls"];
+}> = ({ view, device, alert: a, names, byNumber, calls }) => {
   const contact = a.contactId === null ? null : (names.get(a.contactId) ?? a.contactName);
   const nowContact = a.number !== null ? byNumber.get(a.number) : undefined;
   return (
@@ -163,16 +175,37 @@ const AlertRow: FC<{ view: View; device: DeviceView; alert: TextAlertView; names
             {a.mistakeBy ? ` by ${a.mistakeBy}` : ""}.
           </p>
         ) : (
-          <PostButton
-            view={view}
-            action={`/devices/${device.id}/texts/alerts/${a.id}/mistake`}
-            kind="quiet"
-            confirm="Mark this alert as a mistake? Simple rules found it, and they get it wrong sometimes. Its message, if Belay kept one, is deleted."
-          >
-            This was a mistake
-          </PostButton>
+          a.category !== "unknown_contact" && (
+            <PostButton
+              view={view}
+              action={`/devices/${device.id}/texts/alerts/${a.id}/mistake`}
+              kind="quiet"
+              confirm="Mark this alert as a mistake? Simple rules found it, and they get it wrong sometimes. Its message, if Belay kept one, is deleted."
+            >
+              This was a mistake
+            </PostButton>
+          )
         )}
-        {a.number !== null && nowContact === undefined && <AddContact view={view} device={device} number={a.number} />}
+        {a.number !== null && nowContact === undefined && (
+          <>
+            {a.category === "unknown_contact" && <AddContact view={view} device={device} number={a.number} />}
+            {calls.blocked.includes(a.number) ? (
+              <p class="small muted">Blocked: Android blocks their calls and texts to this phone.</p>
+            ) : (
+              calls.on && (
+                <PostButton
+                  view={view}
+                  action={`/devices/${device.id}/texts/blocked`}
+                  fields={{ number: a.number }}
+                  kind="danger"
+                  confirm={`Block ${a.number}? Android blocks their calls and texts to this phone. You can unblock them on the Calls tab.`}
+                >
+                  Block
+                </PostButton>
+              )
+            )}
+          </>
+        )}
       </div>
     </div>
   );
@@ -202,22 +235,11 @@ export const TextsPage: FC<{ view: View; data: TextsPageData; message?: string; 
   const byNumber = new Map(data.contacts.flatMap((c) => c.numbers.map((n) => [n, c.name] as const)));
   const tier = s?.tier ?? DEFAULT_TEXTS.tier;
   const selfHarm = s?.selfHarmAlerts ?? DEFAULT_TEXTS.selfHarmAlerts;
-  return (
-    <Layout view={view} title={`${device.name}: texts`}>
-      <h1>{device.name}</h1>
-      <PhoneTabs view={view} device={device} current="texts" />
-      {message && <Notice>{message}</Notice>}
-      {error && <Notice kind="error">{error}</Notice>}
-      <OnThisPage
-        links={[
-          ["#texts", "Texts"],
-          ["#choose", "What Belay sends"],
-          ["#alerts", "Alerts"],
-          ["#counts", "Who the kid texts"],
-          ["#kid", "What the kid sees"],
-        ]}
-      />
+  // With texts off, alerts and counts show only if some are kept from before.
+  const kept = on || data.alerts.length > 0 || data.counts.length > 0;
 
+  const status = (
+    <>
       <h2 id="texts">Texts</h2>
       <div class="card">
         <div class="ask-head">
@@ -236,26 +258,27 @@ export const TextsPage: FC<{ view: View; data: TextsPageData; message?: string; 
           </div>
         </div>
         <PhoneReport settings={s} report={data.report} />
-        <p class="small">{ARCHIVAL_WORDS}</p>
-        <p class="small">
-          <strong>Never read</strong>: {NEVER_READ}
-        </p>
-        <p class="small">
-          Private numbers:{" "}
-          <a href={`/devices/${device.id}/calls#private`}>
-            {data.privateNumbers === 0 ? "none yet" : data.privateNumbers === 1 ? "1 number" : `${data.privateNumbers} numbers`}
-          </a>
-          , on the Calls tab. Belay never records calls or reads texts with them, or with a contact who has one: a helpline the kid might text, say.
-        </p>
-        {on && <p class="small muted">{GOOGLE_MESSAGES_NOTICE}</p>}
-        <details class="about">
-          <summary>How Belay finds possible dangers</summary>
+        <details class="about" {...(on ? {} : { open: true })}>
+          <summary>How texts work</summary>
+          <p class="small">{ARCHIVAL_WORDS}</p>
           <p class="small">
-            Simple word and phrase rules, on the phone: a stranger asking to meet or for the kid's address, someone asking for photos or to keep a secret,
-            what scams ask for, insults and threats, and, in texts the kid sends, words about hurting themselves or their address sent to someone who isn't a
-            contact. Rules miss things and sometimes find what isn't there: every alert is a possible danger, never a fact about the kid. Contacts count as
-            known, so adding the kid's friends as contacts keeps alerts about new numbers and strangers quiet.
+            <strong>Never read</strong>: {NEVER_READ}
           </p>
+          <p class="small">
+            Private numbers:{" "}
+            <a href={`/devices/${device.id}/calls#private`}>
+              {data.privateNumbers === 0 ? "none yet" : data.privateNumbers === 1 ? "1 number" : `${data.privateNumbers} numbers`}
+            </a>
+            , on the Calls tab. Belay never records calls or reads texts with them, or with a contact who has one: a helpline the kid might text, say.
+          </p>
+          <p class="small">
+            <strong>How Belay finds possible dangers</strong>: simple word and phrase rules, on the phone: a stranger asking to meet or for the kid's
+            address, someone asking for photos or to keep a secret, what scams ask for, insults and threats, and, in texts the kid sends, words about hurting
+            themselves or their address sent to someone who isn't a contact. Rules miss things and sometimes find what isn't there: every alert is a possible
+            danger, never a fact about the kid. Contacts count as known, so adding the kid's friends as contacts keeps alerts about new numbers and strangers
+            quiet.
+          </p>
+          {on && <p class="small muted">{GOOGLE_MESSAGES_NOTICE}</p>}
         </details>
         {on && (
           <PostButton
@@ -268,10 +291,18 @@ export const TextsPage: FC<{ view: View; data: TextsPageData; message?: string; 
           </PostButton>
         )}
       </div>
+    </>
+  );
 
+  const choose = (
+    <>
       <h2>What Belay sends</h2>
       <TierForm view={view} device={device} settings={s} />
+    </>
+  );
 
+  const alerts = (
+    <>
       <h2 id="alerts">Alerts</h2>
       <div class="card">
         <p class="muted small">
@@ -280,10 +311,14 @@ export const TextsPage: FC<{ view: View; data: TextsPageData; message?: string; 
         </p>
         {data.alerts.length === 0 && <p class="muted">{on ? "No alerts yet." : "None: texts are off."}</p>}
         {data.alerts.map((a) => (
-          <AlertRow view={view} device={device} alert={a} names={names} byNumber={byNumber} />
+          <AlertRow view={view} device={device} alert={a} names={names} byNumber={byNumber} calls={data.calls} />
         ))}
       </div>
+    </>
+  );
 
+  const counts = (
+    <>
       <h2 id="counts">Who the kid texts</h2>
       <div class="card">
         <p class="muted small">
@@ -294,16 +329,19 @@ export const TextsPage: FC<{ view: View; data: TextsPageData; message?: string; 
         {data.counts.map((t) => {
           const contact = t.contactId !== null ? (names.get(t.contactId) ?? t.contactName) : null;
           const nowContact = t.number !== null ? byNumber.get(t.number) : undefined;
+          const total = t.sent + t.received;
           return (
             <div class="change">
-              <span class="small">{t.days === 1 ? "1 day" : `${t.days} days`}</span>
+              <span class="small">
+                <strong>{total}</strong> {total === 1 ? "text" : "texts"}
+              </span>
               <div>
                 <span>
                   {contact !== null ? <strong>{contact}</strong> : <strong class="pkg">{t.number ?? ""}</strong>}
                   {nowContact !== undefined && <span class="small muted"> (now a contact: {nowContact})</span>}
                 </span>
                 <div class="small">
-                  {t.sent} sent · {t.received} received
+                  {t.sent} sent · {t.received} received, on {t.days === 1 ? "1 day" : `${t.days} days`}
                 </div>
                 {t.number !== null && nowContact === undefined && <AddContact view={view} device={device} number={t.number} />}
               </div>
@@ -311,7 +349,11 @@ export const TextsPage: FC<{ view: View; data: TextsPageData; message?: string; 
           );
         })}
       </div>
+    </>
+  );
 
+  const kid = (
+    <>
       <h2 id="kid">What the kid sees</h2>
       <div class="card">
         <p class="small muted">
@@ -323,6 +365,41 @@ export const TextsPage: FC<{ view: View; data: TextsPageData; message?: string; 
           themselves, it shows them 988's number at once.
         </p>
       </div>
+    </>
+  );
+
+  // On: what happened first, the choices after. Off: the choice first.
+  const links: [string, string][] = on
+    ? [
+        ["#texts", "Texts"],
+        ["#alerts", "Alerts"],
+        ["#counts", "Who the kid texts"],
+        ["#choose", "What Belay sends"],
+        ["#kid", "What the kid sees"],
+      ]
+    : [["#texts", "Texts"], ["#choose", "What Belay sends"], ...(kept ? ([["#alerts", "Alerts"], ["#counts", "Who the kid texts"]] as [string, string][]) : []), ["#kid", "What the kid sees"]];
+  return (
+    <Layout view={view} title={`${device.name}: texts`}>
+      <h1>{device.name}</h1>
+      <PhoneTabs view={view} device={device} current="texts" />
+      {message && <Notice>{message}</Notice>}
+      {error && <Notice kind="error">{error}</Notice>}
+      <OnThisPage links={links} />
+      {status}
+      {on ? (
+        <>
+          {alerts}
+          {counts}
+          {choose}
+        </>
+      ) : (
+        <>
+          {choose}
+          {kept && alerts}
+          {kept && counts}
+        </>
+      )}
+      {kid}
     </Layout>
   );
 };

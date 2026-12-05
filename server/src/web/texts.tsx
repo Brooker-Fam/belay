@@ -2,15 +2,15 @@
  * Phase 5's texts on the parent pages: a phone's Texts tab. Mounted inside the parent pages
  * (web/routes.tsx), after the sign-in and CSRF checks, so every form here is a signed-in parent's,
  * with the session's CSRF token. Turning texts on or off, the tier and the self-harm alerts go
- * through family/texts/changes.ts, "This was a mistake" too; "Add as contact" through
- * family/calls/changes.ts's saveContact, as the Calls tab's does: each checks it, logs it in the
- * activity log and bumps the policy. A refused one shows the tab again with why.
+ * through family/texts/changes.ts, "This was a mistake" too; "Add as contact" and "Block" through
+ * family/calls/changes.ts's saveContact and blockNumber, as the Calls tab's do: each checks it, logs
+ * it in the activity log and bumps the policy. A refused one shows the tab again with why.
  */
 import { type Context, Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Deps } from "../deps.js";
-import { saveContact } from "../family/calls/changes.js";
-import { listContacts, listNumbers } from "../family/calls/store.js";
+import { blockNumber, saveContact } from "../family/calls/changes.js";
+import { callSettings, listContacts, listNumbers, numbersOf } from "../family/calls/store.js";
 import { getDevice } from "../family/devices.js";
 import { type PolicyContext, RuleRefused } from "../family/policy.js";
 import { addDays, dateIn } from "../family/screentime/days.js";
@@ -38,6 +38,7 @@ const SAVED: Record<string, string> = {
   saved: "Saved. The phone gets it within seconds if it's online.",
   mistake: "Marked as a mistake. If Belay kept the message, it's deleted.",
   contact: "Added as a contact. Once the phone has it, Belay counts their texts by name, and no longer treats them as someone who isn't a contact.",
+  blocked: "Blocked: Android blocks their calls and texts once the phone gets this, within seconds if it's online. Unblock them on the Calls tab.",
 };
 
 class FormProblem extends Error {}
@@ -82,6 +83,7 @@ export function textsWebRoutes(deps: Deps, h: TextsWebHelpers): Hono<WebEnv> {
           contacts: listContacts(db, device.id),
           privateNumbers: listNumbers(db, device.id, "private").length,
           kept: textsKept(db, device.id),
+          calls: { on: callSettings(db, device.id)?.enabled === true, blocked: numbersOf(db, device.id, "blocked") },
         }}
         message={extra.error ? undefined : SAVED[c.req.query("saved") ?? ""]}
         error={extra.error}
@@ -143,6 +145,22 @@ export function textsWebRoutes(deps: Deps, h: TextsWebHelpers): Hono<WebEnv> {
       (_body, deviceId) => {
         markTextMistake(ctx(c), deviceId, c.req.param("aid"), asParent(c));
         return "mistake";
+      },
+      "alerts",
+    ),
+  );
+
+  /**
+   * "Block", from an alert: the calls' block list (blocks texts too), as the Calls tab's "Block".
+   * Tightening, but the form is a parent's like the rest of the tab; refused in words for a contact's
+   * number, 911, 988 or a private number (calls/changes.ts).
+   */
+  app.post("/devices/:id/texts/blocked", (c) =>
+    change(
+      c,
+      (body, deviceId) => {
+        blockNumber(ctx(c), deviceId, first(body, "number").trim(), asParent(c));
+        return "blocked";
       },
       "alerts",
     ),

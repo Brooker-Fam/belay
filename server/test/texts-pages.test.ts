@@ -1,20 +1,21 @@
 /**
  * Phase 5's texts on the parent pages: a phone's Texts tab. Turning texts on and off, the tier and
- * self-harm alerts, what's never read and the private numbers, alerts with "This was a mistake" and
- * "Add as contact" (from an alert, or a new number's counts), and the kid's own words for it, as
- * the phone shows them. Server-rendered, CSRF on every form, a parent's alone, each change in the
+ * self-harm alerts, what's never read and the private numbers, alerts with "This was a mistake" (a
+ * possible danger's), "Add as contact" (a new number's alert, or its counts) and "Block" (while
+ * calls are on), what the phone says it can do, and the kid's own words for it, as the phone shows
+ * them. Server-rendered, CSRF on every form, a parent's alone, each change in the
  * activity log. Made-up names, 555-01xx numbers and messages only.
  */
 import { describe, expect, it } from "vitest";
 import { listAudit } from "../src/audit.js";
 import { Policy } from "../src/device/schemas.js";
-import { saveContact, setPrivateNumber } from "../src/family/calls/changes.js";
+import { saveContact, setCalls, setPrivateNumber } from "../src/family/calls/changes.js";
 import { listContacts } from "../src/family/calls/store.js";
 import { buildPolicy } from "../src/family/policy.js";
 import { listTextAlerts } from "../src/family/texts/store.js";
 import { KID_WORDS, NEVER_READ } from "../src/family/texts/words.js";
 import { updateSettings } from "../src/settings.js";
-import { T0, deviceCall, enrollPhone, get, postForm, signIn, testServer } from "./helpers.js";
+import { T0, device, deviceCall, enrollPhone, get, postForm, signIn, testServer } from "./helpers.js";
 
 const FRIEND = "+15555550142";
 const STRANGER = "+15555550199";
@@ -53,7 +54,7 @@ describe("the Texts tab", () => {
     const res = await get(t, `${base}/texts`);
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toContain("/login");
-    for (const path of [`${base}/texts`, `${base}/texts/off`, `${base}/texts/alerts/text-00000001/mistake`, `${base}/texts/contacts`]) {
+    for (const path of [`${base}/texts`, `${base}/texts/off`, `${base}/texts/alerts/text-00000001/mistake`, `${base}/texts/contacts`, `${base}/texts/blocked`]) {
       expect((await form(path, { enabled: "1", tier: "2", name: "X", number: STRANGER }, false)).status, path).toBe(403);
       expect((await postForm(t, path, { enabled: "1", tier: "2" })).status, path).toBe(401);
     }
@@ -73,6 +74,12 @@ describe("the Texts tab", () => {
     expect(body).toMatch(/<input type="checkbox" name="self_harm" value="1" checked=""/);
     expect(body).toContain(html(KID_WORDS.kinds));
     expect(body).toContain(html(KID_WORDS.selfHarmTold));
+    // Off: how texts work is open, then the choice; no alerts or counts, since none are kept.
+    expect(body).toContain('<details class="about" open=""><summary>How texts work</summary>');
+    expect(body.indexOf('id="texts"')).toBeLessThan(body.indexOf('id="choose"'));
+    expect(body.indexOf('id="choose"')).toBeLessThan(body.indexOf('id="kid"'));
+    expect(body).not.toContain('id="alerts"');
+    expect(body).not.toContain('id="counts"');
     // The other tabs link to it too.
     expect((await page(`${base}/calls`)).html).toContain(`<a href="${base}/texts">Texts</a>`);
   });
@@ -93,6 +100,11 @@ describe("the Texts tab", () => {
     expect(on).toContain(html(KID_WORDS.kindsAndLine));
     expect(on).toContain(html(KID_WORDS.selfHarmNotTold));
     expect(on).toContain("Turn texts off");
+    // On: the alerts and counts first, then the choice; how texts work folded away.
+    expect(on).toContain('<details class="about"><summary>How texts work</summary>');
+    const at = ['id="texts"', 'id="alerts"', 'id="counts"', 'id="choose"', 'id="kid"'].map((id) => on.indexOf(id));
+    expect(at.every((i) => i > 0)).toBe(true);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
     // A tier that isn't one: the tab again, with why, nothing saved.
     res = await form(`${base}/texts`, { tier: "9" });
     expect(res.status).toBe(400);
@@ -130,9 +142,11 @@ describe("the Texts tab", () => {
     expect(body).toContain("made-up &lt;script&gt;alert(1)&lt;/script&gt; wanna meet up?");
     expect(body).toContain("The message where the rules found it (the other person&#39;s words):");
     expect(body).toContain(`action="${base}/texts/alerts/${meet.id}/mistake"`);
-    // The week's counts, with "Add as contact" beside the number.
-    expect(body).toContain("2 sent · 3 received");
-    expect(body.match(/Add as contact/g)?.length).toBe(2);
+    // The week's counts, with "Add as contact" beside the number (a possible danger's alert offers it
+    // only on the counts: a new number's alert has its own).
+    expect(body).toContain("<strong>5</strong> texts");
+    expect(body).toContain("2 sent · 3 received, on 1 day");
+    expect(body.match(/Add as contact/g)?.length).toBe(1);
     // This was a mistake: the message goes.
     let res = await form(`${base}/texts/alerts/${meet.id}/mistake`, {});
     expect(res.headers.get("location")).toBe(`${base}/texts?saved=mistake#alerts`);
@@ -156,6 +170,53 @@ describe("the Texts tab", () => {
     // A number that's already a contact's is refused in words.
     res = await form(`${base}/texts/contacts`, { number: STRANGER, name: "Riley again", calls: "1" });
     expect(res.status).toBe(400);
+  });
+
+  it("a new number's alert: Add as contact, never This was a mistake; Block from any alert while calls are on, and it blocks", async () => {
+    const { t, phone, base, form, page, ctx, parent, texts, policy } = await family();
+    await form(`${base}/texts`, { enabled: "1", tier: "2", self_harm: "1" });
+    const fresh = alert({ category: "unknown_contact", severity: "info" });
+    const scam = alert({ category: "scam", at: T0 + 60_000 });
+    expect((await texts({ alerts: [fresh, scam] })).status).toBe(200);
+    let body = (await page()).html;
+    expect(body).toContain("A new number");
+    expect(body).not.toContain(`action="${base}/texts/alerts/${fresh.id}/mistake"`);
+    expect(body).toContain(`action="${base}/texts/alerts/${scam.id}/mistake"`);
+    expect(body.match(/Add as contact/g)?.length).toBe(1);
+    // Calls off: no Block, since Belay keeps the block list only as the phone app.
+    expect(body).not.toContain(`action="${base}/texts/blocked"`);
+    setCalls(ctx(), phone.deviceId, { enabled: true }, parent);
+    body = (await page()).html;
+    expect(body.split(`action="${base}/texts/blocked"`)).toHaveLength(3);
+    const v = policy().version;
+    const res = await form(`${base}/texts/blocked`, { number: STRANGER });
+    expect(res.headers.get("location")).toBe(`${base}/texts?saved=blocked#alerts`);
+    expect(policy().blocked_numbers).toEqual([STRANGER]);
+    expect(policy().version).toBe(v + 1);
+    expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", action: "calls.changed" });
+    body = (await page(`${base}/texts?saved=blocked`)).html;
+    expect(body).toContain("Blocked: Android blocks their calls and texts once the phone gets this");
+    expect(body).not.toContain(`action="${base}/texts/blocked"`);
+    expect(body.match(/Blocked: Android blocks their calls and texts to this phone\./g)?.length).toBe(2);
+    // A contact's number is refused in words, nothing saved.
+    saveContact(ctx(), phone.deviceId, { name: "Jordan", numbers: [FRIEND], calls: true, texts: true, parent: false }, parent);
+    const refused = await form(`${base}/texts/blocked`, { number: FRIEND });
+    expect(refused.status).toBe(400);
+    expect(policy().blocked_numbers).toEqual([STRANGER]);
+  });
+
+  it("what the phone says: that it named itself Google Messages' archival app only when it reports no problem", async () => {
+    const { t, phone, base, form, page } = await family();
+    await form(`${base}/texts`, { enabled: "1", tier: "2", self_harm: "1" });
+    const report = (texts: { reading: boolean; via: "archival"; problem?: string }) =>
+      deviceCall(t, phone.token, "checkin", { status: device({ enforcement: { policy_version: 0, texts } }) });
+    await report({ reading: true, via: "archival" });
+    expect((await page()).html).toContain(html("On the phone: Belay reads new texts, and has named itself Google Messages' archival app."));
+    await report({ reading: true, via: "archival", problem: "Google Messages isn't the texting app, so Belay reads only texts sent as SMS or MMS, not chats." });
+    const body = (await page()).html;
+    expect(body).toContain("On the phone: Belay reads new texts.");
+    expect(body).not.toContain("archival app.");
+    expect(body).toContain(html("Google Messages isn't the texting app, so Belay reads only texts sent as SMS or MMS, not chats."));
   });
 
   it("the private numbers: linked from the tab, and never read", async () => {
