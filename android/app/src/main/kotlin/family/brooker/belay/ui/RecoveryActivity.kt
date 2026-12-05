@@ -5,20 +5,11 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,7 +22,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import family.brooker.belay.Agent
 import family.brooker.belay.AgentView
@@ -67,21 +57,19 @@ fun RecoveryScreen(view: AgentView?, onTry: (String, (RecoveryOutcome?) -> Unit)
     var key by rememberSaveable { mutableStateOf("") }
     var busy by rememberSaveable { mutableStateOf(false) }
     var message by rememberSaveable { mutableStateOf<String?>(null) }
-    Scaffold { padding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(stringResource(R.string.recovery_title), style = MaterialTheme.typography.headlineSmall)
-            Text(stringResource(R.string.recovery_intro), style = MaterialTheme.typography.bodyLarge)
-            Text(stringResource(R.string.recovery_detail), style = MaterialTheme.typography.bodyMedium)
-            val open = view?.recovery?.let { RecoveryRules.openUntil(it, System.currentTimeMillis()) }
-            if (open != null) {
-                Text(stringResource(R.string.recovery_open_until, formatTime(open)), style = MaterialTheme.typography.titleMedium)
-            }
-            if (view != null && view.kid.policy?.recovery == null) {
-                Text(stringResource(R.string.recovery_no_key), style = MaterialTheme.typography.bodyMedium)
-            }
+    val c = BelayTheme.colors
+    BelayPage {
+        MarkedTitle(stringResource(R.string.recovery_title))
+        Text(stringResource(R.string.recovery_intro), style = MaterialTheme.typography.bodyLarge)
+        Text(stringResource(R.string.recovery_detail), style = MaterialTheme.typography.bodyMedium)
+        val open = view?.recovery?.let { RecoveryRules.openUntil(it, System.currentTimeMillis()) }
+        if (open != null) {
+            Well(c.butter) { Text(stringResource(R.string.recovery_open_until, formatTime(open)), style = MaterialTheme.typography.titleMedium) }
+        }
+        if (view != null && view.kid.policy?.recovery == null) {
+            StatusWell(stringResource(R.string.recovery_no_key), c.butter)
+        }
+        BelayCard {
             OutlinedTextField(
                 value = key,
                 onValueChange = { key = it.take(MAX_TYPED) },
@@ -96,8 +84,10 @@ fun RecoveryScreen(view: AgentView?, onTry: (String, (RecoveryOutcome?) -> Unit)
                     imeAction = ImeAction.Done,
                 ),
                 modifier = Modifier.fillMaxWidth(),
+                colors = fieldColors(),
             )
-            Button(
+            PrimaryButton(
+                stringResource(R.string.recovery_open_button),
                 onClick = {
                     busy = true
                     message = null
@@ -108,14 +98,12 @@ fun RecoveryScreen(view: AgentView?, onTry: (String, (RecoveryOutcome?) -> Unit)
                     }
                 },
                 enabled = !busy && key.isNotBlank(),
-            ) { Text(stringResource(R.string.recovery_open_button)) }
+            )
             if (busy) Text(stringResource(R.string.recovery_checking), style = MaterialTheme.typography.bodyMedium)
             message?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
-            view?.recovery?.lastUse?.let {
-                Text(stringResource(R.string.recovery_last_used, formatTime(it.usedAt)), style = MaterialTheme.typography.bodySmall)
-            }
-            TextButton(onClick = onClose) { Text(stringResource(R.string.enroll_back)) }
         }
+        view?.recovery?.lastUse?.let { Note(stringResource(R.string.recovery_last_used, formatTime(it.usedAt))) }
+        QuietButton(stringResource(R.string.enroll_back), onClose, QuietEdge)
     }
 }
 

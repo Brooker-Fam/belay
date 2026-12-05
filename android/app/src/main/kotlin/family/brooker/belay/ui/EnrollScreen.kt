@@ -4,22 +4,14 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,7 +33,8 @@ import family.brooker.belay.core.Enrollment
 import family.brooker.belay.enroll.EnrollFlow
 
 /**
- * Connect to a Belay server: scan its QR code, or type its address and the code.
+ * Connect to a Belay server: scan its QR code, or type its address and the code. On Belay's page:
+ * scanning in one card, typing in another, and Connected on sage.
  * [onOpenCamera] lifts Belay's own camera policy before scanning (false if it couldn't).
  */
 @Composable
@@ -85,33 +78,33 @@ fun EnrollScreen(
         }
     }
 
-    Scaffold { padding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(stringResource(R.string.enroll_title), style = MaterialTheme.typography.headlineSmall)
-            when {
-                state is EnrollFlow.State.Done -> {
-                    Text(stringResource(R.string.enroll_done_title), style = MaterialTheme.typography.titleMedium)
+    val c = BelayTheme.colors
+    BelayPage {
+        MarkedTitle(stringResource(R.string.enroll_title))
+        when {
+            state is EnrollFlow.State.Done -> {
+                BelayCard(tint = Tint.SAGE) {
+                    CardTitle(stringResource(R.string.enroll_done_title))
                     Text(stringResource(R.string.enroll_done_text, state.host, state.deviceName), style = MaterialTheme.typography.bodyLarge)
-                    Button(onClick = onClose) { Text(stringResource(R.string.enroll_done)) }
+                    PrimaryButton(stringResource(R.string.enroll_done), onClose)
                 }
-                alreadyConnected -> {
-                    Text(problemText(EnrollProblem.ALREADY_CONNECTED), style = MaterialTheme.typography.bodyLarge)
-                    OutlinedButton(onClick = onClose) { Text(stringResource(R.string.enroll_back)) }
+            }
+            alreadyConnected -> {
+                Text(problemText(EnrollProblem.ALREADY_CONNECTED), style = MaterialTheme.typography.bodyLarge)
+                SecondaryButton(stringResource(R.string.enroll_back), onClose)
+            }
+            state is EnrollFlow.State.Working -> {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator(color = c.accent)
+                    Text(stringResource(R.string.enroll_connecting, state.host), style = MaterialTheme.typography.bodyLarge)
                 }
-                state is EnrollFlow.State.Working -> {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        CircularProgressIndicator()
-                        Text(stringResource(R.string.enroll_connecting, state.host), style = MaterialTheme.typography.bodyLarge)
-                    }
+            }
+            else -> {
+                Text(stringResource(R.string.enroll_intro), style = MaterialTheme.typography.bodyLarge)
+                if (state is EnrollFlow.State.Failed) {
+                    Text(problemText(state.problem), color = c.danger, style = MaterialTheme.typography.bodyLarge)
                 }
-                else -> {
-                    Text(stringResource(R.string.enroll_intro), style = MaterialTheme.typography.bodyLarge)
-                    if (state is EnrollFlow.State.Failed) {
-                        Text(problemText(state.problem), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
-                    }
+                BelayCard {
                     if (scanning) {
                         QrScanner(
                             onText = { text ->
@@ -130,15 +123,15 @@ fun EnrollScreen(
                             modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f),
                         )
                         Text(stringResource(R.string.enroll_scan_hint), style = MaterialTheme.typography.bodyMedium)
-                        OutlinedButton(onClick = { scanning = false }) { Text(stringResource(R.string.enroll_scan_stop)) }
+                        SecondaryButton(stringResource(R.string.enroll_scan_stop), { scanning = false })
                     } else {
-                        Button(onClick = ::startScanning) { Text(stringResource(R.string.enroll_scan)) }
+                        PrimaryButton(stringResource(R.string.enroll_scan), ::startScanning)
                     }
                     cameraMessage?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }
-                    Text(stringResource(R.string.enroll_camera_note), style = MaterialTheme.typography.bodySmall)
-                    if (deviceOwner) Text(stringResource(R.string.enroll_camera_locked_after), style = MaterialTheme.typography.bodySmall)
-
-                    Text(stringResource(R.string.enroll_or_type), style = MaterialTheme.typography.titleMedium)
+                    Note(stringResource(R.string.enroll_camera_note))
+                    if (deviceOwner) Note(stringResource(R.string.enroll_camera_locked_after))
+                }
+                KidCard(stringResource(R.string.enroll_or_type)) {
                     OutlinedTextField(
                         value = server,
                         onValueChange = { server = it },
@@ -151,6 +144,7 @@ fun EnrollScreen(
                             imeAction = ImeAction.Next,
                         ),
                         modifier = Modifier.fillMaxWidth(),
+                        colors = fieldColors(),
                     )
                     OutlinedTextField(
                         value = code,
@@ -166,9 +160,10 @@ fun EnrollScreen(
                         ),
                         keyboardActions = KeyboardActions(onDone = { connect() }),
                         modifier = Modifier.fillMaxWidth(),
+                        colors = fieldColors(),
                     )
-                    formProblem?.let { Text(problemText(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-                    Button(onClick = ::connect) { Text(stringResource(R.string.enroll_connect)) }
+                    formProblem?.let { Text(problemText(it), color = c.danger, style = MaterialTheme.typography.bodyMedium) }
+                    PrimaryButton(stringResource(R.string.enroll_connect), ::connect)
                 }
             }
         }

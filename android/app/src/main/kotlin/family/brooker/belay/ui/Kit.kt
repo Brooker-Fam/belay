@@ -37,6 +37,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -49,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -401,6 +404,34 @@ internal fun BelayList(state: LazyListState, content: LazyListScope.() -> Unit) 
         verticalArrangement = Arrangement.spacedBy(16.dp),
         content = content,
     )
+}
+
+/**
+ * A screen that isn't a list (connecting to a server, recovery): on the page's colour, clear of the
+ * bars, the cutouts and the keyboard, and scrolling when it's taller than the screen.
+ */
+@Composable
+internal fun BelayPage(content: @Composable ColumnScope.() -> Unit) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            content = content,
+        )
+    }
+}
+
+/** A [BelayPage]'s name, beside Belay's mark. */
+@Composable
+internal fun MarkedTitle(text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        BelayMark(40.dp)
+        Text(text, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+    }
 }
 
 /** A card in a [BelayList], under [key]: it fades in when it arrives, fades out when it goes, and the cards below glide. */
