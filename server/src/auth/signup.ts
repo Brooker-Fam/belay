@@ -11,7 +11,7 @@
 import type { Config } from "../config.js";
 import { newId, randomToken, sha256 } from "../crypto.js";
 import type { DB, ServerDb } from "../db.js";
-import type { Limiters } from "../ratelimit.js";
+import type { Limiters, RateLimiter } from "../ratelimit.js";
 import { updateSettings } from "../settings.js";
 import { createFamily, familyCount, needsSetup, parentUsernameTaken } from "../tenancy.js";
 
@@ -69,11 +69,20 @@ export function isFull(server: ServerDb, maxFamilies: number | null): boolean {
  * without, it's only asked, before leaving for Google.
  */
 export function signupWait(limits: Pick<Limiters, "signupsPerClient" | "signupsServer">, client: string, count: boolean): number | null {
-  const over = [limits.signupsPerClient.check(client), limits.signupsServer.check("server")].flatMap((v) => (v.ok ? [] : [v.retryAfterSeconds]));
+  return waitForSlot(limits.signupsPerClient, limits.signupsServer, client, count);
+}
+
+/** Password forms, sign-up links and Google starts share this budget, including incomplete forms. */
+export function signupFormWait(limits: Limiters, client: string): number | null {
+  return waitForSlot(limits.signupFormsPerClient, limits.signupFormsServer, client, true);
+}
+
+function waitForSlot(perClient: RateLimiter, server: RateLimiter, client: string, count: boolean): number | null {
+  const over = [perClient.check(client), server.check("server")].flatMap((v) => (v.ok ? [] : [v.retryAfterSeconds]));
   if (over.length) return Math.max(...over);
   if (count) {
-    limits.signupsPerClient.hit(client);
-    limits.signupsServer.hit("server");
+    perClient.hit(client);
+    server.hit("server");
   }
   return null;
 }

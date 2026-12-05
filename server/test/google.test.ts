@@ -21,6 +21,7 @@ import { familyDb } from "../src/db.js";
 import { createEnrollmentCode } from "../src/device/enroll.js";
 import { setHardening } from "../src/family/policy.js";
 import { cleanUp } from "../src/maintenance.js";
+import { SIGNUP_FORMS_PER_15_MIN } from "../src/ratelimit.js";
 import { getSettings } from "../src/settings.js";
 import { getFamily, listFamilies } from "../src/tenancy.js";
 import { browserFor, device, enrollPhone, get, ORIGIN, PASSWORD, post, postForm, signIn, testServer, type TestServer } from "./helpers.js";
@@ -989,6 +990,30 @@ async function signUpWithGoogle(t: TestServer, google: FakeGoogle, b: Browser, a
 }
 
 describe("signing up with Google, where sign-up is open", () => {
+  it("shares the form-attempt limit with password sign-up, before validation or starting a Google flow", async () => {
+    const { t } = await hostedFamilies();
+    const first = browser(t, CHROME_ANDROID, "203.0.113.70");
+    const second = browser(t, SAFARI_IPHONE, "203.0.113.71");
+    for (let i = 0; i < SIGNUP_FORMS_PER_15_MIN.perAddress; i++) {
+      expect((await first.post(i % 2 ? "/signup" : "/signup/google", {})).status).toBe(400);
+    }
+    const values = { name: "Robin", timezone: "UTC" };
+    const limited = await first.post("/signup/google", values);
+    expect([limited.status, limited.headers.get("retry-after")]).toEqual([429, "900"]);
+    expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM google_flows").get()).toEqual({ n: 0 });
+    expect(listFamilies(t.deps.server)).toHaveLength(1);
+    // Another address can correct its form. A burst across addresses then stops both methods.
+    const site = t.deps.limits.signupFormsServer;
+    site.hit("server", site.remaining("server") - 1);
+    googlePage(await second.post("/signup/google", values));
+    expect((await second.post("/signup", {})).status).toBe(429);
+    expect((await second.post("/signup/google", values)).status).toBe(429);
+    // Existing parents can still sign in. After the window this address can start a family again.
+    googlePage(await first.post("/login/google", { next: "/" }));
+    t.advance(15 * 60_000);
+    googlePage(await first.post("/signup/google", values));
+  });
+
   it("starts a family whose first parent has the Google account and no password, with the name and timezone carried through Google", async () => {
     const { t, google } = await hostedFamilies();
     const b = browser(t, CHROME_ANDROID, "203.0.113.70");

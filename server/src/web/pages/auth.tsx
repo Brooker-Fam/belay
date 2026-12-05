@@ -224,9 +224,15 @@ export const SignUpPage: FC<{ view: View; offer: SignUpOffer; error?: string; va
           {capital(operator)} can read it all, as whoever runs a server can.
         </p>
         <p>
-          Belay keeps each family's data apart from every other family's, and the server sends it to no one else in a form they can read: notices
-          to your browser are end-to-end encrypted, and an AI app you connect reads only what you allow it to.
+          Belay keeps each family's data separate. Notifications to your browser are end-to-end encrypted.
+          If you connect an AI app, it can read phone status and rules, plus the data categories you allow in Settings.
         </p>
+        {view.chat && (
+          <p>
+            Belay's chat is optional. After you consent, it sends your messages and the family data it reads to a model provider through Vercel's AI Gateway.
+            The same AI access settings apply. Belay requires zero data retention and prohibits training on this data.
+          </p>
+        )}
         <p>
           Would you rather no one else held your family's data? Belay is free and open source: you can <a href={`${DOCS}/server.md`}>run a server of
           your own</a>.

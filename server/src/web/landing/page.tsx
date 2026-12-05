@@ -28,55 +28,32 @@ export interface LandingView {
   chat: boolean;
 }
 
-/**
- * Whether a family can sign up here now: sign-up is open, or by invitation (the sign-up page says
- * whom to ask). Closed, full or not set up yet, there's nothing behind a sign-up button.
- */
-const canJoin = (view: LandingView) => view.signup.state === "open" || view.signup.state === "invite";
+/** The best next step on this server, given its current sign-up policy and capacity. */
+const parentSignIn = { href: "/login", label: "Parent sign-in" };
+const mainActions = {
+  open: { href: "/signup", label: "Create a family account" },
+  invite: { href: "/signup", label: "How to join" },
+  closed: parentSignIn,
+  full: parentSignIn,
+  not_set_up: { href: "#setup", label: "See the setup steps" },
+} satisfies Record<SignupState, { href: string; label: string }>;
 
-const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+const MainButton: FC<{ view: LandingView }> = ({ view }) => {
+  const { href, label } = mainActions[view.signup.state];
+  return <a class="bl-btn bl-btn-primary" href={href}>{label}</a>;
+};
 
-const operatorOf = (view: LandingView) => view.signup.operator ?? "whoever runs it";
-
-/**
- * The page's main button: sign-up where a family can sign up now (web/routes.tsx serves it at
- * /signup when this page has `/`), else the guide, which starts a family on a server of its own.
- * Never a sign-up button with no sign-up behind it. Sign in is in the header.
- */
-const MainButton: FC<{ view: LandingView }> = ({ view }) =>
-  canJoin(view) ? (
-    <a class="bl-btn bl-btn-primary" href="/signup">
-      Sign up
-    </a>
-  ) : (
-    <a class="bl-btn bl-btn-primary" href={GUIDE}>
-      Start here
-    </a>
-  );
-
-/**
- * Who runs this server and that they can read what's on it, under the Sign up button, before
- * anyone signs up (the sign-up page says it at length). With no sign-up button there's no note:
- * the questions say why.
- */
 const SignupNote: FC<{ view: LandingView }> = ({ view }) => {
-  const operator = operatorOf(view);
-  const canRead = "can read your family's data on it, as anyone running a server can.";
-  if (view.signup.state === "open") {
-    return (
-      <p class="ld-note">
-        {capital(operator)} runs this server and {canRead}
-      </p>
-    );
-  }
-  if (view.signup.state === "invite") {
-    return (
-      <p class="ld-note">
-        Sign-up here is by invitation, so ask {operator} for a link. They run this server and {canRead}
-      </p>
-    );
-  }
-  return null;
+  const operator = view.signup.operator ?? "the server operator";
+  const canRead = `${operator.charAt(0).toUpperCase() + operator.slice(1)} runs this server and can read your family's data.`;
+  const notes = {
+    open: `New families can sign up here. ${canRead}`,
+    invite: `Ask ${operator} for a link to start a new family. They run this server and can read your family's data.`,
+    closed: "New family sign-ups are closed here. If your family already has an account, you can sign in.",
+    full: "This server is full. Families with an account can still sign in.",
+    not_set_up: `This server is still being set up by ${operator}. Check back for family accounts.`,
+  };
+  return <p class="ld-note">{notes[view.signup.state]}</p>;
 };
 
 export const TITLE = "Belay: parental controls your kid can see";
@@ -108,7 +85,9 @@ const Hero: FC<{ view: LandingView }> = ({ view }) => (
       <h1 id="hero-title">
         Belay holds the rope <span class="ld-nowrap">while your kid climbs.</span>
       </h1>
-      <p class="ld-hero-sub">Parental controls for a kid's first Android phone, with rules your kid can see and more freedom as they grow.</p>
+      <p class="ld-hero-sub">
+        Manage your kid's first Android phone at {new URL(view.publicUrl).host}. Your kid can see every rule, and you can give them more freedom as they grow.
+      </p>
       <div class="ld-hero-actions">
         <MainButton view={view} />
       </div>
@@ -227,8 +206,8 @@ const Privacy: FC<{ kid: string; chat: boolean }> = ({ kid, chat }) => (
     <div class="ld-text">
       <h2 id="privacy-title">Private, with AI only if you want it</h2>
       <ul class="ld-checks">
-        <li>Your family's data stays on the Belay server you choose.</li>
-        <li>Whoever runs that server can read it. Run your own, and that's you, plus the company hosting it.</li>
+        <li>Each family has its own phones, rules and accounts.</li>
+        <li>Your family's data stays on the Belay server you choose. Whoever runs it can read that data.</li>
         <li>Belay has no ads and no trackers. Your web filter does see which sites the phone looks up.</li>
         {chat ? (
           <>
@@ -269,7 +248,7 @@ const Fit: FC = () => (
       <div class="ld-fit-card">
         <h3>How it's different</h3>
         <ul>
-          <li>No company runs it. You do, or someone you choose.</li>
+          <li>Each parent can manage the family's phones from their own account.</li>
           <li>Your kid sees every rule, and the rules are built to loosen.</li>
           <li>
             It's honest about its limits. <a href={`${DOCS}/threat-model.md`}>The threat model</a> lists what a determined kid can still do.
@@ -280,21 +259,7 @@ const Fit: FC = () => (
   </section>
 );
 
-/** Step one: an account here where a family can sign up now (the note under Sign up says how), else a server of their own. */
-const FirstStep: FC<{ view: LandingView }> = ({ view }) =>
-  canJoin(view) ? (
-    <>
-      <h3>Sign up, or run your own</h3>
-      <p>Make your family's account here, or start a server of your own.</p>
-    </>
-  ) : (
-    <>
-      <h3>Start your server</h3>
-      <p>It keeps your family's data and runs your parent website.</p>
-    </>
-  );
-
-const Setup: FC<{ view: LandingView }> = ({ view }) => (
+const Setup: FC = () => (
   <section class="ld-sec" id="setup" aria-labelledby="setup-title">
     <h2 id="setup-title">Three steps to set up</h2>
     <ol class="ld-steps">
@@ -302,72 +267,35 @@ const Setup: FC<{ view: LandingView }> = ({ view }) => (
         <span class="ld-step-hold" aria-hidden="true">
           1
         </span>
-        <FirstStep view={view} />
+        <h3>Start with a parent account</h3>
+        <p>Your account gives you a parent page for your family's phones. The site's operator takes care of the server.</p>
       </li>
       <li>
         <span class="ld-step-hold ld-step-hold-2" aria-hidden="true">
           2
         </span>
         <h3>Set up the phone</h3>
-        <p>Reset a used Pixel and plug it into your computer. The setup kit makes Belay its manager.</p>
+        <p>
+          Follow <a href={`${GUIDE}#4-get-belay-onto-the-phone`}>the phone setup guide</a> to prepare a test Pixel and connect it to your family account.
+        </p>
       </li>
       <li>
         <span class="ld-step-hold ld-step-hold-3" aria-hidden="true">
           3
         </span>
-        <h3>Manage it from your parent website</h3>
-        <p>The phone keeps the rules. You answer its requests there.</p>
+        <h3>Set your family's rules</h3>
+        <p>Choose the apps your kid can use, set a bedtime and answer their requests from your parent page.</p>
       </li>
     </ol>
     <div class="ld-after-steps">
       <p>
-        Plan a few hours the first time. You'll copy commands from <a href={GUIDE}>the guide</a>, but you don't need to know servers.
+        Prefer to host Belay yourself? <a href={`${DOCS}/server.md`}>Run your own server</a>.
       </p>
-      <p>The server is free on Fly.io with a card on file, or $5 a month on Railway. A computer at home works too.</p>
     </div>
   </section>
 );
 
-/** "Can I sign up here?", as sign-up is on this server now. */
-const CanSignUp: FC<{ view: LandingView }> = ({ view }) => {
-  const operator = operatorOf(view);
-  const yourOwn = (
-    <>
-      You can run your own Belay server today, and <a href={GUIDE}>the guide</a> walks you through it.
-    </>
-  );
-  const orYourOwn = (
-    <>
-      Or run your own Belay server, and <a href={GUIDE}>the guide</a> walks you through it.
-    </>
-  );
-  switch (view.signup.state) {
-    case "closed":
-      return <p>Not yet. Accounts here are still in testing. {yourOwn}</p>;
-    case "open":
-      return <p>Yes, with Sign up. {orYourOwn}</p>;
-    case "invite":
-      return (
-        <p>
-          Yes, with a sign-up link from {operator}. {orYourOwn}
-        </p>
-      );
-    case "full":
-      return (
-        <p>
-          Not right now. {capital(operator)} can't take more families here. {yourOwn}
-        </p>
-      );
-    case "not_set_up":
-      return (
-        <p>
-          Not yet. Sign-up here opens once {operator} sets it up. {yourOwn}
-        </p>
-      );
-  }
-};
-
-const Faq: FC<{ view: LandingView }> = ({ view }) => {
+const Faq: FC = () => {
   const items: [string, Child][] = [
     ["Is it ready to use?", <p>Not for your kid yet. Until someone checks it on a real Pixel, your first Belay phone is a test phone. The guide has the checklists.</p>],
     ["Which phones does it work on?", <p>A Pixel on Android 17 that still gets Google's updates. Belay refuses anything older than Android 12, and only Android 17 has been checked so far.</p>],
@@ -385,7 +313,12 @@ const Faq: FC<{ view: LandingView }> = ({ view }) => {
         <a href={`${DOCS}/threat-model.md`}>the threat model</a> lists the rest.
       </p>,
     ],
-    ["Can I sign up here?", <CanSignUp view={view} />],
+    [
+      "Can two parents manage the same phone?",
+      <p>
+        Yes. In Settings, under Parents, choose “Invite another parent” and share the link. They make their own account and can manage every phone in your family.
+      </p>,
+    ],
     [
       "Why “Belay”?",
       <p>
@@ -426,7 +359,6 @@ const Footer: FC<{ view: LandingView }> = ({ view }) => (
       <a href={`${DOCS}/privacy.md`}>What Belay keeps</a>
       <a href={`${DOCS}/threat-model.md`}>Threat model</a>
       <a href={`${DOCS}/mcp.md`}>AI apps and MCP</a>
-      <a href={`${DOCS}/server.md`}>Running a server</a>
       <a href="/care/login">Caregiver sign-in</a>
     </nav>
     {(view.legal.privacy || view.legal.terms) && (
@@ -479,8 +411,8 @@ export const LandingPage: FC<{ view: LandingView }> = ({ view }) => {
           <Stages route={view.route} />
           <Privacy kid={kid} chat={view.chat} />
           <Fit />
-          <Setup view={view} />
-          <Faq view={view} />
+          <Setup />
+          <Faq />
         </main>
         <Footer view={view} />
         <div class="ld-altimeter" aria-hidden="true" hidden>
