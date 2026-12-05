@@ -32,8 +32,8 @@ the phone shows what the next stage changes, and a family agreement with an MCP 
 domains per app per day, off for AI by default.
 
 **[Phase 4: location](phase4-location.md).** Built; [phase4-checklist.md](../phase4-checklist.md).
-Off by default; on demand, or periodic with places (arrive, leave) computed on the phone, plus a
-lost-phone mode. Belay grants itself location only while the family turns it on, takes single fixes
+New phones start sharing a GPS reading every 30 minutes, day and night. Parents can turn sharing off,
+check on demand, add places for arrival and departure notices, or enable lost mode. Belay takes single fixes
 with the phone's own GPS by default (on a Pixel, the "fused" and "network" providers are expected to
 be Google's), and tells the kid about every check, from the phone's own record. AI access is off by
 default; the server never calls a map or geocoding service.
@@ -64,7 +64,7 @@ can see and what Belay told them, an "I need help" button and an emergency card 
 the phone is paused, and "talk to my parent".
 
 **[Phase 8: setup without the Android SDK](phase8-setup-without-sdk.md).** Built
-([docs/setup-kit.md](../setup-kit.md)); not yet tried with a real Pixel 8 (the design's
+([docs/setup-kit.md](../setup-kit.md)); not yet tried with a real Pixel (the design's
 [test plan](phase8-setup-without-sdk.md#test-plan)). A setup kit, a container on the parent's
 computer, that makes the key, builds and signs the APK, and provisions the phone from a localhost
 page in desktop Chrome over WebUSB (Tango, MIT). One provisioning plan file drives both the page and

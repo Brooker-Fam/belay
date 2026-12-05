@@ -206,11 +206,13 @@ describe("everything else is a proposal", () => {
 describe("what a parent changed since", () => {
   it("makes the proposal out of date: nothing changes", async () => {
     const { ctx, sam, phone, call, newest, approve } = await family();
-    await call("change_location", { device: "Alex's phone", change: { share: "periodic" }, reason: "The parent asked." });
+    // A new phone shares where it is periodically.
+    expect(locationSettings(ctx().db, phone.deviceId)?.mode).toBe("periodic");
+    await call("change_location", { device: "Alex's phone", change: { share: "on_demand" }, reason: "The parent asked." });
     const p = newest();
-    setLocation(ctx(), phone.deviceId, { mode: "on_demand" }, sam);
+    setLocation(ctx(), phone.deviceId, { mode: "off" }, sam);
     expect(approve(p.id)).toMatchObject({ ok: false, outdated: true, reason: "Where the phone shares its location changed after this was proposed." });
-    expect(locationSettings(ctx().db, phone.deviceId)?.mode).toBe("on_demand");
+    expect(locationSettings(ctx().db, phone.deviceId)?.mode).toBe("off");
   });
 
   it("a change that's already so is said, and nothing is proposed", async () => {

@@ -12,6 +12,8 @@ import { listAudit } from "../src/audit.js";
 import { createParent, createSession } from "../src/auth/parents.js";
 import {
   CHAT_BUSY,
+  CHAT_CONCURRENT,
+  CHAT_PER_MINUTE,
   CHAT_CUT,
   CHAT_DAILY_MESSAGES,
   CHAT_FAILED,
@@ -26,7 +28,7 @@ import {
   LIMIT_MESSAGE,
   MONTH_MESSAGE,
   capsVerdict,
-  heldNow,
+  readUsage,
 } from "../src/chat/budget.js";
 import { kidNames, mentionsCrisis } from "../src/chat/crisis.js";
 import { withoutDashes } from "../src/chat/dashes.js";
@@ -38,7 +40,8 @@ import { CHAT_CONSENT_VERSION, CHAT_CLIENT_NAME, consentOf, giveConsent, listThr
 import { TOOL_RESULT_MAX, forModel } from "../src/chat/tools.js";
 import { WINDOW_MESSAGES, modelWindow } from "../src/chat/window.js";
 import { CHAT_BUDGET_DEFAULTS, budgetFrom, parseChat, type ChatConfig } from "../src/config.js";
-import type { DB } from "../src/db.js";
+import Database from "better-sqlite3";
+import { type DB, familyDb } from "../src/db.js";
 import { createEnrollmentCode } from "../src/device/enroll.js";
 import { currentDecision } from "../src/family/policy.js";
 import { listProposals } from "../src/family/proposals.js";
@@ -398,6 +401,7 @@ describe("each model call", () => {
     await expect(call(replying(new Response("{}", { status: 200, headers: { "content-type": "application/json" } })))).rejects.toMatchObject({ code: "not_a_stream" });
     const stream = (text: string) => replying(new Response(text, { status: 200, headers: { "content-type": "text/event-stream" } }));
     await expect(call(stream(sse(replyEvents({ text: "Cut off" }).slice(0, -1))))).rejects.toMatchObject({ status: null, code: "stream_ended" });
+    await expect(call(stream(sse([{ type: "message_stop" }])))).rejects.toMatchObject({ code: "missing_usage" });
     await expect(call(stream(sse([{ type: "ping" }]).repeat(200_000)))).rejects.toMatchObject({ code: "stream_too_large" });
     await expect(call(stream(sse([{ type: "error", error: { type: "overloaded_error", message: "words" } }])))).rejects.toMatchObject({ code: "overloaded_error" });
     await expect(call(() => Promise.reject(new TypeError("fetch failed")))).rejects.toMatchObject({ status: null, code: "network" });
@@ -704,6 +708,10 @@ describe("an answer never ends in silence", () => {
     const busy = await family({ steps: looking });
     expect((await streamed(busy.t, busy.me, "Look at everything")).answer).toBe(CHAT_CUT);
     expect(busy.gateway.sent).toHaveLength(CHAT_MAX_STEPS);
+    const retried = await family({ steps: Array.from({ length: CHAT_MAX_STEPS + 1 }, (_, i): Step => i === 0
+      ? { status: 500, code: "api_error" } : { tools: [{ name: "list_devices", input: {} }] }) });
+    expect((await streamed(retried.t, retried.me, "Hello")).answer).toBe(CHAT_CUT);
+    expect(retried.gateway.sent).toHaveLength(CHAT_MAX_STEPS);
     const long = await family({ steps: [{ text: "A very long", stop: "max_tokens" }] });
     expect((await streamed(long.t, long.me, "Tell me everything")).answer).toBe(`A very long\n\n${CHAT_CUT}`);
   });
@@ -861,28 +869,95 @@ describe("budgets", () => {
       expect(gateway.sent).toHaveLength(1);
     });
     // The most Robin's call could cost is held for it, for the family and the server.
-    const hold = heldNow(t.deps.server, t.db.familyId);
-    expect(hold.family).toBeGreaterThan(0n);
-    expect(hold.server).toBe(hold.family);
-    expect(heldNow(t.deps.server, kestrel.db.familyId).family).toBe(0n);
+    const usage = () => readUsage(t.deps.server, t.db, me.parent.id, t.now(), "UTC");
+    const hold = usage();
+    expect(hold.familyDay).toBeGreaterThan(0n);
+    expect(hold.serverMonth).toBe(hold.familyDay);
+    expect(readUsage(t.deps.server, kestrel.db, kestrel.me.parent.id, t.now(), "UTC").familyDay).toBe(0n);
+    // A fresh process reopening the on-disk state still sees this potentially billable call.
+    const reopened = new Database(t.deps.server.serialize());
+    try {
+      expect(readUsage(reopened, familyDb(reopened, t.db.familyId), me.parent.id, t.now(), "UTC")).toEqual(hold);
+    } finally {
+      reopened.close();
+    }
 
     // Room under a budget for one such call, not two: without the hold, each of these would pass.
-    budgets.familyDaily = (hold.family * 3n) / 2n;
+    budgets.familyDaily = (hold.familyDay * 3n) / 2n;
     expect((await streamed(t, ash, "Hello")).answer).toBe(LIMIT_MESSAGE);
     budgets.familyDaily = CHAT_BUDGET_DEFAULTS.familyDaily;
-    budgets.serverMonthly = (hold.server * 3n) / 2n;
+    budgets.serverMonthly = (hold.serverMonth * 3n) / 2n;
     expect((await streamed(t, kestrel.me, "Hello")).answer).toBe(MONTH_MESSAGE);
     expect(gateway.sent).toHaveLength(1);
 
     // Robin's answer ends: its real cost is recorded, and the hold goes.
     release();
     expect(await first.text()).toContain('"t":"done"');
-    expect(heldNow(t.deps.server, t.db.familyId)).toEqual({ family: 0n, server: 0n });
+    expect(usage().familyDay).toBe(4n);
+    expect(usage().serverMonth).toBe(4n);
     // Far less than the most it could have cost, so Ash's call fits now.
     budgets.serverMonthly = CHAT_BUDGET_DEFAULTS.serverMonthly;
-    budgets.familyDaily = (hold.family * 3n) / 2n;
+    budgets.familyDaily = (hold.familyDay * 3n) / 2n;
     expect((await streamed(t, ash, "Hello again")).answer).toBe("Ash's answer.");
-    expect(heldNow(t.deps.server, t.db.familyId)).toEqual({ family: 0n, server: 0n });
+    expect(usage().familyDay).toBe(usage().serverMonth);
+  });
+
+  it("shares a message burst across parents, while another family can still ask", async () => {
+    const { t, me, gateway } = await family({ steps: Array.from({ length: CHAT_PER_MINUTE.family + 2 }, () => ({ text: "OK." })) });
+    const ash = await signIn(t, "ash", "Ash");
+    giveConsent(t.db, t.now(), ash.parent.id);
+    const other = await secondFamily(t, "Kestrel");
+    for (let i = 0; i < CHAT_PER_MINUTE.family; i++) expect((await streamed(t, me, "Hello")).answer).toBe("OK.");
+    const blocked = await send(t, ash, "Hello", { stream: "1" });
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("retry-after")).toBe("60");
+    expect(listThreads(t.db, ash.parent.id)).toHaveLength(0);
+    expect((await streamed(t, other.me, "Hello")).answer).toBe("OK.");
+    t.advance(60_000);
+    expect((await streamed(t, ash, "Hello")).answer).toBe("OK.");
+    expect(gateway.sent).toHaveLength(CHAT_PER_MINUTE.family + 2);
+  });
+
+  it("limits the whole server's message burst across families", async () => {
+    const { t, gateway } = await family({ steps: Array.from({ length: CHAT_PER_MINUTE.server + 1 }, () => ({ text: "OK." })) });
+    for (const name of ["Kestrel", "Jay", "Finch", "Swift", "Robin"]) {
+      const other = await secondFamily(t, name);
+      for (let i = 0; i < CHAT_PER_MINUTE.family; i++) expect((await streamed(t, other.me, "Hello")).answer).toBe("OK.");
+    }
+    const last = await secondFamily(t, "Pipit");
+    const busy = await send(t, last.me, "Hello", { stream: "1" });
+    expect(busy.status).toBe(429);
+    expect(busy.headers.get("retry-after")).toBe("60");
+    expect(listThreads(last.db, last.me.parent.id)).toHaveLength(0);
+    expect(gateway.sent).toHaveLength(CHAT_PER_MINUTE.server);
+    t.advance(60_000);
+    expect((await streamed(t, last.me, "Hello")).answer).toBe("OK.");
+  });
+
+  it("limits simultaneous answers per family and across the server, then releases the slots", async () => {
+    const gate = Promise.withResolvers<boolean>();
+    const { t, me, gateway } = await family({ steps: Array.from({ length: CHAT_CONCURRENT.server + 1 }, () => ({ until: gate.promise, then: { text: "OK." } })) });
+    const ash = await signIn(t, "ash", "Ash");
+    const lee = await signIn(t, "lee", "Lee");
+    for (const parent of [ash, lee]) giveConsent(t.db, t.now(), parent.parent.id);
+    const waiting = [];
+    for (const parent of [me, ash]) waiting.push(await send(t, parent, "Hello", { stream: "1" }));
+    const own = await send(t, lee, "Hello", { stream: "1" });
+    expect(own.status).toBe(429);
+    expect(listThreads(t.db, lee.parent.id)).toHaveLength(0);
+    for (const name of ["Kestrel", "Finch"]) {
+      const other = await secondFamily(t, name);
+      waiting.push(await send(t, other.me, "Hello", { stream: "1" }));
+    }
+    const jay = await secondFamily(t, "Jay");
+    const full = await send(t, jay.me, "Hello", { stream: "1" });
+    expect(full.status).toBe(429);
+    expect(full.headers.get("retry-after")).toBe("10");
+    expect(listThreads(jay.db, jay.me.parent.id)).toHaveLength(0);
+    gate.resolve(true);
+    for (const response of waiting) expect(await response.text()).toContain('"t":"done"');
+    expect((await streamed(t, jay.me, "Hello")).answer).toBe("OK.");
+    expect(gateway.sent).toHaveLength(CHAT_CONCURRENT.server + 1);
   });
 
   it("let go of a call's hold however it ends: one turned away and asked again, one cut off", async () => {
@@ -892,7 +967,7 @@ describe("budgets", () => {
     const { answer } = await streamed(t, me, "Hello");
     expect(gateway.sent).toHaveLength(2);
     expect(answer).toBe(`Half an ans\n\n${CHAT_NO_ANSWER}`);
-    expect(heldNow(t.deps.server, t.db.familyId)).toEqual({ family: 0n, server: 0n });
+    expect(serverSpend(t.deps.server, utcMonth(t.now()))).toBe(BigInt(turns(t.db)[0]?.cost_micro ?? 0));
   });
 });
 

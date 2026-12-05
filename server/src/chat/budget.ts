@@ -2,8 +2,8 @@
  * The chat's limits. Every one fails closed: a budget set to anything but a whole number is 0
  * (config.ts), a count that can't be read stops the chat, and a model call runs only when the
  * most it could cost still fits every budget. At a limit the chat says so in one line, and the
- * rest of Belay works as usual. Answers running at once count each other's calls under way as
- * spent (holdFor), so together they can't pass a budget either.
+ * rest of Belay works as usual. Calls under way are already charged in SQLite, so a concurrent answer or a server restart
+ * cannot spend the same budget twice.
  */
 import type { ChatConfig } from "../config.js";
 import type { DB, ServerDb } from "../db.js";
@@ -14,6 +14,9 @@ import { familySpendSince, parentTurnsSince } from "./store.js";
 
 /** A parent's messages a day (the family's day). */
 export const CHAT_DAILY_MESSAGES = 50;
+/** Short bursts and unfinished answers on one server, shared by all of each family's parents. */
+export const CHAT_PER_MINUTE = { family: 6, server: 30 } as const;
+export const CHAT_CONCURRENT = { family: 2, server: 4 } as const;
 /** Model calls for one message: each tool round is one. */
 export const CHAT_MAX_STEPS = 6;
 /** What one model call may write. */
@@ -59,63 +62,13 @@ export function familyWindows(now: number, tz: string): { day: number; month: nu
   return { day: startOfDay(dayKey(now, tz), tz), month: localToEpoch(tz, p.year, p.month, 1) };
 }
 
-export function readUsage(server: ServerDb, db: DB, parentId: string, now: number, tz: string): Usage {
-  const w = familyWindows(now, tz);
+export function readUsage(server: ServerDb, db: DB, parentId: string, now: number, tz: string, turnAt = now): Usage {
+  const w = familyWindows(turnAt, tz);
   return {
     mine: parentTurnsSince(db, parentId, w.day),
     familyDay: familySpendSince(db, w.day),
     familyMonth: familySpendSince(db, w.month),
     serverMonth: serverSpend(server, utcMonth(now)),
-  };
-}
-
-/**
- * What model calls under way could still cost (each one's worstStep), by family and for the whole
- * server. The budgets count it as spent until the call's real cost is recorded, so answers running
- * at once (two parents of a family, or many families) can't each spend the same room under a
- * budget. The server is one process, and a check and its hold happen in one synchronous step, with
- * no other answer between them. In memory: a restart ends every call under way.
- */
-interface Held {
-  server: bigint;
-  family: Map<string, bigint>;
-}
-const heldOn = new WeakMap<ServerDb, Held>();
-
-function held(server: ServerDb): Held {
-  let h = heldOn.get(server);
-  if (!h) {
-    h = { server: 0n, family: new Map() };
-    heldOn.set(server, h);
-  }
-  return h;
-}
-
-/** What's held now for a family's calls under way, and for the server's. */
-export function heldNow(server: ServerDb, familyId: string): { family: bigint; server: bigint } {
-  const h = held(server);
-  return { family: h.family.get(familyId) ?? 0n, server: h.server };
-}
-
-/** Usage with what calls under way could still cost counted as spent: what a budget check reads. */
-export function withHeld(server: ServerDb, familyId: string, u: Usage): Usage {
-  const h = heldNow(server, familyId);
-  return { ...u, familyDay: u.familyDay + h.family, familyMonth: u.familyMonth + h.family, serverMonth: u.serverMonth + h.server };
-}
-
-/** Holds `amount` for one of a family's model calls; the function returned lets it go, once, however often it's called. */
-export function holdFor(server: ServerDb, familyId: string, amount: bigint): () => void {
-  const h = held(server);
-  h.server += amount;
-  h.family.set(familyId, (h.family.get(familyId) ?? 0n) + amount);
-  let done = false;
-  return () => {
-    if (done) return;
-    done = true;
-    h.server -= amount;
-    const left = (h.family.get(familyId) ?? 0n) - amount;
-    if (left > 0n) h.family.set(familyId, left);
-    else h.family.delete(familyId);
   };
 }
 
@@ -135,6 +88,3 @@ export function capsVerdict(u: Usage, budgets: ChatConfig["budgets"], opts: { ne
   if (opts.newMessage && u.mine >= CHAT_DAILY_MESSAGES) return LIMIT_MESSAGE;
   return null;
 }
-
-/** A generous count of tokens in what's sent, before the model counts them: one for every 2.5 characters of English and JSON. */
-export const roughTokens = (chars: number): number => Math.ceil((chars * 2) / 5);

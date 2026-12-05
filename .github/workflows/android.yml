@@ -154,6 +154,9 @@ jobs:
           BELAY_E2E_CLI: BELAY_PUBLIC_URL=http://10.0.2.2:8080 BELAY_DATA_DIR=${{ runner.temp }}/belay-data node server/dist/cli.js
           # Phases 6 and 10: the update Belay installs on itself (BELAY_E2E_UPDATE_CODE is set above).
           BELAY_E2E_UPDATE_APK: apks/app-debug-update.apk
+          # The kid's screens: screenshots of what the kid sees, uploaded below (docs/emulator.md).
+          # Only on the Google APIs image: on the ATD image every screenshot came out black.
+          BELAY_E2E_SCREENS: ${{ matrix.target == 'google_apis' && format('{0}/kid-screens', runner.temp) || '' }}
         with:
           api-level: "37.0"
           target: ${{ matrix.target }}
@@ -162,7 +165,23 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          # A phone-sized screen, so the kid's screens look like a phone's: a Pixel 8's 411 x 914 dp,
+          # at 720 x 1600 pixels (280 dpi), not the AVD's default 320 x 640 at 160 dpi. Never a
+          # failure: if the edit doesn't take, the emulator starts as before.
+          pre-emulator-launch-script: |
+            config="$ANDROID_AVD_HOME/test.avd/config.ini"; sed -i -E '/^(hw\.lcd\.(width|height|density)|skin\.(name|path))=/d' "$config" && printf 'hw.lcd.width=720\nhw.lcd.height=1600\nhw.lcd.density=280\n' >> "$config" || true
+            grep -E '^(hw\.lcd\.|skin\.)' "$ANDROID_AVD_HOME/test.avd/config.ini" || true
           script: android/scripts/ci-emulator-test.sh apks/app-debug.apk apks/app-debug-androidTest.apk apks/fixture-v1-debug.apk apks/fixture-v2-debug.apk
+      # What the kid sees, with made-up data, for a parent: PNGs named like 01-home.png
+      # (docs/emulator.md lists them). Whatever the test took, also when it failed part way.
+      - name: The kid's screens
+        if: always() && matrix.target == 'google_apis'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kid-screens-${{ matrix.target }}
+          path: ${{ runner.temp }}/kid-screens/
+          if-no-files-found: warn
+          retention-days: 7
       - name: The server's log
         if: always()
         run: cat "$RUNNER_TEMP/belay-server.log" || true

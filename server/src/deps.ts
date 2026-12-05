@@ -44,7 +44,7 @@ export function makeDeps(config: Config, server: ServerDb, overrides: Partial<Om
   // A phone's version, in its own family: the long-poll wakes a phone the server already knows.
   const versionOf = (deviceId: string) => {
     const family = familyOf.phoneId(server, deviceId);
-    return family ? policyVersion(familyDb(server, family.id), deviceId) : 0;
+    return family && !family.disabled ? policyVersion(familyDb(server, family.id), deviceId) : null;
   };
   return {
     config,

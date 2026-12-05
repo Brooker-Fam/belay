@@ -86,7 +86,7 @@ interface SettingsRow {
   changed_at: number;
 }
 
-/** The phone's location settings, or null when a parent never set any (no location at all). */
+/** A newly enrolled phone starts with periodic history. An older phone without settings stays off (null). */
 export function locationSettings(db: DB, deviceId: string): LocationSettings | null {
   const row = db.prepare<[string], SettingsRow>("SELECT * FROM location_settings WHERE location_settings.family_id = @family AND device_id = ?").get(deviceId);
   if (!row) return null;
@@ -193,7 +193,7 @@ export function lockScreenWords(message: string, number: string | null): string 
 export const takesChecks = (s: Pick<LocationSettings, "mode"> | null): boolean => s !== null && s.mode !== "off";
 
 /**
- * The policy's `location`: null until a parent first sets location on the phone. The interval,
+ * The policy's `location`: null on an older phone that never had location set. The interval,
  * hours and places only in periodic mode, since only it uses them (the kid sees what's sent: never
  * a place Belay doesn't watch); keep_on only while Belay uses location (lost mode keeps it on
  * by itself). Lost mode works in any mode, off included.

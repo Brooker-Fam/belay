@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { listAudit } from "../src/audit.js";
 import { Policy } from "../src/device/schemas.js";
 import { changeFamilySettings, markHelpSeen, putPhoneParentNumber, setPhoneParentNumbers } from "../src/family/kidside-changes.js";
+import { setLocation } from "../src/family/location/changes.js";
 import { answerRequest, buildPolicy, RuleRefused, type PolicyContext } from "../src/family/policy.js";
 import { getRequest, listRequests, pendingRequestCount, unseenHelp } from "../src/family/requests.js";
 import { getSettings, updateSettings } from "../src/settings.js";
@@ -118,7 +119,8 @@ describe("I need help", () => {
 
   it("takes the fix the kid shared even with location off, kept with the request; sent again, a newer one takes its place, as a new reason does", async () => {
     const { t, phone, ctx, parent, policy } = await family();
-    expect(policy().location).toBeNull();
+    setLocation(ctx(), phone.deviceId, { mode: "off" }, parent);
+    expect(policy().location?.mode).toBe("off");
     const fixOf = (id: string) => {
       const r = getRequest(t.db, phone.deviceId, id);
       return r?.kind === "help" ? r.fix : undefined;

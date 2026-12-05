@@ -67,8 +67,7 @@ describe("location over MCP", () => {
   });
 
   it("with the scope off (the default) there's no fix and no place event, but whether the phone shares where it is shows", async () => {
-    const { t, phone, ctx, sam, call, locations } = await family();
-    setLocation(ctx(), phone.deviceId, { mode: "on_demand" }, sam);
+    const { t, call, locations } = await family();
     await locations([fix({ reason: "lost" })]);
     for (const tool of ["get_location", "locate_now", "get_place_events"]) {
       const res = await call(tool, { device: "Alex's phone" });
@@ -78,8 +77,8 @@ describe("location over MCP", () => {
     }
     expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM commands").get()).toEqual({ n: 0 });
     const { json } = await call("get_policy", { device: "Alex's phone" });
-    expect(json.summary).toContain("Location: on demand: Belay shares where the phone is only when a parent checks. Only a parent changes it.");
-    expect((await call("list_devices")).json.phones[0]).toMatchObject({ location: "on demand: Belay shares where the phone is only when a parent checks" });
+    expect(json.summary).toContain("Location: every 30 minutes, with arrivals and departures for the family's places. Only a parent changes it.");
+    expect((await call("list_devices")).json.phones[0]).toMatchObject({ location: "every 30 minutes, with arrivals and departures for the family's places" });
   });
 
   it("get_location: the latest fix, how old and how accurate, where by the family's places (untrusted), and the coordinates; in the activity log", async () => {
@@ -153,6 +152,7 @@ describe("location over MCP", () => {
   it("locate_now: only on demand or periodic; the check names the AI app for the kid's notice, waits for the fix, and returns it", async () => {
     const { t, phone, ctx, sam, call, policy, locations } = await family({ locateWaitMs: 10_000, client: "Claude\nfor the family" });
     updateSettings(t.db, { aiScopes: { location: true } });
+    setLocation(ctx(), phone.deviceId, { mode: "off" }, sam);
     const off = await call("locate_now", { device: "Alex's phone" });
     expect(off.isError).toBe(true);
     expect(off.text).toContain("Location is off for Alex's phone");

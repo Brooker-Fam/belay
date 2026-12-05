@@ -11,27 +11,27 @@ relying on something new, it goes here first, with a source.
 - **Verified on:**
   - *Docs/AOSP*: read in documentation or source code, not yet seen on a device.
   - *Emulator*: checked by CI on the API 37.0 emulator (`android/scripts/ci-emulator-test.sh`).
-  - *Pixel 8*: checked on the real phone with the Pixel checklists, in the order of
-    [pixel-day.md](pixel-day.md). All Pixel 8 results are still **pending**; Phase 0's go in
-    [Phase 0 results](#phase-0-results).
+  - *Pixel*: checked on the real phone with the Pixel checklists, in the order of
+    [pixel-day.md](pixel-day.md). Record the phone's model and Android build with each result.
+    All Pixel results are still **pending**; Phase 0's go in [Phase 0 results](#phase-0-results).
 
 ## Summary
 
 | # | What Belay relies on | Verdict | Verified on |
 |---|---|---|---|
-| P1 | Google blocks QR provisioning of unapproved device-owner apps | Confirmed | Docs; Pixel 8 pending (step 4) |
-| P2 | `adb shell dpm set-device-owner` still works for an unapproved app | Not stated by Google; works in practice | Emulator; Pixel 8 pending (step 1) |
+| P1 | Google blocks QR provisioning of unapproved device-owner apps | Confirmed | Docs; Pixel pending (step 4) |
+| P2 | `adb shell dpm set-device-owner` still works for an unapproved app | Not stated by Google; works in practice | Emulator; Pixel pending (step 1) |
 | P3 | `dpm set-device-owner` needs no accounts, no other users or profiles | Confirmed, plus a new Android 17 condition | AOSP (the refusals); Emulator (the clean case) |
 | P4 | `dpm remove-active-admin` only for test-only admins; otherwise factory reset | Confirmed, with nuance | AOSP; Emulator (debug) |
 | P5 | What `dpm set-device-owner` broadcasts, and what starts Belay | Confirmed; the broadcasts miss a never-run app | AOSP; Emulator |
 | A1 | A Family Link child account can't sit next to a device owner | Very likely; unconfirmed by Google | Sources only |
-| A2 | A parent-owned regular Google account works with Play on a fully managed phone | Third-party sources only | Pixel 8 pending (step 3) |
+| A2 | A parent-owned regular Google account works with Play on a fully managed phone | Third-party sources only | Pixel pending (step 3) |
 | A3 | The Android Management API isn't open to parental control | Confirmed | Docs |
 | A4 | Play's `allowed_accounts` managed configuration keeps Play to the accounts listed | Confirmed in the docs; Android stores it whether Play is there or not | Docs; AOSP; Emulator (Phase 2 CI: set and taken back, on images without Play); Pixel pending (Phase 2 checklist) |
 | K1 | Manifest receivers only get `PACKAGE_FULLY_REMOVED` and `PACKAGE_DATA_CLEARED` | Confirmed | Docs; AOSP; Emulator |
 | K2 | `getChangedPackages` resets every boot; key it to `BOOT_COUNT` | Confirmed | Docs; AOSP |
 | K3 | Seeing every package needs `QUERY_ALL_PACKAGES`, no device-owner exemption | Confirmed | Docs; AOSP; Emulator |
-| K4 | Install source: what each field says for Play, adb, sideloads, preinstalled | Mostly confirmed; Play's values to measure | AOSP; Pixel 8 pending |
+| K4 | Install source: what each field says for Play, adb, sideloads, preinstalled | Mostly confirmed; Play's values to measure | AOSP; Pixel pending |
 | B1 | Device owners may start a foreground service from the background, type `systemExempted` | Confirmed; the docs get two details wrong | Docs; AOSP; Emulator |
 | B2 | The managed notice can't be dismissed (Android 14+) | Confirmed, needs `setOngoing(true)` | Docs; AOSP; Emulator |
 | B3 | The notice can't be turned off once `POST_NOTIFICATIONS` is granted by policy | Partly: the channel only locks after the next boot | AOSP |
@@ -101,7 +101,7 @@ relying on something new, it goes here first, with a source.
 | V2 | A device owner can list and remove other users and profiles | Confirmed, with one exception | AOSP; Docs; Emulator (Phase 10 CI, `OtherUsersInstrumentedTest`) |
 | V4 | Telling the restrictions Belay set from everyone else's | Confirmed | AOSP; Docs |
 | E2 | `pm create-user` on the CI emulators | Confirmed: up to 4 users on both images | AOSP (goldfish) |
-| X1 | Tango (ya-webadb) runs adb over WebUSB in Chromium, from `localhost`; one program at a time holds the ADB interface | Confirmed; Windows' driver unverified | Docs; package source; the kit's tests; Pixel 8 pending |
+| X1 | Tango (ya-webadb) runs adb over WebUSB in Chromium, from `localhost`; one program at a time holds the ADB interface | Confirmed; Windows' driver unverified | Docs; package source; the kit's tests; Pixel pending |
 | X2 | `adb install` is a streamed `package install`, and Tango's is the same | Confirmed | AOSP; package source |
 | X3 | An APK's signing certificate, read without apksigner, as apksigner prints it | Confirmed | apksigner 37.0.0; the kit's tests |
 | X4 | The SDK packages AGP 9.5.1 builds Belay with | Confirmed | AGP 9.5.1; Google's SDK repository |
@@ -1138,7 +1138,10 @@ runs a step for the report.
 
 - Android 17 x86_64 images with 4 KB pages exist only for 37.0
   (`system-images;android-37.0;google_apis;x86_64` and `google_apis_playstore`); 37.1 and
-  37.2 only come as `_ps16k` (16 KB pages). A Pixel 8 uses 4 KB pages, so CI uses 37.0.
+  37.2 only come as `_ps16k` (16 KB pages). Most Pixels use 4 KB pages, so CI uses 37.0:
+  developer.android.com/guide/practices/page-sizes [2026-11-30] lists a developer option for
+  16 KB pages on the Pixel 8, 8 Pro, 8a, 9, 9 Pro, 9 Pro XL and 9a; it doesn't mention newer
+  Pixels (checked 2026-12-05).
 - CI uses the Google APIs image (no Play Store, so no Play Protect prompts). The Play
   Store image is closer to the Pixel for Play Protect behavior.
 - This sandbox has no `/dev/kvm`; the emulator runs only in CI (GitHub's Linux runners
@@ -1830,7 +1833,7 @@ and the APK reader against apksigner.
 
 **Confirmed; the Windows driver is unverified.** Verified on: Docs; package source; the kit's
 tests (Tango's adb-server client); headless Chromium (the page loads, with `navigator.usb`);
-Pixel 8 pending.
+Pixel pending.
 
 - npm registry: `@yume-chan/adb` 2.6.4, `@yume-chan/adb-daemon-webusb` 2.3.2,
   `@yume-chan/adb-credential-web` 2.1.0, `@yume-chan/adb-server-node-tcp` 2.5.2,
@@ -1855,11 +1858,11 @@ Pixel 8 pending.
   the same way.
 - developer.android.com/studio/run/win-usb (no date shown): "The Google USB Driver is required to
   perform adb debugging on Windows with Google devices." It doesn't say which Windows driver that
-  binds the ADB interface to, or whether WebUSB (which needs WinUSB on Windows) can open a Pixel 8
+  binds the ADB interface to, or whether WebUSB (which needs WinUSB on Windows) can open a Pixel
   without it.
 
 Belay's consequence: the kit's page runs in Chromium browsers only, from `localhost`, and tells
-the parent to stop adb first. To check by hand: a factory-fresh Pixel 8 with Chrome on Linux (with
+the parent to stop adb first. To check by hand: a factory-fresh Pixel with Chrome on Linux (with
 the udev rule), macOS and Windows (with and without Google's driver), including the restart.
 
 ### X2. `adb install` is a streamed `package install`
@@ -3145,10 +3148,10 @@ setting. The threat model says the third: Wi-Fi only quiets an app's own traffic
 
 ## Phase 0 results
 
-Fill this in from docs/phase0-checklist.md on the Pixel 8. Write what you saw, word for
+Fill this in from docs/phase0-checklist.md on the Pixel. Write what you saw, word for
 word where Android shows a message. No screenshots, no account names, no serial numbers.
 
-| Step | Check | Result | Android build (Settings > About phone) |
+| Step | Check | Result | Model and Android build (Settings > About phone) |
 |---|---|---|---|
 | 1 | Play Protect prompt during `provision.sh` (exact words, or none) | pending | |
 | 1 | `dpm set-device-owner` with the release build: Success? | pending | |

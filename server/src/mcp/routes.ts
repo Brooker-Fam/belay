@@ -7,6 +7,7 @@ import type { Deps } from "../deps.js";
 import { bearerToken, type Bindings } from "../http.js";
 import { canonicalResource, mcpUrl, resourceMetadataUrl } from "../oauth/routes.js";
 import { SCOPE, grantForAccessToken, touchGrant } from "../oauth/store.js";
+import { hitTogether } from "../ratelimit.js";
 import { FAMILY_OFF, familyOf, getFamily } from "../tenancy.js";
 import { buildMcpServer } from "./server.js";
 
@@ -60,15 +61,18 @@ export function mcpRoutes(deps: Deps): Hono<{ Bindings: Bindings }> {
     } catch {
       parsed = false;
     }
+    if (!db || !family) throw new Error("A grant without its family");
     const messages = parsed && Array.isArray(body) ? body.length : 1;
-    const verdict = deps.limits.mcpPerGrant.hit(grant.id, Math.min(Math.max(messages, 1), MAX_BATCH));
+    const verdict = hitTogether(
+      [[deps.limits.mcpPerGrant, grant.id], [deps.limits.mcpPerFamily, family.id], [deps.limits.mcpServer, "server"]],
+      Math.min(Math.max(messages, 1), MAX_BATCH),
+    );
     if (!verdict.ok) {
       c.header("Retry-After", String(verdict.retryAfterSeconds));
       return c.json(rpcError(-32000, "Too many requests; wait a moment"), 429);
     }
     if (!parsed) return c.json(rpcError(-32700, "Parse error: Invalid JSON"), 400);
     if (messages > MAX_BATCH) return c.json(rpcError(-32600, `Invalid Request: at most ${MAX_BATCH} messages in one batch`), 400);
-    if (!db || !family) throw new Error("A grant without its family");
     touchGrant(db, grant.id, now);
 
     const operatorFamily = getFamily(deps.server, family.id)?.operator ?? false;

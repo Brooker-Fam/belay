@@ -64,9 +64,9 @@ numbers (in North America's 555-01xx range, which is kept for fiction).
   scam from a stranger who then calls, and a first text from a friend's new number.
 - **Waiting for you:** Lantern Chat, a chat app Robin asked for, with why, and 30 more minutes of
   games.
-- **Off, as for every new family:** location, network logging and measuring mobile data, and no
-  app is Wi-Fi only. You can turn them on, to see their pages; the simulated phone says what it
-  can't do (below).
+- **Location history:** as for a newly enrolled phone, the policy requests a GPS reading every
+  30 minutes, day and night. The simulated phone has no GPS. Network logging and measuring
+  mobile data start off, and no app is Wi-Fi only.
 - **No caregivers.** Add one on the Caregivers page and open their link in a private window to
   see a caregiver's pages under `/care`, which carry the banner too; the terminal shows Robin's
   phone listing them, as the kid's screen does.
@@ -102,9 +102,8 @@ phone's side the way Belay's agent does on a real phone, with no Android behind 
 
 What it can't do, it says in its own words, as Belay on a real phone reports what it couldn't do:
 
-- **Location:** it has no GPS. With location on, the phone's Location page shows what it says, and
-  a check ("Check now") fails with it: the page shows its words as soon as it answers, within a
-  few seconds, as it would for a real phone that can't find where it is.
+- **Location:** the simulated phone has no GPS. On **Location and help**, choose **Check now**.
+  The page shows why the phone couldn't get a location when it answers a few seconds later.
 - **Network logging:** it can't note which websites its apps look up, so it sends nothing: the
   phone's page shows that as a problem from the phone.
 - **Mobile data:** it has none, so measuring it sends nothing: the phone's page shows that as a

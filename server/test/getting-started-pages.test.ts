@@ -110,7 +110,7 @@ describe("Getting started on the Phones page", () => {
       `/devices/${phone.deviceId}/calls`,
       `${GUIDE}#calls-with-belay-as-the-phone-app`,
       `/devices/${phone.deviceId}/location`,
-      `${GUIDE}#location-off-by-default`,
+      `${GUIDE}#location-checks-and-scheduled-sharing`,
       `/devices/${phone.deviceId}#network-logging`,
       `${GUIDE}#network-logging-off-by-default`,
       `/devices/${phone.deviceId}/mobile-data`,

@@ -1,10 +1,10 @@
-# Phase 11 checklist: off belay on the Pixel 8
+# Phase 11 checklist: off belay on the Pixel
 
 CI proves the debug build's side on the Android 17 emulator: with a policy that hands the phone
 over, Belay holds none of the hand-over's locks, says it left reset protection alone (a debug
 build never sets it), and Home shows the hand-over (`HandoverInstrumentedTest`); end to end, the
 server's `handover` reaches the phone and its debug state shows it carried out, before the restart
-and `unprovision.sh` (`ci-emulator-test.sh`). This checklist is for the real Pixel 8 with the
+and `unprovision.sh` (`ci-emulator-test.sh`). This checklist is for the real Pixel with the
 **release** build: a full hand-over, ending in a reset from Settings and a setup with a different
 Google account. Do [phase2-checklist.md](phase2-checklist.md) first, with hardening on.
 

@@ -1,6 +1,6 @@
 /**
- * Phones waiting for a new policy (the long-poll, GET /api/v1/policy). In memory: one family
- * per server, one process.
+ * Phones waiting for a new policy (the long-poll, GET /api/v1/policy). In memory, keyed by
+ * each phone's server-wide id.
  *
  * A change made in this process wakes the phone's waiters at once (`changed`). Changes made
  * by another process, like the CLI, are noticed by checking the waiting phones' versions in
@@ -25,7 +25,8 @@ interface Waiter {
   finish: (changed: boolean) => void;
 }
 
-export function createWaiters(versionOf: (deviceId: string) => number, opts: { pollMs?: number; maxPerPhone?: number } = {}): Waiters {
+/** A null version wakes the phone for a fresh authorization check, even if its last version was zero. */
+export function createWaiters(versionOf: (deviceId: string) => number | null, opts: { pollMs?: number; maxPerPhone?: number } = {}): Waiters {
   const pollMs = opts.pollMs ?? 1000;
   // A phone holds one long-poll; a second one (say, after its connection dropped unnoticed)
   // takes the place of the oldest, which is answered at once.

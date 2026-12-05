@@ -1,5 +1,5 @@
 /**
- * "You're the belayer": the game at the top of the page about Belay. The server draws this
+ * The climbing game on the page about Belay. The server draws this
  * visit's route (route.ts) as a still picture that reads fine on its own; static/landing.js, if
  * it runs, shows the controls and plays it. The holds' features are real text in the list under
  * the wall, and the game says what happens in a polite live region.
@@ -75,8 +75,10 @@ export const Game: FC<{ route: Route }> = ({ route }) => {
     <section class="ld-game" id="climb" aria-labelledby="game-title">
       <div class="ld-game-card">
         <div class="ld-game-head">
-          <h2 id="game-title">You're the belayer</h2>
-          <p class="ld-game-intro">{kid.name} climbs. You hold the rope. Give slack when they call for it.</p>
+          <h2 id="game-title">Play the climbing game</h2>
+          <p class="ld-game-intro">
+            You hold the rope while {kid.name} climbs to the bell. Climbers call that belaying. Each numbered hold shows one thing Belay can do for your kid's phone.
+          </p>
         </div>
         <div class="ld-stage bl-art" data-scene={sceneData(route)}>
           <svg
@@ -143,15 +145,16 @@ export const Game: FC<{ route: Route }> = ({ route }) => {
               <b data-stat="falls">0</b> falls
             </span>
           </div>
+          <p>Wait for {kid.name} to call. “Slack!” means give them more rope. “Take!” means pull the rope snug.</p>
           <div class="ld-moves">
             <button type="button" class="bl-btn bl-btn-rope ld-wide" data-act="start">
-              Belay on!
+              Start the climb
             </button>
             <button type="button" class="bl-btn bl-btn-primary" data-act="slack" aria-keyshortcuts="ArrowUp S" hidden>
               Give slack <kbd aria-hidden="true">↑</kbd>
             </button>
             <button type="button" class="bl-btn bl-btn-secondary" data-act="take" aria-keyshortcuts="ArrowDown T" hidden>
-              Take <kbd aria-hidden="true">↓</kbd>
+              Take in rope <kbd aria-hidden="true">↓</kbd>
             </button>
             <button type="button" class="bl-btn bl-btn-rope ld-wide" data-act="again" hidden>
               Climb again
@@ -172,7 +175,7 @@ export const Game: FC<{ route: Route }> = ({ route }) => {
           </div>
           <p class="ld-howto">
             <span class="ld-keys">Keys: ↑ or S gives slack, ↓ or T takes, C chalks up. </span>
-            Or drag the rope at the belayer's hands, up for slack and down to take.
+            You can also drag the rope at the grown-up's hands. Drag up to give rope or down to take it in.
           </p>
         </div>
         <noscript>

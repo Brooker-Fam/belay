@@ -741,7 +741,9 @@ proposal), and the phone shows each step before it happens.
 
 ## Location rules (Phase 4, both sides)
 
-- **Off by default.** With `location` null or `mode: off`, Belay holds no location
+- **New enrollments** receive `mode: periodic`, `every_minutes: 30`, `hours: null` (all day)
+  and the GPS provider, with `fallback_fused` and `keep_on` false. Previously enrolled
+  phones retain their location policy. With `location` null or `mode: off`, Belay holds no location
   permission: a location permission is granted by policy only while the family has location
   on (or lost mode, or for the one fix a kid shares with a help request), and denied by
   policy again at once when it ends. The same rule covers every permission tied to a data

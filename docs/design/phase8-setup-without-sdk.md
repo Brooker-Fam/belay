@@ -1,6 +1,6 @@
 # Phase 8: setup without the Android SDK
 
-**Status: built, not yet tried with a real Pixel 8.** How to use it is in
+**Status: built, not yet tried with a real Pixel.** How to use it is in
 [docs/setup-kit.md](../setup-kit.md); the facts it relies on are platform notes X1 to X4 (moved
 from [platform-notes-drafts.md](platform-notes-drafts.md) and re-checked) and P1 to P5.
 
@@ -29,7 +29,7 @@ The design, as it was written:
 3. **The signing key never touches the internet-facing server.**
 
 Not goals: QR or zero-touch provisioning (blocked for unapproved controllers, P1); phones other
-than the Pixel 8 class this project tests.
+than the Pixels this project is for.
 
 ## What's possible
 
@@ -39,7 +39,7 @@ than the Pixel 8 class this project tests.
 | Secure context | WebUSB needs https or localhost (X1) | A page from `http://localhost` works. |
 | Device owner | `dpm set-device-owner` is a shell command (P2, P3) | Tango runs shell commands; untested. |
 | Install | `pm install` streams over adb; adb installs allowlist restricted permissions (I4) | Same as `provision.sh` today. |
-| Windows | WebUSB needs a WinUSB-compatible driver for the ADB interface | Unverified for the Pixel 8. |
+| Windows | WebUSB needs a WinUSB-compatible driver for the ADB interface | Unverified for the Pixel. |
 
 The hard part isn't adb: it's the signed APK. A release build needs the family's own key (and from
 Phase 9, its own application id), and building one needs JDK and the Android SDK.
@@ -109,7 +109,7 @@ in the image, with its MIT license in NOTICE).
   outputs.
 - **CI:** the browser runner (Tango under Node) provisions the emulator from the plan; the shell
   runner does too; both reach the same end state, checked by `ci-emulator-test.sh`'s checks.
-- **By hand:** desktop Chrome on Linux, macOS and Windows with a Pixel 8, from a factory-fresh
+- **By hand:** desktop Chrome on Linux, macOS and Windows with a Pixel, from a factory-fresh
   phone.
 
 ## Decisions the family must make
@@ -124,8 +124,8 @@ in the image, with its MIT license in NOTICE).
   server, yes: every provisioning fixture, broadcast, retries and restart included, runs through
   Tango's client to a fake adb server, and CI runs the kit's runner on the emulator. Over WebUSB,
   the restart's reconnection (the phone comes back as a new USB device) is untested until a
-  Pixel 8.
-- Windows: does the Pixel 8's ADB interface bind to WinUSB without the Google USB driver?
+  Pixel.
+- Windows: does the Pixel's ADB interface bind to WinUSB without the Google USB driver?
   (Still open: platform notes X1.)
 - Is a container with the Android SDK acceptable to download (several GB)? A slimmer path: the kit
   downloads only the build tools it needs, pinned by hash.

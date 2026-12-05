@@ -6,7 +6,7 @@ MCP interface. One server is for one family, unless whoever runs it turns on
 image with a SQLite database in `/data`.
 
 Setting Belay up for the first time? [guide.md](guide.md) is the whole path for a parent, from
-a used Pixel 8 to the first day and the years after, and links back here for the details. Just
+a used Pixel to the first day and the years after, and links back here for the details. Just
 looking, or working on Belay? [demo.md](demo.md) runs this server on your own computer with a
 made-up family and a simulated phone: no phone, and no HTTPS address.
 
@@ -185,6 +185,11 @@ workflow again by hand once the records are in. If you sign in with Google, add
 visitors who aren't signed in get the page about Belay at `/` (`BELAY_LANDING`,
 [Settings](#settings)). Empty it for your own family's server, and `/` goes to sign-in.
 
+At belaykids.com the deploy opens public sign-up with room for five families, including the
+operator's family, on the current 1 GB disk. Families can read the operator's
+[privacy notice](https://belaykids.com/privacy) and [terms](https://belaykids.com/terms)
+before joining. An existing family can invite another parent even when the server is full.
+
 **Staying free:** after each deploy the workflow checks there's one Machine of that size, one
 1 GB volume, no dedicated IPv4 address ($2 a month) and no more than 10 certificates: it scales
 extra Machines back to one and releases a dedicated address, and fails if anything else would
@@ -237,7 +242,7 @@ HTTPS ends at Fly's proxy, so Fly can see the traffic as well as the disk.
 | `BELAY_CHAT_FAMILY_DAILY_BUDGET_MICRO` | `500000` ($0.50) | The most each family's chat may cost in a day (the family's day, in its timezone), in micro-dollars: millionths of a dollar. Then the chat says "That's the chat's limit for today." until the next day. `0` stops the chat without removing the key. Anything but a whole number counts as `0`, never as no limit, and the log says which. |
 | `BELAY_CHAT_FAMILY_MONTHLY_BUDGET_MICRO` | `5000000` ($5) | The same for each family's calendar month. |
 | `BELAY_CHAT_SERVER_MONTHLY_BUDGET_MICRO` | `10000000` ($10) | The most the chat may cost on the whole server in a calendar month (UTC), every family's together: about the most Vercel bills you for it. |
-| `BELAY_LANDING` | off | `1` shows a page about Belay at `/` to anyone not signed in, as belaykids.com does: what Belay is, what the kid's phone shows, what the phone does, privacy, setup, questions, and a small belay game, all from the server's own files, with no cookies and nothing from other sites. A parent signed in still gets the Phones page at `/`. Where [sign-up](#signing-up) is on, its page moves to `/signup`, and the page's main button leads there while a family can sign up; otherwise (closed, full, or before you've set up your own family) it leads to the setup guide, for a server of their own. Sign in is in the page's header. A family's own server leaves it off. |
+| `BELAY_LANDING` | off | `1` shows the public landing page at `/`, as on belaykids.com. The main button leads to `/signup` for open signup or invitation details, to parent sign-in when signup is closed or full, and to the phone setup steps while the operator's family awaits setup. A signed-in parent sees the Phones page at `/`. The landing page uses the server's own files and sets no cookies. |
 | `BELAY_DEMO_BANNER` | off | Only `npm run demo` sets it ([demo.md](demo.md)): `1` puts "Demo: a made-up family. Nothing here is real." on every page, and only on a database the demo made (its own mark in the settings), so set on a real family's server by mistake it shows nothing. It changes nothing else. |
 
 The family's timezone, the silent threshold, what AI apps and the chat may read, how long screen time,
@@ -409,13 +414,15 @@ Belay works as usual.
   default). A call to the model runs only when the most it could cost still fits every budget, so
   the chat stops before a budget, not after; until a call's real cost is known, the most it could
   cost counts as spent, so answers for several parents or families at the same moment can't pass
-  a budget together either. At a limit the chat says "That's
+  a budget together either. The reservation stays in the database if the server restarts before
+  the Gateway reports the cost. At a limit the chat says "That's
   the chat's limit for today. Everything else works as usual." (or "for this month"). Deleting
   conversations, or a family, takes nothing off what was spent.
-- **Each parent:** 50 messages a day, one answer at a time, each message at most 2,000
-  characters.
+- **Chat messages.** A parent can send 50 a day and have one answer in progress. Each family can
+  start 6 messages per minute and have 2 answers in progress. The server can start 30 per minute
+  and have 4 answers in progress across all its families. Each message can be 2,000 characters.
 - **Each message:** at most 6 calls to the model, 1,500 tokens written in each, 60,000 tokens
-  sent in one, 200,000 in all, and 55 seconds.
+  sent in one, 200,000 in all, and 55 seconds. A retry counts as a call.
 
 The Gateway bills the provider's list price, with no markup, from credits you buy. At the default
 model, a message that starts a conversation (or comes after five quiet minutes) costs about
@@ -550,20 +557,25 @@ invitation, the page says to ask you for a link, and `signup-link` makes one:
 docker compose exec belay node dist/cli.js signup-link    # a link that starts one family, once, for 7 days
 ```
 
-With `BELAY_LANDING=1`, the server's address is the page about Belay instead, and the sign-up
-page, the same in every other way, is at `/signup`: the page's **Sign up** buttons lead there,
-as does "New here?" on the sign-in page.
+With `BELAY_LANDING=1`, the server's address opens the page about Belay. When signup is open,
+**Create a family account** leads to `/signup`. For invitation-only signup, **How to join**
+leads to the invitation details there. "New here?" on the sign-in page also links to `/signup`.
 
 A new family's parent lands on their Phones page, with Getting started, and goes on as any
 family does ([guide.md](guide.md#on-a-server-someone-else-runs)): a second parent joins with an
 invite, and the phones, caregivers and AI apps are the family's own. Usernames are the whole
 server's. Every page's footer links your privacy policy and terms.
 
-**Limits:** 3 sign-ups an hour from one address, and 20 an hour on the whole server; "that
-username is taken" (on sign-up, an invite or a caregiver's link) counts as a wrong sign-in from
-the address; a Google account starts one family (once linked, it signs in). At
-`BELAY_MAX_FAMILIES` the sign-up page says the server is full, and the log says so once a day. The log says when a family signs up or deletes its
-Belay, and how many there are now: never which, or who.
+Password and Google sign-up share two limits. In 15 minutes, one address can submit a sign-up
+form 20 times and the server accepts 100 submissions in total, including incomplete forms.
+Each hour, up to 3 account creations can start from one address and 20 across the server.
+Belay checks this second limit before hashing a password. A taken username counts as a failed
+sign-in, leaving room to correct the form. A linked Google account signs its parent back in.
+When a limit is reached, the response includes a retry time.
+
+These counters live in memory and reset when the server restarts. The database enforces
+`BELAY_MAX_FAMILIES` across restarts. At that cap the page says the server is full and the log
+records it once a day. The log records the family count when a family signs up or deletes its Belay.
 
 ### Your commands
 
@@ -1096,9 +1108,13 @@ Two parts on a phone's **Mobile data** tab, always there, both off until a paren
 
 ## Location and the kid's side (Phases 4 and 7)
 
-Location is off until a parent turns it on, on the phone's **Location and help** page: until
-then the policy's `location` is `null`, and Belay holds no location permission on the phone.
-Only a parent changes any of it, there or with the CLI; AI apps can't, and can't propose it.
+Newly enrolled phones start in **Periodic** mode. They try for a GPS reading every 30 minutes
+all day, with seven days of scheduled readings kept by default. **Keep location on** starts
+off. Parents can change the interval, limit sharing to specific hours in the phone's time zone,
+switch to **On demand**, or turn location **Off** on the **Location and help** page or with the CLI.
+Existing phones keep their settings, including phones with no location policy, which stay off.
+Parents can view recent scheduled readings in **Location and help**. Reading this history uses
+the saved records. **Check now** asks the phone for a new fix.
 
 - **Sharing:** off; on demand (only when a parent checks); or periodic (every 15 to 120
   minutes, within hours in the phone's time if the family wants, with arrivals and departures

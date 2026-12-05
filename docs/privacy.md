@@ -182,14 +182,16 @@ the services the kid uses, so it starts off), and its point is the AI app's job 
 apps that use the family's data plan, and suggesting Wi-Fi only. A family that turned any
 category off before gets it off, marked new in Settings.
 
-**Where this phone is (Phase 4), only while a parent has location on.** Off by default: with
-location off, Belay doesn't even hold the location permission (it's denied by policy, so Settings
-shows Belay without it and nobody can grant it). Only a parent turns it on, on the phone's
-Location and help page, never an AI app:
+**Where this phone is.** A newly enrolled phone tries for a GPS reading every 30 minutes, day
+and night, and sends it to the family's server. The server keeps scheduled readings for seven
+days by default. The kid's Location card shows the schedule. Parents can view the saved
+readings under **Location and help** without starting another check. Earlier enrollments keep their
+existing settings. On **Location and help**, a parent can limit sharing to certain hours in
+the phone's time zone, switch to manual checks, or turn off location.
 
-- *On demand:* one fix each time a parent asks ("Check now", or their AI app with `locate_now`
-  while the AI scope is on), and nothing in between. The kid gets a notification for every
-  check, naming the AI app when one asked.
+- *On demand:* a parent can choose **Check now** to request one fix. A caregiver can check only
+  with permission for that phone. An AI app needs the family's Location scope. The phone records
+  the check for the kid, and a successful check shows a notification naming who asked.
 - *Periodic:* also a fix every 15 to 120 minutes (the family's choice), only within the hours they
   set, sooner near the edge of a place they named; and "arrived" and "left" for those places,
   worked out on the phone (the places' names are on the kid's screen). No continuous tracking,

@@ -1,10 +1,10 @@
-# Phase 4 checklist: location on the Pixel 8
+# Phase 4 checklist: location on the Pixel
 
 CI proves the phone's side on the Android 17 emulator: with location on demand and `keep_on`,
 Belay holds location by policy and the kid can't turn it off; `locate-now` gets a fix from the
 emulator's GPS (`adb emu geo fix`) at the right point, not a mock, and is reported done; a help
 request carries a shared fix; and turning location off takes the permission away (Android restarts
-Belay, which comes back). This checklist is for the real Pixel 8 with the **release** build: real
+Belay, which comes back). This checklist is for the real Pixel with the **release** build: real
 satellites, indoors and outdoors, Google's location settings, a day of battery, and what Android
 shows the kid. Do [phase3-checklist.md](phase3-checklist.md) first.
 
@@ -16,7 +16,7 @@ phone numbers or serial numbers: write "matched" or the distance, not where.
 
 1. Update Belay to the Phase 4 version (the parent page's update, or `provision.sh` in
    maintenance mode). No restart is needed for location.
-2. With location off on the parent page: Settings > Apps > Belay > Permissions > Location says
+2. Set location to Off on the parent page. Settings > Apps > Belay > Permissions > Location says
    Belay isn't allowed, and that the setting is controlled (write down the words). Tapping it
    can't change it.
 

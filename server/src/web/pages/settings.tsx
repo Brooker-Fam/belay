@@ -439,6 +439,10 @@ export const SettingsPage: FC<{
 
       <Fold heading={<h2 id="parents">Parents</h2>}>
         <div class="card">
+          <p>
+            Each parent can manage every phone in this family and change family settings. For temporary access to selected phones,{" "}
+            <a href="/caregivers#add">add a caregiver</a>.
+          </p>
           {parents.map((p) => (
             <div class="row spread">
               <span>

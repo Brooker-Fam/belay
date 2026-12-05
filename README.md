@@ -7,7 +7,7 @@ Open-source, AI-first parental controls for a kid's first Android phone.
 
 **Status: built, and run end to end on the Android 17 emulator in CI; not yet checked on a
 real Pixel.** Phases 1 to 8 and 10 to 13 are built: the phone reports its apps to the family's
-own server, new apps wait until a parent approves them, the web is filtered, and the settings
+Belay server, new apps wait until a parent approves them, the web is filtered, and the settings
 that undo Belay are locked when a parent turns protection on; screen time, location, calls and
 texts, the kid's help button, self-updates and the recovery key, backups, Android's own Parental
 Controls reported and removed, the setup kit, the hand-over at the end, caregivers, and
@@ -25,9 +25,9 @@ the phase checklists, from
 before it's safe to hand over, in the order [docs/pixel-day.md](docs/pixel-day.md) runs them, and
 [ROADMAP.md](ROADMAP.md) has what comes next.
 
-**Setting up a phone for your kid?** Start with [docs/guide.md](docs/guide.md): one guide, for
-a parent who has never used adb, from a used Pixel 8 to a phone your kid uses, and the years
-after.
+**Setting up a phone for your kid?** Visit [belaykids.com](https://belaykids.com/) for hosted
+family accounts and current signup availability. The [setup guide](docs/guide.md) walks you
+through connecting your kid’s Android phone to your account. It also covers running your own server.
 
 **Try it without a phone:** with Node 24, `cd server && npm ci --ignore-scripts && npm run demo`
 starts the parent page on your own computer with a made-up family and a simulated phone, ready
@@ -36,8 +36,8 @@ for Claude Code ([docs/demo.md](docs/demo.md)).
 ## What Belay is for
 
 The model is Gabb's: parent-approved apps, approved contacts, no open web, and location.
-But it runs on a regular used Pixel 8 and keeps its data on the family's own server, with
-no monthly fee and no company that can change or disappear. A parent mostly manages it by
+Belay is designed for Android. A hosted account keeps your family's data with the
+operator you choose. You can also keep the data on your own server. A parent mostly manages it by
 asking Claude (or any MCP client) things like "what did they install this week, and is it
 OK?", with a web page as the fallback.
 
@@ -84,8 +84,8 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   texting look up and never 988's websites or the family's private ones (dropped on the phone,
   never sent, and never named on its screens), and sends that; it reports when Android pauses
   logging (another user or profile on the phone), and deletes everything when it goes off.
-  **Phase 4 (the phone's side):** location is off by default, and Belay holds the location
-  permission only while a parent has it on (granted and denied by policy, never by the kid). On
+  **Phase 4 (the phone's side):** new phones start sharing GPS location every 30 minutes, day
+  and night. The kid can see the schedule. Parents can change it, choose on-demand checks, or turn location off. On
   demand, a parent's check (or their AI app's, named to the kid) takes one fix from the phone's
   GPS within a minute; periodic mode adds a fix every 15 to 120 minutes within set hours, sooner
   near a place's edge, and "arrived" and "left" for the family's places, worked out on the phone;
@@ -183,8 +183,8 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   or whether there are any); while it's on, the phone's Network tab lists each
   day's apps and the names they looked up, kept 30 days by default, and an AI client reads it
   only if a parent turns that on too (it starts off for every family).
-- **Phases 4 and 7 on the server: location, and the kid's side.** Location is off until a
-  parent turns it on, on the phone's Location and help page: on demand (a parent's "Check
+- **Phases 4 and 7 on the server: location, and the kid's side.** A new phone starts with
+  seven days of scheduled location history kept by default. Parents choose how it shares location on the Location and help page: on demand (a parent's "Check
   now", which waits for the phone's answer: its fix, or why it couldn't) or every 15 to 120
   minutes within set hours, with the family's places, arrivals and departures (pushed to the
   parents if they ask), keeping
@@ -281,11 +281,12 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   yours), builds and signs Belay (keeping each build in that folder, for updates), and serves a
   page on `localhost` that sets up the phone from Chrome over USB (WebUSB, with Tango).
   `provision.sh` and the kit run the same provisioning plan, held to the same fixtures; not yet
-  tried with a real Pixel 8.
+  tried with a real Pixel.
 - **CI** ([docs/emulator.md](docs/emulator.md#what-ci-runs)): the Android build, unit tests,
   lint and a check that the release APK has no debug-only parts; an Android 17 emulator job, on
   two images, that provisions the agent and runs each phase's phone side end to end against a
-  real server; the server's tests (among them, a check that every Markdown link in the
+  real server, and (on the Google APIs image) uploads screenshots of
+  [the kid's screens](docs/emulator.md#the-kids-screens) with made-up data; the server's tests (among them, a check that every Markdown link in the
   repository resolves), its Docker image on amd64 and arm64, and an encrypted backup restored
   with Docker Compose on a new machine; and the setup kit's tests, with an informational
   emulator job that provisions with the kit's runner.
@@ -327,7 +328,7 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
 ## How it fits together
 
 ```
- Kid's phone (Pixel 8)                Family server                        Parent
+ Kid's phone (Pixel)                  Family server                        Parent
 ┌─────────────────────────┐  HTTPS  ┌─────────────────────────┐  MCP   ┌─────────────────┐
 │ Belay agent             │ ──────▶ │ Node + SQLite in /data  │ ◀───── │ Claude, or any  │
 │ device owner            │ events, │ device API              │ OAuth  │ MCP client      │
@@ -382,7 +383,7 @@ For development, without Docker: `cd server && npm ci --ignore-scripts && BELAY_
   scripts/provision.sh --debug --server https://belay.example.org --code 7KQ2M9XA
   ```
 
-For a real Pixel 8, follow [docs/pixel.md](docs/pixel.md); to check everything on it first,
+For a real Pixel, follow [docs/pixel.md](docs/pixel.md); to check everything on it first,
 [docs/pixel-day.md](docs/pixel-day.md) runs every checklist in order, from the
 [Phase 0 checklist](docs/phase0-checklist.md) on. A release build needs the release key first
 ([docs/signing.md](docs/signing.md)), which the setup kit makes for you.
@@ -400,7 +401,7 @@ they install this week?"
 | `android/scripts` | Provisioning (its plan, `provision-plan.json`, and the plan's fixture tests), release key, QR test, the emulator tests. |
 | `setup-kit/` | Setting up a phone without the Android SDK: the plan's second interpreter, the page, the container ([docs/setup-kit.md](docs/setup-kit.md)). Vitest tests. |
 | `server/` | The family's server: device API, parent pages, caregivers' pages, OAuth and MCP, backups and health; and the demo ([docs/demo.md](docs/demo.md)). Vitest tests. |
-| `docs/` | [the guide for parents](docs/guide.md), [demo](docs/demo.md), [server](docs/server.md), [MCP](docs/mcp.md), [privacy](docs/privacy.md), [threat model](docs/threat-model.md), [device API](docs/protocol.md), [platform notes](docs/platform-notes.md), [emulator](docs/emulator.md), [Pixel 8](docs/pixel.md), [setup kit](docs/setup-kit.md), [designs](docs/design/README.md), the [Pixel day](docs/pixel-day.md) that orders the [Phase 0](docs/phase0-checklist.md), [Phase 1](docs/phase1-checklist.md), [Phase 2](docs/phase2-checklist.md), [Phase 3](docs/phase3-checklist.md), [Phase 4](docs/phase4-checklist.md), [Phase 5](docs/phase5-checklist.md), [Phase 6](docs/phase6-checklist.md), [Phase 7](docs/phase7-checklist.md), [Phase 11](docs/phase11-checklist.md), [Phase 12](docs/phase12-checklist.md) and [Phase 13](docs/phase13-checklist.md) checklists, [signing](docs/signing.md), [prior art](docs/prior-art.md) |
+| `docs/` | [the guide for parents](docs/guide.md), [demo](docs/demo.md), [server](docs/server.md), [MCP](docs/mcp.md), [privacy](docs/privacy.md), [threat model](docs/threat-model.md), [device API](docs/protocol.md), [platform notes](docs/platform-notes.md), [emulator](docs/emulator.md), [Pixel](docs/pixel.md), [setup kit](docs/setup-kit.md), [designs](docs/design/README.md), the [Pixel day](docs/pixel-day.md) that orders the [Phase 0](docs/phase0-checklist.md), [Phase 1](docs/phase1-checklist.md), [Phase 2](docs/phase2-checklist.md), [Phase 3](docs/phase3-checklist.md), [Phase 4](docs/phase4-checklist.md), [Phase 5](docs/phase5-checklist.md), [Phase 6](docs/phase6-checklist.md), [Phase 7](docs/phase7-checklist.md), [Phase 11](docs/phase11-checklist.md), [Phase 12](docs/phase12-checklist.md) and [Phase 13](docs/phase13-checklist.md) checklists, [signing](docs/signing.md), [prior art](docs/prior-art.md) |
 | `ROADMAP.md` | Every phase: what's built, where it was checked, and what's still open. |
 | `CLAUDE.md` | Conventions and commands, for people and for Claude. |
 

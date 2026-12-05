@@ -213,8 +213,9 @@ phone numbers while AI access to calls is off", "… to change screen time with 
 access to apps is off"), once an hour per connection, phone and reason, naming no number,
 contact, app or rule.
 
-Each connection may send 300 JSON-RPC messages a minute. A request may carry a batch of at
-most 20, and each message in it counts. What reaches the kid is limited too, per connection and
+Belay accepts 300 JSON-RPC messages per minute from each connection, 600 across a family's
+connections and 1,800 across the server. A request may carry up to 20 messages. Each counts
+toward all three limits. A rate-limited response includes the seconds to wait in `Retry-After`. What reaches the kid is limited too, per connection and
 phone: 6 checks of where the phone is an hour (`locate_now`: each posts a notice on the kid's
 phone), and 6 pauses and locks an hour (`pause_phone` and `lock_phone` together; a pause that
 changes nothing doesn't count). Past that, the tool says when to try again, and the activity log

@@ -2,7 +2,7 @@
 
 CI proves the phone's side on the Android 17 emulator (a debug build updates itself, the
 recovery key opens repair access, `remove-other-users` runs). This checklist is for the real
-Pixel 8 with the **release** build: what only a real phone, the family's real signing key
+Pixel with the **release** build: what only a real phone, the family's real signing key
 and Google's services can show. Do [phase2-checklist.md](phase2-checklist.md) first.
 
 Record what you see in the table at the end. Write Android's messages word for word. No

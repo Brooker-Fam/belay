@@ -177,6 +177,7 @@ jobs:
         working-directory: server
         env:
           REDIRECT: ${{ steps.address.outputs.redirect }}
+          PUBLIC_URL: ${{ steps.address.outputs.url }}
         run: |
           set -euo pipefail
           # One Machine only (--ha=false: Fly would start two, past the free $5). Any setup link
@@ -187,7 +188,14 @@ jobs:
           if [ -n "$REDIRECT" ]; then redirect=(--env "BELAY_REDIRECT_FROM=$REDIRECT"); fi
           landing=()
           if [ -n "$LANDING" ]; then landing=(--env "BELAY_LANDING=$LANDING"); fi
-          flyctl deploy --app "$APP" --ha=false --local-only --yes "${redirect[@]}" "${landing[@]}" 2>&1 |
+          # These policies and the five-family capacity apply to the hosted site on its 1 GB disk.
+          hosting=()
+          if [ "$PUBLIC_URL" = "https://belaykids.com" ]; then
+            hosting=(--env BELAY_SIGNUP=open --env BELAY_MAX_FAMILIES=5
+                     --env "BELAY_OPERATOR=Matt Brooker"
+                     --env "BELAY_PRIVACY_URL=$PUBLIC_URL/privacy" --env "BELAY_TERMS_URL=$PUBLIC_URL/terms")
+          fi
+          flyctl deploy --app "$APP" --ha=false --local-only --yes "${redirect[@]}" "${landing[@]}" "${hosting[@]}" 2>&1 |
             sed -E 's#(/setup\?token=)[A-Za-z0-9_-]+#\1[hidden: see the log in Fly'"'"'s dashboard]#g'
 
       - name: Stay inside Fly's free $5 a month
@@ -220,6 +228,12 @@ jobs:
           set -uo pipefail
           for _ in $(seq 30); do
             if curl -fsS -o /dev/null "$URL/healthz" && curl -fsS -o /dev/null "https://$APP.fly.dev/healthz"; then
+              if [ "$URL" = "https://belaykids.com" ]; then
+                # A disabled signup route redirects to login. A full server still shows its signup page.
+                for path in signup privacy terms; do
+                  test "$(curl -sS -o /dev/null -w '%{http_code}' "$URL/$path")" = 200 || exit 1
+                done
+              fi
               # Once on the family's domain, the fly.dev address sends visitors on to it.
               if [ -n "$REDIRECT" ]; then
                 went=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "https://$APP.fly.dev/login")

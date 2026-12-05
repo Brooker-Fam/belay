@@ -14,7 +14,7 @@ import type { HtmlEscapedString } from "hono/utils/html";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { audit } from "../audit.js";
-import { CHAT_BUSY, readUsage } from "../chat/budget.js";
+import { CHAT_BUSY, CHAT_CONCURRENT, CHAT_PER_MINUTE, readUsage } from "../chat/budget.js";
 import { kidNames, mentionsCrisis } from "../chat/crisis.js";
 import { dollars } from "../chat/prices.js";
 import {
@@ -36,6 +36,7 @@ import type { DB } from "../db.js";
 import type { Deps } from "../deps.js";
 import { listDevices } from "../family/devices.js";
 import { approveFields, getProposal, outdatedBecause, parentWords } from "../family/proposals.js";
+import { RateLimiter, hitTogether } from "../ratelimit.js";
 import { AI_SCOPES, type AiScope, getSettings } from "../settings.js";
 import { getFamily } from "../tenancy.js";
 import { formatDateTime } from "../time.js";
@@ -100,7 +101,9 @@ export function chatWebRoutes(deps: Deps, h: ChatWebHelpers): Hono<WebEnv> {
   const app = new Hono<WebEnv>();
   const chat = deps.config.chat;
   /** Each parent's answer in progress: one at a time. */
-  const answering = new Set<string>();
+  const answering = new Map<string, string>();
+  const familyStarts = new RateLimiter(CHAT_PER_MINUTE.family, 60_000, deps.now);
+  const serverStarts = new RateLimiter(CHAT_PER_MINUTE.server, 60_000, deps.now);
 
   const parentOf = (c: WebContext) => {
     const session = c.var.session;
@@ -204,7 +207,18 @@ export function chatWebRoutes(deps: Deps, h: ChatWebHelpers): Hono<WebEnv> {
     if (parsed.data.thread && !existing) return refuse(404, "That conversation isn't there any more. Start a new one.");
     const key = `${db.familyId} ${parent.id}`;
     if (answering.has(key)) return refuse(409, CHAT_BUSY);
-    answering.add(key);
+    const familyBusy = [...answering.values()].filter((family) => family === db.familyId).length;
+    if (answering.size >= CHAT_CONCURRENT.server || familyBusy >= CHAT_CONCURRENT.family) {
+      c.header("Retry-After", "10");
+      return refuse(429, "The chat is answering other messages. Try again in a few seconds.");
+    }
+    const burst = hitTogether([[familyStarts, db.familyId], [serverStarts, "server"]]);
+    if (!burst.ok) {
+      const wait = burst.retryAfterSeconds;
+      c.header("Retry-After", String(wait));
+      return refuse(429, `Too many chat messages just now. Try again in ${wait} second${wait === 1 ? "" : "s"}.`);
+    }
+    answering.set(key, db.familyId);
 
     let threadId: string;
     let crisis: boolean;

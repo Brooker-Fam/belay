@@ -3,7 +3,7 @@ import { createParent } from "../src/auth/parents.js";
 import { listAudit } from "../src/audit.js";
 import { createWaiters } from "../src/device/waiters.js";
 import { Policy } from "../src/device/schemas.js";
-import { getDevice } from "../src/family/devices.js";
+import { getDevice, revokeDevice } from "../src/family/devices.js";
 import { answerRequest, protect, setSupportMessage, type PolicyContext } from "../src/family/policy.js";
 import { getRequest, listRequests } from "../src/family/requests.js";
 import { getSettings } from "../src/settings.js";
@@ -86,6 +86,16 @@ describe("GET /api/v1/policy", () => {
     controller.abort();
     await Promise.resolve(pending).catch(() => undefined);
     expect(t.deps.waiters.size).toBe(0);
+  });
+
+  it("answers a waiting phone when its parent disconnects it", async () => {
+    const t = testServer();
+    const phone = await enrollPhone(t);
+    const pending = poll(t, phone.token, "?have=0&wait=30");
+    await expect.poll(() => t.deps.waiters.size).toBe(1);
+    revokeDevice(t.db, phone.deviceId, t.now());
+    t.deps.waiters.changed(phone.deviceId);
+    expect((await pending).status).toBe(401);
   });
 
   it("remembers what the phone has and that it was heard from", async () => {

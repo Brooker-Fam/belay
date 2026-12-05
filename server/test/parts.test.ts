@@ -124,7 +124,8 @@ describe("a proposal in parts", () => {
       ]).proposal.id,
       propose("call_settings", [{ what: "log", from: false, to: true }]).proposal.id,
       propose("location", [
-        { what: "mode", from: "off", to: "on_demand" },
+        // A new phone shares where it is periodically.
+        { what: "mode", from: "periodic", to: "on_demand" },
         { what: "keep_on", from: false, to: true },
       ]).proposal.id,
       propose("phone", [

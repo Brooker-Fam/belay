@@ -58,6 +58,18 @@ export class RateLimiter {
   }
 }
 
+/** Check every shared limit before counting a batch. A busy tenant cannot spend another tenant's headroom with refused requests. */
+export function hitTogether(limits: readonly (readonly [RateLimiter, string])[], count = 1): Verdict {
+  let wait = 0;
+  for (const [limiter, key] of limits) {
+    const verdict = limiter.check(key, count);
+    if (!verdict.ok) wait = Math.max(wait, verdict.retryAfterSeconds);
+  }
+  if (wait) return { ok: false, retryAfterSeconds: wait };
+  for (const [limiter, key] of limits) limiter.hit(key, count);
+  return { ok: true };
+}
+
 /**
  * How many times an hour one AI connection may check where a phone is, and pause or lock it
  * (pauses and locks counted together), per phone.
@@ -90,6 +102,9 @@ export interface Limiters {
   signupsPerClient: RateLimiter;
   /** Families signed up on the whole server, so many addresses together run out too (key "server"). SIGNUPS_PER_HOUR.server. */
   signupsServer: RateLimiter;
+  /** All sign-up form submissions, including validation failures, before starting a Google flow or hashing a password. */
+  signupFormsPerClient: RateLimiter;
+  signupFormsServer: RateLimiter;
   /** "Sign-up is full" in the server's log: once a day at most (key "full"). */
   signupFullLog: RateLimiter;
   /** Dynamic client registrations, per client address. */
@@ -98,6 +113,8 @@ export interface Limiters {
   tokenPerClient: RateLimiter;
   /** MCP requests, per grant. */
   mcpPerGrant: RateLimiter;
+  mcpPerFamily: RateLimiter;
+  mcpServer: RateLimiter;
   /** Device API calls, per phone. */
   devicePerPhone: RateLimiter;
   /**
@@ -198,6 +215,8 @@ export const FAMILY_EXPORTS_PER_HOUR = 3;
 /** Families that may sign up in an hour: from one address, and on the whole server (hosted-belay.md, "Limits"). */
 export const SIGNUPS_PER_HOUR = { perAddress: 3, server: 20 } as const;
 
+export const SIGNUP_FORMS_PER_15_MIN = { perAddress: 20, server: 100 } as const;
+
 /** Counts a test notice for `key` (Limiters.testNotices): null when it may go, else why not, and when to try again. */
 export function testNoticeLimited(limits: Pick<Limiters, "testNotices">, key: string): string | null {
   const verdict = limits.testNotices.hit(key);
@@ -216,10 +235,14 @@ export function createLimiters(now: () => number): Limiters {
     googleStarts: new RateLimiter(20, 15 * MIN, now),
     signupsPerClient: new RateLimiter(SIGNUPS_PER_HOUR.perAddress, 60 * MIN, now),
     signupsServer: new RateLimiter(SIGNUPS_PER_HOUR.server, 60 * MIN, now),
+    signupFormsPerClient: new RateLimiter(SIGNUP_FORMS_PER_15_MIN.perAddress, 15 * MIN, now),
+    signupFormsServer: new RateLimiter(SIGNUP_FORMS_PER_15_MIN.server, 15 * MIN, now),
     signupFullLog: new RateLimiter(1, 24 * 60 * MIN, now),
     registerPerClient: new RateLimiter(10, 60 * MIN, now),
     tokenPerClient: new RateLimiter(60, MIN, now),
     mcpPerGrant: new RateLimiter(300, MIN, now),
+    mcpPerFamily: new RateLimiter(600, MIN, now),
+    mcpServer: new RateLimiter(1800, MIN, now),
     devicePerPhone: new RateLimiter(120, MIN, now),
     policyPerPhone: new RateLimiter(30, MIN, now),
     noticesPerPhone: new RateLimiter(6, 60 * MIN, now),
