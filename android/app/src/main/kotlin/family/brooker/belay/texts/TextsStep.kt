@@ -130,8 +130,10 @@ class TextsStep(context: Context, private val store: AgentStore) {
             heardAt = TextsWatcher.heardAt,
             now = now,
         )
-        if (state.archivalWaitingSince != waited) {
-            Log.i(Agent.TAG, if (state.archivalWaitingSince != null) "texts: Google Messages wrote a text: waiting for its archival update" else "texts: no longer waiting for an archival update")
+        // Only when a wait starts, which only a text Belay counts does: an update that ends one may be
+        // for a text Belay never reads (988's), so its time stays out of Belay's log.
+        if (waited == null && state.archivalWaitingSince != null) {
+            Log.i(Agent.TAG, "texts: Google Messages wrote a text: waiting for its archival update")
         }
         ArchivalCheck.problem(state, now)?.let { problems += it }
         val report = WireTextsStatus(reading = reading, via = WireTextsVia.ARCHIVAL, problem = problems.takeIf { it.isNotEmpty() }?.joinToString(" "))

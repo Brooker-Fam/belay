@@ -30,7 +30,7 @@ object TextsWatcher {
     private val due = AtomicBoolean(false)
 
     /** How an archival update came. */
-    enum class How(val label: String) { SERVICE("the service"), BROADCAST("a broadcast") }
+    enum class How { SERVICE, BROADCAST }
 
     /** When the latest archival update came, by the phone's clock; null since Belay's process started (the step keeps it). */
     @Volatile
@@ -72,13 +72,13 @@ object TextsWatcher {
 
     /**
      * An archival update came ([how]): from Google Messages, or from any app that holds WRITE_SMS (T8),
-     * so it's kept only as a time and a count, and asks for a step like any change.
+     * so it's kept only as a time and a count, and asks for a step like any change. Nothing goes in
+     * Belay's log: Google Messages' docs say it sends one for every message, so for texts Belay never
+     * reads too (988's), and a line at that time with no counts after it would hint at one.
      */
     fun heard(context: Context, how: How) {
         heardAt = System.currentTimeMillis()
-        val count = (if (how == How.SERVICE) services else broadcasts).incrementAndGet()
-        // The first few, then every hundredth: any app can send them, as often as it likes.
-        if (count <= 3 || count % 100 == 0) Log.i(Agent.TAG, "texts: an archival update came through ${how.label} ($count so far)")
+        (if (how == How.SERVICE) services else broadcasts).incrementAndGet()
         changed(context)
     }
 
