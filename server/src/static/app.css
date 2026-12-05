@@ -225,6 +225,12 @@ input[type=text], input[type=password], input[type=search], input[type=number], 
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 input:focus, textarea:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+/* Selects draw their own chevron, in the muted ink, so a pill looks the same in every browser. With
+   forced colors (no background images), the browser's own arrow comes back. */
+:root { --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 6 8 10.5 12.5 6' fill='none' stroke='%234f5665' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+@media (prefers-color-scheme: dark) { :root { --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 6 8 10.5 12.5 6' fill='none' stroke='%23c0baae' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); } }
+select { appearance: none; padding-right: 40px; background-image: var(--chevron); background-repeat: no-repeat; background-position: right 14px center; background-size: 16px 16px; cursor: pointer; }
+@media (forced-colors: active) { select { appearance: auto; background-image: none; padding-right: 14px; } }
 /* 16px at least, or a phone zooms in on the field. */
 input, textarea, select { font-size: max(1em, 1rem); }
 textarea { min-height: 76px; }
@@ -357,9 +363,11 @@ ul.reviews > li:first-child { padding-top: 0; }
 .filters input[type=search] { width: auto; flex: 1; min-width: 160px; }
 /* Beside the search where there's room, as wide as its choices. */
 @media (min-width: 40em) { .filters select { width: auto; flex: 0 1 15rem; min-width: 0; } }
-/* Timeline's filters, as pills 44px tall like a phone's pages: which phone, system app updates (on
-   teal when on), and Show. The checkbox stays a checkbox, inside its pill. */
-.filters.pills select { flex: 0 1 auto; width: auto; max-width: 100%; min-height: var(--tap); padding: 6px 14px; border-radius: 999px; font-weight: 600; }
+/* Timeline's and a phone's apps filters, as pills 44px tall like a phone's pages: the search, which
+   phone or permission, system apps (on teal when on), and Show. The checkbox stays a checkbox, inside
+   its pill. */
+.filters.pills select { flex: 0 1 auto; width: auto; max-width: min(100%, 18rem); min-height: var(--tap); padding: 6px 36px 6px 14px; background-position: right 12px center; border-radius: 999px; font-weight: 600; }
+.filters.pills input[type=search] { min-height: var(--tap); padding: 6px 16px; border-radius: 999px; }
 .filters.pills label.check {
   display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap); padding: 6px 16px 6px 12px;
   border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--muted); font-size: 0.9375rem; font-weight: 600; cursor: pointer;

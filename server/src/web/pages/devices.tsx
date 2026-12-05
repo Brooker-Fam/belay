@@ -478,7 +478,7 @@ export const DevicePage: FC<{
         Waiting apps first. A blocked app is hidden and suspended, but stays installed, so it stays in this list. Belay never blocks the phone app,
         texting, Settings or itself, so 911 and 988 always work.
       </p>
-      <form class="filters" method="get" action={`/devices/${device.id}`}>
+      <form class="filters pills" method="get" action={`/devices/${device.id}`}>
         <label class="sr-only" for="q">
           Search apps
         </label>
