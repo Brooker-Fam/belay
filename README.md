@@ -212,8 +212,9 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   Texts tab, choosing what Belay sends: who and when (counts with each contact or number), alerts
   (the kind of possible danger, with whom and when, never the words; the default), or alerts with
   the one message (at most 280 characters, never a self-harm alert's), and whether self-harm
-  alerts come at all (the kid sees 988's number either way). Each alert has "This was a mistake",
-  and a number that isn't a contact has "Add as contact"; urgent ones reach the parents' browsers
+  alerts come at all (the kid sees 988's number either way). An alert the rules found has "This
+  was a mistake", a new number's has "Add as contact", and one from a number that isn't a
+  contact's has "Block" while calls are on; urgent ones reach the parents' browsers
   at once, the rest the daily summary. Alerts are kept a year, counts 90 days. Over MCP, an AI
   client reads text alerts only if a parent turns that on (it starts off), never the counts, and
   never turns texts on or changes what Belay sends.

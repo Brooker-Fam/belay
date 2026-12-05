@@ -803,7 +803,9 @@ and the rules that look for strangers (asking to meet, a scam, your kid's addres
 who isn't a contact) stay quiet for them, so the alerts you get are about people you don't know.
 Simple rules get it wrong both ways: they miss things, and they find what isn't there. Every alert
 is a possible danger, never a fact about your kid; **This was a mistake** marks one, and deletes
-its message if Belay kept one.
+its message if Belay kept one. While calls are on, **Block** beside a number that isn't a
+contact's puts it on Android's block list, which stops its calls and texts; unblock it on the
+Calls tab.
 
 **Never read**, whatever you choose, decided by Belay's code on the phone before a text is read:
 texts with 911 and other emergency numbers, 988 (and its older number), short numbers (like a
