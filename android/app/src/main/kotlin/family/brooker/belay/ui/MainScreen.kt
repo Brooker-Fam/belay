@@ -367,9 +367,12 @@ private fun ChecksCard(health: Health, onAllowBattery: () -> Unit) {
         Check(stringResource(R.string.check_uninstall_blocked), health.uninstallBlocked == true)
         Check(stringResource(R.string.check_notifications), health.notificationsShown)
         health.permissions.forEach { p ->
+            // A permission Belay's own policy denies (texts, calls or location while they're off) is
+            // as it should be, so its cross is grey, not red.
             Check(
                 stringResource(R.string.check_permission, p.name) + if (p.fixedByPolicy) " (locked by policy)" else "",
                 p.granted,
+                expected = p.fixedByPolicy,
             )
         }
         Check(stringResource(R.string.check_battery), health.batteryExempt) {
@@ -494,14 +497,17 @@ private fun ReleaseButton(onRelease: () -> Unit) {
     }
 }
 
-/** A setup check: a green tick or a red cross (as words, for TalkBack), what it checks, and a fix. */
+/**
+ * A setup check: a green tick or a red cross (as words, for TalkBack), what it checks, and a fix. A
+ * cross that's [expected] (Belay's own policy holds it that way) is grey.
+ */
 @Composable
-private fun Check(label: String, ok: Boolean, action: @Composable () -> Unit = {}) {
+private fun Check(label: String, ok: Boolean, expected: Boolean = false, action: @Composable () -> Unit = {}) {
     val c = BelayTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text(
             if (ok) "✓" else "✗",
-            color = if (ok) c.ok else c.danger,
+            color = if (ok) c.ok else if (expected) c.ink3 else c.danger,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.widthIn(min = 24.dp),
         )
