@@ -1,5 +1,6 @@
 package family.brooker.belay.core.texts
 
+import family.brooker.belay.core.Wire
 import family.brooker.belay.core.calls.EmergencyNumbers
 import family.brooker.belay.core.calls.PhoneNumbers
 import family.brooker.belay.core.calls.WireContact
@@ -288,6 +289,25 @@ class TextsWorkTest {
         assertNull(TextsWork.sendable(stat, null, emptySet()))
         assertNull(TextsWork.sendable(stat, tier1, setOf(stranger)))
         assertEquals(stat, TextsWork.sendable(stat, tier1, emptySet()))
+    }
+
+    @Test
+    fun `what the outbox kept goes as the policy allows when it's sent`() {
+        val alert = WireTextAlert("alert-1", now, MEET_UP, WireTextSeverity.CONCERN, IN, number = stranger, rulesVersion = 1, line = "can we meet up")
+        val queued = Wire.json.encodeToString(WireTextAlert.serializer(), alert)
+        assertEquals(queued, TextsWork.sendableAlert(queued, tier3, emptySet()), "as it was made")
+        val lineless = TextsWork.sendableAlert(queued, tier2, emptySet())
+        assertEquals(alert.copy(line = null), lineless?.let { Wire.json.decodeFromString(WireTextAlert.serializer(), it) })
+        assertFalse("can we meet up" in lineless.orEmpty(), "the message never goes below tier 3")
+        assertNull(TextsWork.sendableAlert(queued, null, emptySet()))
+        assertNull(TextsWork.sendableAlert(queued, tier3, setOf(stranger)))
+        assertNull(TextsWork.sendableAlert("{not json", tier3, emptySet()), "never as anything else")
+
+        val stat = Wire.json.encodeToString(WireTextStat.serializer(), WireTextStat(today, number = stranger, received = 2))
+        assertEquals(stat, TextsWork.sendableStat(stat, tier1, emptySet()))
+        assertNull(TextsWork.sendableStat(stat, null, emptySet()))
+        assertNull(TextsWork.sendableStat(stat, tier1, setOf(stranger)))
+        assertNull(TextsWork.sendableStat(queued, tier1, emptySet()), "an alert isn't a count")
     }
 
     private companion object {

@@ -178,7 +178,7 @@ class OutboxTest {
         assertTrue(OutboxPolicy.MAX_NETWORK_BODY_BYTES < 512 * 1024)
         assertEquals(1, OutboxPolicy.batchSize(listOf(network(1), usage(2), network(3))), "never with usage days")
         assertEquals(4, OutboxPolicy.lane(OutboxType.NETWORK))
-        assertEquals(6, OutboxType.entries.map(OutboxPolicy::lane).toSet().size, "each lane apart")
+        assertEquals(7, OutboxType.entries.map(OutboxPolicy::lane).toSet().size, "each lane apart")
     }
 
     @Test
@@ -193,6 +193,24 @@ class OutboxTest {
         assertEquals(1, OutboxPolicy.batchSize(listOf(OutboxItem(1, OutboxType.MOBILE_DATA, 2000), network(2))), "never with network days")
         assertEquals(5, OutboxPolicy.lane(OutboxType.MOBILE_DATA))
         assertTrue(5 !in (OutboxType.entries - OutboxType.MOBILE_DATA).map(OutboxPolicy::lane), "no other kind shares it")
+    }
+
+    @Test
+    fun `texts' counts and alerts go together, up to 200, under 128 KB, in a lane of their own`() {
+        val stat = { id: Long -> OutboxItem(id, OutboxType.TEXT_STAT, 120) }
+        val alert = { id: Long -> OutboxItem(id, OutboxType.TEXT_ALERT, 500) }
+        val mixed = (1L..250L).map { if (it % 2 == 0L) stat(it) else alert(it) }
+        assertEquals(OutboxPolicy.MAX_TEXTS_PER_REQUEST, OutboxPolicy.batchSize(mixed))
+        // Alerts with a long line go fewer to a request, under the server's 128 KB.
+        val full = (1L..300L).map { OutboxItem(it, OutboxType.TEXT_ALERT, 1_100) }
+        val fit = OutboxPolicy.batchSize(full)
+        assertTrue(fit in 2 until OutboxPolicy.MAX_TEXTS_PER_REQUEST)
+        assertTrue(OutboxPolicy.TEXTS_WRAPPER_BYTES + fit * 1_101 <= OutboxPolicy.MAX_TEXTS_BODY_BYTES)
+        assertTrue(OutboxPolicy.MAX_TEXTS_BODY_BYTES < 128 * 1024)
+        assertEquals(1, OutboxPolicy.batchSize(listOf(stat(1), OutboxItem(2, OutboxType.CALL, 200), alert(3))), "never with call records")
+        assertEquals(6, OutboxPolicy.lane(OutboxType.TEXT_STAT))
+        assertEquals(6, OutboxPolicy.lane(OutboxType.TEXT_ALERT))
+        assertTrue(6 !in (OutboxType.entries - OutboxType.TEXT_STAT - OutboxType.TEXT_ALERT).map(OutboxPolicy::lane), "no other kind shares it")
     }
 
     @Test
