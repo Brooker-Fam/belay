@@ -167,7 +167,7 @@ describe("the page about Belay", () => {
       return [];
     });
     expect(loaded.length).toBeGreaterThanOrEqual(5);
-    for (const url of loaded) expect(url).toMatch(/^\/static\/[a-z]+\.(css|js|svg)\?v=[0-9a-f]+$/);
+    for (const url of loaded) expect(url).toMatch(/^\/static\/[a-z-]+\.(css|js|svg|png)\?v=[0-9a-f]+$/);
     expect(all.filter((el) => el.tag === "script" && !el.attrs.get("src"))).toEqual([]);
     expect(html).not.toContain(" style=");
     expect(html).not.toMatch(/\son[a-z]+=/);

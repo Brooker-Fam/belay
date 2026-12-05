@@ -36,7 +36,7 @@ export function landingRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     const view = {
       publicUrl: config.publicUrl,
       route: newRoute(),
-      assets: { ...assets.urls.landing, icon: assets.urls.icon },
+      assets: { ...assets.urls.landing, icon: assets.urls.icon, touchIcon: assets.urls.touchIcon },
       signup: { state: signupState(deps.server, config), operator: config.operator },
       legal: { privacy: config.privacyUrl, terms: config.termsUrl },
       chat: config.chat !== null,

@@ -1,6 +1,6 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { Env, Hono } from "hono";
-import { sha256 } from "../crypto.js";
 
 /** Under /static/, with a content hash in the URL so browsers can cache them for good. */
 const FILES = {
@@ -9,6 +9,10 @@ const FILES = {
   // The chat page's: sending a message and showing the answer as it's written (web/chat.tsx).
   "chat.js": "text/javascript; charset=utf-8",
   "icon.svg": "image/svg+xml",
+  // The same mark for a Home Screen, where an SVG won't do: iPhone's (it rounds the corners
+  // itself), and the manifests' maskable one, which Android crops to its own shape.
+  "touch-icon.png": "image/png",
+  "maskable-icon.png": "image/png",
   // Belay's visual language (tokens, type, motion, components) and its drawings, for any page.
   "brand.css": "text/css; charset=utf-8",
   "art.css": "text/css; charset=utf-8",
@@ -30,26 +34,30 @@ const ROOT_FILES = {
 
 export interface Assets {
   /** URLs with a content hash, so browsers can cache them. */
-  urls: { css: string; js: string; icon: string; chat: string; brand: string; art: string; landing: { brand: string; art: string; css: string; js: string } };
+  urls: { css: string; js: string; icon: string; touchIcon: string; chat: string; brand: string; art: string; landing: { brand: string; art: string; css: string; js: string } };
   mount<E extends Env>(app: Hono<E>): void;
 }
 
-function read(name: string): string {
-  return readFileSync(new URL(`../static/${name}`, import.meta.url), "utf8");
+function read(name: string): Buffer<ArrayBuffer> {
+  return readFileSync(new URL(`../static/${name}`, import.meta.url));
 }
 
 export function loadAssets(): Assets {
   const files = Object.entries(FILES).map(([name, type]) => {
     const body = read(name);
-    return { name, type, body, version: sha256(body).slice(0, 12) };
+    return { name, type, body, version: createHash("sha256").update(body).digest("hex").slice(0, 12) };
   });
-  const rootFiles = Object.entries(ROOT_FILES).map(([name, type]) => ({ name, type, body: read(name) }));
   const url = (name: string) => `/static/${name}?v=${files.find((f) => f.name === name)?.version ?? "0"}`;
+  // A manifest names its icons by path: they get their versions too, or a Home Screen could keep
+  // an old icon for a year (what's under /static/ is cached for good).
+  const versioned = (text: string) => text.replace(/"\/static\/([^"?]+)"/g, (path, name: string) => (files.some((f) => f.name === name) ? `"${url(name)}"` : path));
+  const rootFiles = Object.entries(ROOT_FILES).map(([name, type]) => ({ name, type, body: versioned(read(name).toString("utf8")) }));
   return {
     urls: {
       css: url("app.css"),
       js: url("app.js"),
       icon: url("icon.svg"),
+      touchIcon: url("touch-icon.png"),
       chat: url("chat.js"),
       // The parent and caregiver pages build on brand.css's tokens, and draw with art.css (holds on
       // Getting started, a bare wall where there's nothing yet): both come before app.css.

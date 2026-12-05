@@ -343,4 +343,32 @@ describe("the web app pieces", () => {
     expect(drawing).not.toMatch(/\sid=|\sstyle=|<script|href/);
     expect(html).toContain(`<svg class="bl-mark" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true" focusable="false">${drawing}</svg>`);
   });
+
+  it("give a Home Screen the mark as PNGs, and the manifests their icons' versions", async () => {
+    const { t, sam } = await family();
+    const html = await (await get(t, "/settings", sam.cookie)).text();
+    const served = async (url: string, type: string, name: string, size: number) => {
+      const res = await t.app.request(url);
+      expect([url, res.status, res.headers.get("content-type")]).toEqual([url, 200, type]);
+      const body = Buffer.from(await res.arrayBuffer());
+      expect(body.equals(staticFile(name)), url).toBe(true);
+      // A PNG's width and height, from its header.
+      if (type === "image/png") expect([body.readUInt32BE(16), body.readUInt32BE(20)]).toEqual([size, size]);
+    };
+    const touch = /<link rel="apple-touch-icon" href="(\/static\/touch-icon\.png\?v=[0-9a-f]{12})"\/>/.exec(html)?.[1];
+    await served(touch ?? "missing", "image/png", "touch-icon.png", 180);
+    for (const manifest of ["/manifest.webmanifest", "/care.webmanifest"]) {
+      const { icons } = JSON.parse(await (await t.app.request(manifest)).text()) as { icons: { src: string; type: string; purpose: string }[] };
+      expect(icons.map((i) => [i.purpose, i.type])).toEqual([
+        ["any", "image/svg+xml"],
+        ["maskable", "image/png"],
+      ]);
+      const [svg, png] = icons.map((i) => i.src);
+      // Versioned like every file under /static/, which browsers keep for good.
+      expect(svg).toMatch(/^\/static\/icon\.svg\?v=[0-9a-f]{12}$/);
+      expect(png).toMatch(/^\/static\/maskable-icon\.png\?v=[0-9a-f]{12}$/);
+      await served(svg ?? "missing", "image/svg+xml", "icon.svg", 0);
+      await served(png ?? "missing", "image/png", "maskable-icon.png", 512);
+    }
+  });
 });
