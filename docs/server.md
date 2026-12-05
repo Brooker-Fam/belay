@@ -364,10 +364,15 @@ where a parent asks about the kid's phone ("What new apps are waiting for me?") 
 a first-phone moment (an app request, the first group chat, a rule that's ready to loosen), and
 Belay's chat answers from what the family's Belay shows. It's one more AI app, with the tools and
 the rules of one connected over MCP ([mcp.md](mcp.md)): it reads only what the family's AI access
-in Settings allows; when a parent asks, it tightens a rule at once (blocks an app, pauses or locks
-a phone, tightens screen time); and anything that loosens is a proposal, shown under its answer
-with an **Approve** card, that changes nothing until a parent taps Approve. The activity log
-names it, "Belay chat, for Sam". Each parent sees only their own conversations.
+in Settings allows; when a parent asks, it makes a phone stricter at once (blocks an app or a
+website, pauses or locks a phone, tightens screen time or calls, makes an app Wi-Fi only, ends a
+caregiver's access early); anything else a parent asks it to change (loosening a rule, collecting
+more, giving someone access, an answer to the kid, a setting) is a proposal, shown under its
+answer with an **Approve** card, that changes nothing until a parent taps Approve; and for what
+only a parent does on the parent page (what AI apps may read, accounts and sign-in, a phone's
+hardening and the like), it shows a button to that section, at one of the server's own addresses,
+never a link the model wrote ([mcp.md](mcp.md#every-action-on-the-parent-page-from-the-chat)).
+The activity log names it, "Belay chat, for Sam". Each parent sees only their own conversations.
 
 Before a parent's first message, a card says what the chat sends and to whom, what it may look
 up, that it isn't a doctor, a counselor or a lawyer, and to call 911 in an emergency and 988 in a
@@ -382,7 +387,10 @@ it found; at most 6), each a request to Vercel's AI Gateway at
 `https://ai-gateway.vercel.sh/v1/messages`, a constant. The Gateway passes it on to the model's
 provider and streams the answer back. A call carries:
 
-- Belay's instructions to the chat, with the parent's name, and the tools' descriptions;
+- Belay's instructions to the chat, with the parent's name, and the tools' descriptions: those
+  that read, tighten and propose a loosening every time, and those for the rest of the parent page
+  (screen time, calls, the web filter and the others) only for the area the parent asked about,
+  which the chat loads for that message;
 - the conversation's recent messages (the last 24, fewer when they're long), each of the
   parent's with when they sent it, in the family's time;
 - what the chat looked up for this answer: the tools' results, which are the family's data, no
@@ -426,10 +434,10 @@ Belay works as usual.
 
 The Gateway bills the provider's list price, with no markup, from credits you buy. At the default
 model, a message that starts a conversation (or comes after five quiet minutes) costs about
-$0.002, most of it Belay's instructions and the tools' descriptions, about 12,000 tokens, written
-to the cache; the next ones in it about $0.0005 to $0.001. The most one message can cost is about
-3 cents. A parent's 50 messages a day come to about a dime, so the server's monthly budget is the
-one a busy server meets first.
+$0.002, most of it Belay's instructions and the tools' descriptions, about 10,000 tokens, written to
+the cache (a little more once it loads an area's tools); the next ones in it about $0.0005 to
+$0.001. The most one message can cost is about 3 cents. A parent's 50 messages a day come to about a
+dime, so the server's monthly budget is the one a busy server meets first.
 
 As a second line, give the key a budget of its own in Vercel's dashboard, a little above the
 server's (monthly). Past it, or once the account's credit runs out, the Gateway refuses calls
@@ -991,8 +999,8 @@ itself, offline too; the server keeps the rules and what the phone reports.
   limit, the default, or keep them open), the warning before a limit or schedule, extra time
   for today, the time zone the phone's days follow (its own, by default) and when they start,
   and a preview of a day under the rules. **Measuring** is there too: whether the phone sends
-  how long apps are used. Only a parent turns it on or off; without it the phone still keeps
-  the limits, and the server keeps no minutes.
+  how long apps are used. Only a parent turns it on or off (an AI app only proposes it);
+  without it the phone still keeps the limits, and the server keeps no minutes.
 - **Screen time** (a phone's Screen time tab): a day by the hour and the last seven days,
   with the apps that took the time and the times Belay couldn't count, each chart with a table
   of the same numbers; **Lock now**, a pause of 15 minutes to 4 hours and the screen locked
@@ -1014,11 +1022,12 @@ itself, offline too; the server keeps the rules and what the phone reports.
 Every change gives the phone a new rules version and is in the activity log. AI apps can
 tighten screen time and lock the phone directly; anything that loosens, any schedule that locks
 the screen, or a move to another stage, is a proposal ([mcp.md](mcp.md)), and each schedule an
-AI app adds or changes runs at least 15 minutes. They can't turn measuring on or off, or
-answer the kid, and what the kid reads is never their words: Belay names a limit or schedule an
-AI app adds or renames after what it is (a limit after its apps, a schedule after its kind), and
-an AI app's pause or lock has no note. Every name and note the kid sees, whoever wrote it, goes
-to the phone without control, invisible or direction-changing characters.
+AI app adds or changes runs at least 15 minutes. Measuring on or off, and an answer to the kid, are
+only their proposals too, and the kid reads their words only once a parent approves them: Belay
+names a limit or schedule an AI app adds or renames after what it is (a limit after its apps, a
+schedule after its kind), and an AI app's pause or lock has no note. Every name and note the kid
+sees, whoever wrote it, goes to the phone without control, invisible or direction-changing
+characters.
 
 Screen time is kept 13 months by default (Settings, 1 to 36 months): the hourly clean-up
 deletes older days, and the extra time given for them. When a phone that measures or has a
@@ -1063,8 +1072,8 @@ what the parent can see explains it.
   up first, with the names it looked up and how many times, and how many pairs the phone left out
   (it sends at most 5000 a day, the most looked up).
 
-Only a parent turns it on or off, or chooses the private websites: AI apps can't, and can't
-propose it, in either direction. With
+Only a parent turns it on or off, or chooses the private websites: an AI app only proposes it,
+with the Network category, and its answer is the same whatever websites are private. With
 Settings' "Network" category on (it starts off for every family), an AI app reads it with
 `get_network_activity` ([mcp.md](mcp.md)), names as untrusted text. **Kept** (Settings, "Network
 activity, in days"): 30 days by default (1 to 90), then deleted by the hourly clean-up; turning it
@@ -1096,8 +1105,8 @@ Two parts on a phone's **Mobile data** tab, always there, both off until a paren
   each app used each day, with the day's Wi-Fi total, Android, calls and texting together on one
   line, apps removed since, and other devices through the phone's hotspot; never which websites or
   networks. Today so far goes counted up to noon and up to 6 PM (the phone's time), and each day
-  once more when it's over: never by the hour. Only a parent turns it on or off: AI apps can't,
-  and can't propose it. The days show as bars with a table of the same numbers (mobile data,
+  once more when it's over: never by the hour. Only a parent turns it on or off: an AI app only
+  proposes it. The days show as bars with a table of the same numbers (mobile data,
   Wi-Fi, the top app), and a chosen day's apps the same way, each with "Make it Wi-Fi only"; a
   Wi-Fi-only app that used mobile data on a day that began after it was added is flagged. With
   Settings' "Mobile data" category on (it starts on, like screen time), an AI app reads each day
@@ -1211,9 +1220,9 @@ rules are kept for next time.
   number and why. **Approve** adds the contact, with the name and whether they can call and text
   as the parent chooses; a number that's a contact already adds no one.
 
-Only a parent turns calls on or off, decides whether they're recorded, or chooses private
-numbers, there or with the CLI: AI apps can't, and can't propose it. An AI app may tighten the
-rest at once (only contacts, a stricter rule for unknown or withheld callers, calling only
+Only a parent turns calls on or off, decides whether they're recorded, or chooses private numbers,
+there or with the CLI: an AI app only proposes it, for a parent to approve. An AI app may tighten
+the rest at once (only contacts, a stricter rule for unknown or withheld callers, calling only
 contacts, quiet times, fewer contacts allowed to call, blocking a number) and proposes anything
 else, adding a contact included; anything that takes from a parent contact is a parent's to
 approve too.
@@ -1264,10 +1273,10 @@ deletes what it kept about texts.
 - **What the kid sees:** the tab shows the phone's words under "What your parent can see", word
   for word.
 
-Only a parent turns texts on or off, chooses the tier and self-harm alerts, marks a mistake or
-adds a contact from an alert, there or with the CLI (above): AI apps can't, and can't propose
-it, and nor can caregivers. An AI app reads alerts only with the Text alerts category on (it
-starts off), and never the counts.
+Only a parent turns texts on or off, chooses the tier and self-harm alerts, marks a mistake or adds
+a contact from an alert, there or with the CLI (above): an AI app only proposes it, with the Text
+alerts category, and caregivers can't. An AI app reads alerts only with the Text alerts category on
+(it starts off), and never the counts.
 
 **Kept:** alerts a year, counts 90 days, then deleted by the hourly clean-up; at most 500 alerts
 and 500 count rows a day per phone. Making a number private deletes what was kept about its
@@ -1277,7 +1286,8 @@ texts off.
 ## Off belay (Phase 11)
 
 The end of the rules, for when the kid outgrows Belay: each step is a parent's, on the parent page
-(handing over from the CLI too), never an AI app's, not even as a proposal.
+(handing over from the CLI too), never an AI app's, not even as a proposal, except stopping a
+kind of data, which an AI app may propose: a parent approves it after the same list of what goes.
 
 - **Off belay** is every family's last stage (Stages, in the menu): it has no limits or schedules,
   keeps its name and place, and can't be deleted. Its page takes the family's words for when it
@@ -1305,7 +1315,9 @@ Someone who looks after the kid for a while (a grandparent for a weekend, a baby
 a trip, the kid's other household) gets their own sign-in, never a parent's
 ([design](design/phase12-caregivers.md)). Each step about a caregiver is a parent's, on the parent
 page (adding, renewing and ending one also with the [admin commands](#admin-commands), as the
-server's); AI apps can't see, add or change caregivers, not even as a proposal.
+server's). AI apps never see caregivers: one may end a caregiver's access early when a parent
+asks, and propose adding, changing, renewing or removing one, with the same answer whether or not
+a caregiver has the name; a parent approves, and a new caregiver's link shows only to them.
 
 - **Caregivers** (in the menu): add one with a name (1 to 40 characters, one line: the kid sees
   it), the phones it covers, what they may do (below), and when access ends: a date and time in

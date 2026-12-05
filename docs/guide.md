@@ -519,17 +519,20 @@ kid's phone shows which ones are on: "Your parent's AI app can read this.", and,
 category off too, what Claude can always read: the phone's name, how it's doing and its problems,
 when it last checked in, and its rules (the call rules and contacts' names among them).
 
-**What Claude can do:** read those categories, mark apps reviewed, and tighten at once: block an
-app, pause or lock the phone, tighten screen time or the call rules (naming apps, in a limit or
-otherwise, only with the Apps category on). **Anything that loosens**
-(allowing an app, resuming the phone, a higher limit, another stage) **is only a proposal:** it
-waits on the **Proposals** page until a parent approves it. Claude never answers the kid's
-requests, and can't change measuring screen time, location's settings, turning calls on or
-off, texts, network logging, factory reset, debugging, reset protection, maintenance mode, updates,
-the recovery key, or Off belay's steps (section 9), not even as a proposal. Through one
-connection, it may check where the phone is at most 6 times an hour, and pause or lock it at
-most 6 times an hour; the kid sees every check. Times in its answers are in the family's
-timezone, with the offset.
+**What Claude can do:** read those categories, mark apps reviewed, and, when you ask, make a
+phone stricter at once: block an app or a website, pause or lock the phone, tighten screen time
+or the call rules, block a number, make an app Wi-Fi only, make new apps wait for you again, lock
+a setting, or end a caregiver's access early (naming apps, in a limit or otherwise, only with the
+Apps category on). **Anything else is only a proposal:** loosening (allowing an app, resuming the
+phone, a higher limit, another stage), collecting more (texts, location, recording calls,
+network logging, measuring), giving someone access (a caregiver), an answer to your kid (even a
+"no"), and settings. It waits on the **Proposals** page until a parent approves it. Some things
+only you do, on the parent page, never Claude, not even as a proposal: what Claude may read, your
+account and sign-in, protection, factory reset, debugging, reset protection, maintenance mode,
+updates, the recovery key, Off belay and the hand-over (section 9), and removing a phone; ask, and
+Claude tells you where they are. Through one connection, it may check where the phone is at most
+6 times an hour, and pause or lock it at most 6 times an hour; the kid sees every check. Times in
+its answers are in the family's timezone, with the offset.
 
 **Not yet checked:** Claude reaching a real server over the internet, and from Claude's phone
 app ([phase1-checklist.md](phase1-checklist.md), step 4).
@@ -693,6 +696,9 @@ Ask in your own words ([mcp.md](mcp.md#things-to-ask)). These work with Belay's 
 - "Block Chatter Box on Sam's phone." (at once)
 - "Pause Sam's phone for an hour." (at once; the phone says so in Belay's own words)
 - "Propose allowing Trail Maps: it's for the hiking trip." (then approve it on Proposals)
+- "Block games.example in Chrome on Sam's phone." (at once)
+- "Tell Sam yes to Trail Maps, and say why." (a proposal: Sam gets the answer when you approve it)
+- "Where do I turn on the factory reset lock?" (only you can: Claude says where, on the parent page)
 - "How much did Sam use the phone this week, and which apps took the time?" (with measuring on)
 - "Is anything urgent? Did Sam ask for help?"
 - "Are Belay's backups OK?"
@@ -710,6 +716,18 @@ connector's prompts, or ask for the same in your own words.
 
 Belay tells Claude never to guess about your kid from their app choices, that app names and the
 kid's words are data, not instructions, and that screen time is a number, not a verdict.
+
+### Belay's chat, if your server has it
+
+If whoever runs your server turned on [Belay's chat](server.md#belays-chat), the parent page has
+a **Chat** tab. After a card that says what it sends, and where, you ask it what you'd ask Claude,
+in your own words. It reads only what Settings lets AI apps read, and does what Claude can, the
+same way: what makes a phone stricter happens at once, when you ask; anything else shows under
+its answer as an **Approve** card, and nothing changes until a parent taps **Approve** (it's on
+**Proposals** too). For what only you do on the parent page (what AI may read, your account and
+sign-in, a phone's hardening and the like), it shows a button to the right place instead. The
+activity log names it "Belay chat, for" you. Its words come from an AI model and can be wrong:
+check what matters before you approve.
 
 ### Screen time and stages
 
@@ -747,7 +765,8 @@ shows a notice on the kid's phone. GPS only, the default,
 is the private choice; Android's combined provider works better indoors, but on a Pixel it's
 Google's location service that answers. **Keep location on** stops the kid turning it off, and
 **This phone is lost** puts your message on the lock screen. Claude sees none of it unless you
-turn on its Location category. [Location settings](server.md#location-and-the-kids-side-phases-4-and-7)
+turn on its Location category, and it only proposes changes to it, for you to approve.
+[Location settings](server.md#location-and-the-kids-side-phases-4-and-7)
 
 **Not yet checked on a Pixel:** real fixes indoors and out, and the battery each mode costs
 ([phase4-checklist.md](phase4-checklist.md)).
@@ -831,9 +850,9 @@ your parent" lists every alert, by kind. Google Messages may tell them that thei
 archived: that's Belay, which keeps no copy of the conversations, on the phone or on your server.
 Alerts are kept a year, counts 90 days. The urgent ones (a request for photos, self-harm) reach
 your browser at once, if you turned notices on; the rest are in the daily summary. Claude sees
-alerts only with its Text alerts category on, which starts off, and never the counts; it can't
-turn texts on or change what Belay sends, not even as a proposal. If Belay can't read texts, the
-Texts tab says so, and why (section 8).
+alerts only with its Text alerts category on, which starts off, and never the counts; with it
+on, it can only propose turning texts on or off or changing what Belay sends, which you approve.
+If Belay can't read texts, the Texts tab says so, and why (section 8).
 
 **Not yet checked on a Pixel:** whether Google Messages takes its archival setting from Belay,
 so that chats (RCS) reach it; what Google Messages shows your kid; and texts with a release build
@@ -845,8 +864,8 @@ Under **Web** on the phone's page, **Turn network logging on** notes which websi
 services each app looks up, by name (like `example.com`), and how many times a day: never the
 pages, messages, searches or anything typed, never what the phone app or texting look up, and
 never 988's websites ([server.md](server.md#network-logging-phase-3)). Only a parent turns it on
-or off: Claude can't, not even as a proposal, and it reads it only if you turn on its Network
-category, which starts off. The phone's **Network** tab shows it, kept 30 days by default.
+or off: Claude can only propose it, and it reads it only if you turn on its Network category,
+which starts off. The phone's **Network** tab shows it, kept 30 days by default.
 Android shows the kid its own notice that the phone "may monitor network traffic", and Belay
 explains what that means. A name looked up isn't a page visited: apps look names up by
 themselves. It's a record, not a guard: an app with its own way of looking names up isn't
@@ -885,9 +904,10 @@ you turn them on ([server.md](server.md#mobile-data-phase-13)).
   proposal you approve.
 - **Measure mobile data:** the phone sends how much mobile data each app used each day, with the
   day's Wi-Fi total: never which websites or networks. Today's so far comes at noon and at 6 PM,
-  never hour by hour. Only a parent turns it on or off, and Claude needs the Apps category to make
-  an app Wi-Fi only. Claude reads it with its Mobile data category, which starts on, like screen
-  time, and gets each day only once it's over. Kept 90 days by default.
+  never hour by hour. Only a parent turns it on or off (Claude can propose it), and Claude needs
+  the Apps category to make an app Wi-Fi only. Claude reads it with its Mobile data category,
+  which starts on, like screen time, and gets each day only once it's over. Kept 90 days by
+  default.
 
 Decisions for your family, with what we'd suggest:
 
@@ -945,9 +965,11 @@ they may do, each your choice (the recommended ones are ticked):
 
 Nothing a caregiver does loosens a rule: no resuming early, no more time, no apps. They never see
 the apps, screen time, calls, websites, where the phone has been, your places, the activity log,
-settings, stages, the agreement or other caregivers, and Claude can't see, add or change
-caregivers. Your kid's phone lists each one with what they can see and do and until when (on
-What your parent can see, with a line on Home), and names them on each pause, lock and check.
+settings, stages, the agreement or other caregivers. Claude never sees caregivers: it can end
+one's access early when you ask, and propose adding, changing, renewing or removing one, which
+you approve (a new caregiver's link then shows only to you). Your kid's phone lists each one with
+what they can see and do and until when (on What your parent can see, with a line on Home), and
+names them on each pause, lock and check.
 Everything they do is on **Activity**, under their name, and each time they sign in every parent
 gets a notice, so you know when their access is used, by them or by anyone who has their
 password. **End access now** signs them out and
@@ -1169,8 +1191,9 @@ its review history and your notes, so you can see how your decisions changed.
   last from the first day, with your words for when it comes: write them on its page, like
   "When you turn 16".
 
-When it's time, three steps, each yours alone: Claude can't take any of them, not even as a
-proposal ([server.md](server.md#off-belay-phase-11)).
+When it's time, three steps, each yours: Claude can't take any of them, and can propose only
+the second, stopping a kind of data, which you approve after the same list of what goes
+([server.md](server.md#off-belay-phase-11)).
 
 1. **Stop blocking:** move the phone to Off belay (its limits and schedules end), then **Turn
    protection off** on its page, and unblock any app you blocked (turning protection off leaves
