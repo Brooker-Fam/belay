@@ -32,10 +32,14 @@ import { giveExtraTime, saveAgreement, setPhoneSettings } from "../screentime/ch
 import { extraSince, phoneDay, phoneRules } from "../screentime/rules.js";
 import { getSettings } from "../../settings.js";
 import { oneLine } from "../../text.js";
+import { isValidTimeZone } from "../../time.js";
 import { type Area, type Line, type Reader, sees } from "./core.js";
 
 /** A phone's name: as the parent page takes it. */
 export const PHONE_NAME_MAX = 60;
+
+/** A zone screen time's days may follow, as the parent page takes it: the phone's own, or a time zone. */
+export const screenTimeZone = (zone: string): boolean => zone === "phone" || isValidTimeZone(zone);
 
 export const LOCKABLE = [...SAFE_RESTRICTIONS, ...LOCK_RESTRICTIONS] as const;
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
@@ -178,6 +182,7 @@ export const phoneArea: Area<PhonePart> = {
   blocked(db, deviceId, p, at) {
     const id = deviceId ?? "";
     if (p.what === "name" && nameTaken(db, p.to, id)) return `Another phone is called ${p.to} now.`;
+    if (p.what === "screen_time_zone" && !screenTimeZone(p.to)) return "Pick a time zone from the list, or the phone's own.";
     if (p.what === "extra_time") {
       if (phoneDay(db, id, at) !== p.day) return `It was extra time for ${p.day}, and that day is over on the phone.`;
       if (p.limit !== "*" && !phoneRules(db, id).rules.limits.some((l) => l.id === p.limit)) return "That limit isn't in the phone's rules any more.";

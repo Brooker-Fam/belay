@@ -10,20 +10,21 @@ import { describe, expect, it } from "vitest";
 import { listAudit } from "../src/audit.js";
 import { Policy } from "../src/device/schemas.js";
 import { callSettings } from "../src/family/calls/store.js";
-import { addCaregiver } from "../src/family/caregivers/changes.js";
+import { addCaregiver, endCaregiver } from "../src/family/caregivers/changes.js";
 import { listCaregivers } from "../src/family/caregivers/store.js";
 import { keptFor } from "../src/family/collection.js";
 import { findDeviceByName } from "../src/family/devices.js";
 import { locationSettings } from "../src/family/location/store.js";
 import { setLocation } from "../src/family/location/changes.js";
-import { type CaregiversPart } from "../src/family/parts/caregivers.js";
+import { type CaregiversPart, caregiverNamed } from "../src/family/parts/caregivers.js";
 import { type PartBase, parentReader } from "../src/family/parts/core.js";
 import { type PartsKind } from "../src/family/parts/index.js";
-import { DNS_FILTERS, answerRequest, buildPolicy, setWeb, type PolicyContext } from "../src/family/policy.js";
+import { type WebPart, webArea } from "../src/family/parts/web.js";
+import { DNS_FILTERS, RuleRefused, SAFE_CHROME, answerRequest, buildPolicy, setWeb, type PolicyContext } from "../src/family/policy.js";
 import { approveFields, approveProposal, createProposal, getProposal, listProposals, parentWords, pendingFor, proposalWords, rejectProposal } from "../src/family/proposals.js";
 import { getRequest } from "../src/family/requests.js";
 import { moveToStage, saveStage } from "../src/family/screentime/changes.js";
-import { NO_RULES, findStageByName, offBelayStage } from "../src/family/screentime/rules.js";
+import { NO_RULES, findStageByName, offBelayStage, phoneRules } from "../src/family/screentime/rules.js";
 import { setTexts } from "../src/family/texts/changes.js";
 import { textSettings } from "../src/family/texts/store.js";
 import { getSettings, updateSettings } from "../src/settings.js";
@@ -142,6 +143,17 @@ describe("a proposal in parts", () => {
     expect(listAudit(t.db, { limit: 30, includeReads: false }).find((e) => e.action === "device.renamed")).toMatchObject({ actor: "parent", detail: { from: "Alex's phone", to: "Alex's tablet" } });
   });
 
+  it("a screen-time zone the phone can't follow is out of date at Approve, so it doesn't wait for ever", async () => {
+    const { t, phone, propose, approve } = await family();
+    // change_phone refuses one; a proposal that has one anyway (made before it checked) can't be approved.
+    const { proposal } = propose("phone", [{ what: "screen_time_zone", from: "phone", to: "Not/AZone" }]);
+    expect(approve(proposal.id)).toEqual({ ok: false, outdated: true, reason: "Pick a time zone from the list, or the phone's own." });
+    expect(pendingFor(t.db, phone.deviceId)).toBe(0);
+    const { proposal: real } = propose("phone", [{ what: "screen_time_zone", from: "phone", to: "America/Toronto" }]);
+    expect(approve(real.id)).toMatchObject({ ok: true });
+    expect(phoneRules(t.db, phone.deviceId).settings.zone).toBe("America/Toronto");
+  });
+
   it("an AI app's words name nothing a parent keeps from it, and never what a private number, website or caregiver is", async () => {
     const { t, propose } = await family();
     const proposals = [
@@ -217,6 +229,21 @@ describe("the whole family's proposals: caregivers, stages and the family's sett
     // A family's kind names no phone, and a phone's kind always names one.
     expect(() => propose("family", [{ what: "silent_hours", from: 24, to: 12 }])).toThrow("A proposal names a phone exactly when its kind is about one");
     expect(() => propose("texts", [{ what: "on", from: false, to: true }], null)).toThrow("A proposal names a phone exactly when its kind is about one");
+  });
+
+  it("renewing a caregiver's access says what comes back: every phone they had, and everything they may do", async () => {
+    const { t, ctx, parent, phone, propose, approve, page } = await family();
+    const can = { status: true, pause: false, help: false, locate: true };
+    const jo = addCaregiver(ctx(), { name: "Grandma Jo", phones: [phone.deviceId], can, endsAt: t.now() + DAY }, parent);
+    const renew = (days: number) => ({ what: "renew", name: "Grandma Jo", from: caregiverNamed(t.db, "Grandma Jo"), to: { ends_at: t.now() + days * DAY } });
+    propose("caregivers", [renew(2)], null);
+    endCaregiver(ctx(), jo.caregiver.id, parent);
+    const { proposal } = propose("caregivers", [renew(3)], null);
+    const html = plain(await page("/proposals"));
+    expect(html).toContain("Renew Grandma Jo's access until Nov 18, 2026, 10:00 AM: for Alex's phone, who may see whether the phone is on; check where the phone is now");
+    expect(html).toContain("Give Grandma Jo access again until Nov 19, 2026, 10:00 AM: for Alex's phone, who may see whether the phone is on; check where the phone is now");
+    expect(approve(proposal.id)).toMatchObject({ ok: true });
+    expect(listCaregivers(t.db)[0]).toMatchObject({ endedAt: null, phones: [phone.deviceId], can });
   });
 
   it("adding a caregiver shows the approving parent their one-time link, once; a name taken since makes it out of date", async () => {
@@ -301,5 +328,36 @@ describe("stopping a kind of data, in parts", () => {
     expect(locationSettings(t.db, phone.deviceId)?.mode).toBe("on_demand");
     expect(approve(proposal.id, fields)).toMatchObject({ ok: true });
     expect(locationSettings(t.db, phone.deviceId)?.mode).toBe("off");
+  });
+});
+
+describe("Chrome's lists, when a parent approves", () => {
+  const sites = (n: number, name = "site") => Array.from({ length: n }, (_, i) => `${name}${i}.example.com`);
+  const site = (s: string, from: boolean, to: boolean): WebPart => ({ what: "site", list: "blocked", site: s, from, to });
+
+  it("are checked together, as they are then: one that would overfill a list is out of date, and nothing is cut", async () => {
+    const { phone, ctx, parent, propose, approve, policy, page } = await family();
+    setWeb(ctx(), phone.deviceId, { chrome: { ...SAFE_CHROME, url_blocklist: sites(199) } }, parent);
+    // One off and two on: 200, as it was asked.
+    const { proposal } = propose("web", [site("site0.example.com", true, false), site("new0.example.com", false, true), site("new1.example.com", false, true)]);
+    // A parent blocks one more meanwhile: each part is still as it was, but together they'd make 201.
+    setWeb(ctx(), phone.deviceId, { chrome: { ...SAFE_CHROME, url_blocklist: [...sites(199), "parent.example.com"] } }, parent);
+    const why = "Chrome's list of blocked sites would have 201: it holds at most 200.";
+    expect(plain(await page("/proposals"))).toContain(why);
+    expect(approve(proposal.id)).toEqual({ ok: false, outdated: true, reason: why });
+    expect(policy().web.chrome?.url_blocklist).toEqual([...sites(199), "parent.example.com"]);
+    // One that fits applies whole.
+    const { proposal: fits } = propose("web", [site("site0.example.com", true, false), site("new0.example.com", false, true)]);
+    expect(approve(fits.id)).toMatchObject({ ok: true });
+    expect(policy().web.chrome?.url_blocklist).toEqual([...sites(199).slice(1), "parent.example.com", "new0.example.com"]);
+  });
+
+  it("applying never cuts a list: past what Chrome holds, it's refused and nothing changes", async () => {
+    const { phone, ctx, parent, policy } = await family();
+    setWeb(ctx(), phone.deviceId, { chrome: { ...SAFE_CHROME, url_blocklist: sites(200) } }, parent);
+    const apply = () => webArea.apply(ctx(), phone.deviceId, [site("new0.example.com", false, true)], parent, {});
+    expect(apply).toThrow(RuleRefused);
+    expect(apply).toThrow("Chrome's list of blocked sites would have 201: it holds at most 200.");
+    expect(policy().web.chrome?.url_blocklist).toEqual(sites(200));
   });
 });

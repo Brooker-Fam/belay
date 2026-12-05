@@ -20,7 +20,7 @@ import { listCaregivers } from "../src/family/caregivers/store.js";
 import { findDeviceByName } from "../src/family/devices.js";
 import { setLocation } from "../src/family/location/changes.js";
 import { locationSettings } from "../src/family/location/store.js";
-import { DNS_FILTERS, type PolicyContext, buildPolicy, setWeb } from "../src/family/policy.js";
+import { DNS_FILTERS, LIMITS, type PolicyContext, SAFE_CHROME, buildPolicy, setWeb } from "../src/family/policy.js";
 import { approveProposal, listProposals } from "../src/family/proposals.js";
 import { getRequest } from "../src/family/requests.js";
 import { listStages } from "../src/family/screentime/rules.js";
@@ -235,6 +235,8 @@ describe("refusals", () => {
       ["change_stages", { action: "change", stage: off.name, how: "Whenever." }, "Nothing changed. Only a parent changes Off belay, on the parent page."],
       ["change_web_filter", { device: "Alex's phone", change: { manage_chrome: false, block_sites: ["games.example.com"] } }, "Nothing changed: Chrome's settings and sites stop with managing it. Ask for one or the other."],
       ["change_phone", { device: "Alex's phone", change: {} }, "Nothing to change: say what to change."],
+      // A zone the phone can't follow would wait, and never be approved.
+      ["change_phone", { device: "Alex's phone", change: { screen_time_zone: "Not/AZone" } }, 'Nothing changed: screen_time_zone is "phone" (the phone\'s own) or a time zone like America/Toronto.'],
       ["open_parent_page", { page: "hardening" }, "Hardening is on a phone's page: say which phone (device)."],
     ];
     for (const [tool, args, text] of refused) {
@@ -254,6 +256,43 @@ describe("refusals", () => {
     expect(more).toMatchObject({ isError: true, text: "20 proposals for the whole family are already waiting. Ask the parent to look at them on the Proposals page first." });
     expect((await call("change_texts", { device: "Alex's phone", change: { on: true }, reason: "x" })).json.status).toBe(PROPOSED);
     expect(pending()).toHaveLength(21);
+  });
+});
+
+describe("Chrome's lists, which hold at most 200 sites each", () => {
+  const sites = (n: number, name = "site") => Array.from({ length: n }, (_, i) => `${name}${i}.example.com`);
+
+  it("a block past the list is refused whole, never cut, with the same words whichever sites are on it", async () => {
+    const { ctx, sam, phone, call, policy, pending } = await family();
+    const block = (block_sites: string[]) => call("change_web_filter", { device: "Alex's phone", change: { block_sites }, reason: "The parent asked." });
+    setWeb(ctx(), phone.deviceId, { chrome: { ...SAFE_CHROME, url_blocklist: sites(LIMITS.maxUrlPatterns) } }, sam);
+    const full = await block(["bad.example.com"]);
+    expect(full).toMatchObject({ isError: true, text: "Nothing changed. Chrome's list of blocked sites holds at most 200: it has 200, and this asks to add 1." });
+    // A site that's on the list already gets the same answer: which sites are on it isn't told.
+    expect((await block(["site7.example.com"])).text).toBe(full.text);
+    expect(policy().web.chrome?.url_blocklist).toEqual(sites(200));
+
+    // 180 and 50 more: none of them, not the first 20.
+    setWeb(ctx(), phone.deviceId, { chrome: { ...SAFE_CHROME, url_blocklist: sites(180) } }, sam);
+    expect((await block(sites(50, "new"))).text).toBe("Nothing changed. Chrome's list of blocked sites holds at most 200: it has 180, and this asks to add 50.");
+    expect(policy().web.chrome?.url_blocklist).toEqual(sites(180));
+    // 20 fill it, and every one is blocked.
+    expect((await block(sites(20, "new"))).json.status).toBe("done: it only tightens, so it applies at once");
+    expect(policy().web.chrome?.url_blocklist).toEqual([...sites(180), ...sites(20, "new")]);
+    expect(pending()).toEqual([]);
+  });
+
+  it("a proposal counts the sites it takes off, as asked; the only sites Chrome opens are counted too", async () => {
+    const { ctx, sam, phone, call, pending } = await family();
+    setWeb(ctx(), phone.deviceId, { chrome: { ...SAFE_CHROME, url_blocklist: sites(200), url_allowlist: sites(200, "ok") } }, sam);
+    // One off and one on fits as asked, whether or not the one taken off is there: a parent's approval checks the list.
+    for (const off of ["site0.example.com", "never-blocked.example.com"]) {
+      const swap = await call("change_web_filter", { device: "Alex's phone", change: { unblock_sites: [off], block_sites: ["bad.example.com"] }, reason: "x" });
+      expect(swap.json.status, off).toBe(PROPOSED);
+    }
+    const listed = await call("change_web_filter", { device: "Alex's phone", change: { list_sites: ["school.example.com"] }, reason: "x" });
+    expect(listed).toMatchObject({ isError: true, text: "Nothing changed. Chrome's list of allowed sites holds at most 200: it has 200, and this asks to add 1." });
+    expect(pending()).toHaveLength(2);
   });
 });
 

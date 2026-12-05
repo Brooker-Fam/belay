@@ -66,7 +66,8 @@ export function cleanCaregiverName(text: string): string {
 
 const canList = (can: Record<CaregiverCan, boolean>): CaregiverCan[] => CAREGIVER_CAN.filter((k) => can[k]);
 
-function phoneNames(db: DB, ids: string[]): string[] {
+/** The phones' names, for the ids that are still the family's phones. */
+export function phoneNames(db: DB, ids: string[]): string[] {
   return ids.flatMap((id) => {
     const row = db.prepare<[string], { name: string }>("SELECT name FROM devices WHERE devices.family_id = @family AND id = ?").get(id);
     return row ? [row.name] : [];
