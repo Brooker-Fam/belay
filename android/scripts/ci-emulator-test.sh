@@ -78,9 +78,9 @@
 # contact's texts are counted by contact id, and the kid's text to them about hurting themselves is a
 # self-harm alert, by contact id, and shows 988's card (its notification). Where Google Messages is
 # the texting app and wrote the modem's texts, the log says whether it also sent Belay archival
-# updates, and its version (platform notes T8), never failing either way. `texts --off` takes
-# READ_SMS away (Android restarts Belay, which comes back), the card goes, and the phone keeps
-# nothing about texts. Made-up 555-01xx numbers, and 988 itself.
+# updates and how soon after each text, and its version (platform notes T8), never failing either
+# way. `texts --off` takes READ_SMS away (Android restarts Belay, which comes back), the card goes,
+# and the phone keeps nothing about texts. Made-up 555-01xx numbers, and 988 itself.
 #
 # Phase 3's network logging, with BELAY_E2E_CLI, the fixture APKs and a server whose status has
 # network: `network --on` turns Android's network logging on (its admin dump says
@@ -1072,19 +1072,33 @@ elif [ -n "$E2E_CLI" ]; then
 
   # T8 on the emulator (docs/platform-notes.md): where Google Messages is the texting app and wrote the
   # texts that came over the modem, whether it also sent Belay archival updates, as its docs say it
-  # does once a device owner names an archival app. Logged, never a failure: the Pixel's test decides
-  # (Phase 5 checklist, sections 12 and 14). Belay counts the updates by how they came, and its
-  # silence check (core's ArchivalCheck) waits for one after a text Google Messages wrote; the
-  # store's rows say which app wrote each.
+  # does once a device owner names an archival app, and how soon after each text. Logged, never a
+  # failure: the Pixel's test decides (Phase 5 checklist, sections 12 and 14). Belay counts the
+  # updates by how they came (a debug build keeps the latest few's times), and its silence check
+  # (core's ArchivalCheck) waits for one after a text Google Messages wrote; the store's rows say
+  # which app wrote each, and when.
   if [ "$TEXTING_APP" = com.google.android.apps.messaging ] && [ "$MODEM_TEXTS" -gt 0 ]; then
     step "T8 on the emulator: does Google Messages send Belay archival updates? (logged, never a failure)"
     ash dumpsys package com.google.android.apps.messaging | awk '/versionName=/ && !seen { sub(/^ */, ""); print "Google Messages here: " $0; seen = 1 }' || true
     echo "texts in the store, by the app that wrote them: $(ash content query --uri content://sms --projection creator | awk -F'creator=' 'NF > 1 { n[$2]++ } END { for (c in n) printf "%s %d; ", c, n[c] }')"
-    if wait_texts_state '(.archival_updates.service + .archival_updates.broadcast) > 0' 30; then
-      echo "T8 on the emulator: archival updates came after the texts Google Messages wrote"
-    else
-      echo "T8 on the emulator: no archival update came within 30 s of the texts Google Messages wrote"
+    # When Google Messages wrote each of its texts (the store's date, by the phone's clock), oldest first.
+    written="$(ash content query --uri content://sms --projection date:creator | awk '
+      { d = ""; c = ""
+        for (i = 1; i <= NF; i++) {
+          if ($i ~ /^date=/) { d = substr($i, 6); sub(/,$/, "", d) }
+          if ($i ~ /^creator=/) { c = substr($i, 9); sub(/,$/, "", c) }
+        }
+        if (c == "com.google.android.apps.messaging" && d ~ /^[0-9]+$/) print d }' | sort -n | paste -sd, -)" || true
+    last="${written##*,}"
+    if [[ "$last" =~ ^[0-9]+$ ]]; then
+      if wait_texts_state ".archival_updates.last_at != null and .archival_updates.last_at >= $last" 60; then
+        echo "T8 on the emulator: an archival update came after the last text Google Messages wrote"
+      else
+        echo "T8 on the emulator: no archival update came within 60 s after the last text Google Messages wrote"
+      fi
     fi
+    # For each text Google Messages wrote, how long until the next update Belay heard (null: none).
+    echo "the texts Google Messages wrote, and the next update after each: $(texts_state | jq -c --argjson written "[$written]" '.archival_updates.recent as $ups | $written | map(. as $at | {at: $at, update_after_ms: ([$ups[] | select(. >= $at) | . - $at] | min)})' 2>/dev/null || true)"
     echo "Belay's archival updates and silence check: $(texts_state | jq -c '{archival_updates, archival_at, archival_waiting_since, problem: .report.problem}')"
   fi
 

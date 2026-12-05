@@ -5,6 +5,7 @@ import android.database.ContentObserver
 import android.provider.Telephony
 import android.util.Log
 import family.brooker.belay.Agent
+import family.brooker.belay.BuildConfig
 import family.brooker.belay.Trigger
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -26,6 +27,9 @@ object TextsWatcher {
     /** Changes that come within this long of the first bring one step. */
     const val SETTLE_MS = 2_000L
 
+    /** How many archival updates' times debug builds keep. */
+    const val RECENT = 10
+
     private val timer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "belay-texts") }
     private val due = AtomicBoolean(false)
 
@@ -41,6 +45,12 @@ object TextsWatcher {
 
     /** Archival updates since Belay's process started, by how they came: debug builds' state dump shows them. */
     fun updates(): Map<How, Int> = mapOf(How.SERVICE to services.get(), How.BROADCAST to broadcasts.get())
+
+    /** Debug builds only: when the latest [RECENT] updates came, for the emulator test (platform notes T8). */
+    private val recent = ArrayDeque<Long>()
+
+    /** When the latest [RECENT] archival updates came, oldest first: debug builds only, empty in release builds. */
+    fun recent(): List<Long> = synchronized(recent) { recent.toList() }
 
     @Volatile
     private var observer: ContentObserver? = null
@@ -77,8 +87,15 @@ object TextsWatcher {
      * reads too (988's), and a line at that time with no counts after it would hint at one.
      */
     fun heard(context: Context, how: How) {
-        heardAt = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        heardAt = now
         (if (how == How.SERVICE) services else broadcasts).incrementAndGet()
+        if (BuildConfig.DEBUG) {
+            synchronized(recent) {
+                recent.addLast(now)
+                while (recent.size > RECENT) recent.removeFirst()
+            }
+        }
         changed(context)
     }
 
