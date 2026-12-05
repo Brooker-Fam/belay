@@ -54,3 +54,7 @@ ai-gateway-key*
 server/Caddyfile
 # The family's own Docker Compose settings (docs/server.md): with .env, never in git
 server/docker-compose.override.yml
+
+# The logo generator's output when run in place (docs/brand/README.md)
+docs/brand/out/
+docs/brand/mark.js
