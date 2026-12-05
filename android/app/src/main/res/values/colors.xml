@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="window_background">#FFF7F9F8</color>
-    <color name="icon_background">#FF1F5F55</color>
+    <!-- The launcher icon's tile: Belay's teal, and its climbing wall's t-nuts. -->
+    <color name="icon_background">#FF1F6F5C</color>
+    <color name="icon_tnut">#FF1A6151</color>
 </resources>

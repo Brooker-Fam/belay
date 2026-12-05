@@ -17,7 +17,7 @@ export const REPO = "https://github.com/brooker-fam/belay";
 export interface LandingView {
   publicUrl: string;
   route: Route;
-  assets: { brand: string; art: string; css: string; js: string; icon: string };
+  assets: { brand: string; art: string; css: string; js: string; icon: string; touchIcon: string };
   /** Sign-up on this server now (auth/signup.ts's signupState), and who runs it (BELAY_OPERATOR). */
   signup: { state: SignupState; operator: string | null };
   /** The operator's privacy policy and terms (BELAY_PRIVACY_URL, BELAY_TERMS_URL), when they're set. */
@@ -676,6 +676,7 @@ export const LandingPage: FC<{ view: LandingView }> = ({ view }) => {
         <meta property="og:description" content={DESCRIPTION} />
         <meta property="og:url" content={canonical} />
         <link rel="icon" href={view.assets.icon} type="image/svg+xml" />
+        <link rel="apple-touch-icon" href={view.assets.touchIcon} />
         <link rel="stylesheet" href={view.assets.brand} />
         <link rel="stylesheet" href={view.assets.art} />
         <link rel="stylesheet" href={view.assets.css} />

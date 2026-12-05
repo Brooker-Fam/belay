@@ -56,7 +56,7 @@ a:hover { text-decoration-thickness: 2px; }
 /* The menu's icons (web/icons.tsx): lines in the words' colour. */
 svg.icon { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 svg.icon .icon-fill { fill: currentColor; stroke: none; }
-/* Belay's mark (web/art/phone.tsx, coloured by art.css), as on the page about Belay. */
+/* Belay's mark (web/art/phone.tsx, drawn from static/icon.svg), as on the page about Belay. */
 .bl-mark { display: block; flex: none; }
 /* The top of a page: Belay's name, and on a caregiver's page their Sign out. */
 header.top { background: var(--bg); }
