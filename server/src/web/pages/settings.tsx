@@ -6,6 +6,7 @@ import type { PushSubscription } from "../../push.js";
 import { ACTIVITY_DAYS, AI_SCOPES, CALL_DAYS, LOCATION_DAYS, MAP_SITES, MAX_PARENT_NUMBERS, MOBILE_DATA_DAYS, NETWORK_DAYS, OFF_BY_DEFAULT, type Settings, USAGE_MONTHS } from "../../settings.js";
 import { formatAgo, timeZones } from "../../time.js";
 import { ChangePasswordForm, ChoosePasswordForm } from "./auth.js";
+import { DownloadCard } from "./export.js";
 import { NumberRows } from "./help.js";
 import { Csrf, Fold, Layout, Notice, OnThisPage, PostButton, Time, type View } from "../ui.js";
 
@@ -414,11 +415,15 @@ export const SettingsPage: FC<{
         </div>
       </Fold>
 
+      <Fold heading={<h2 id="download">Download your family's data</h2>}>
+        <DownloadCard view={view} />
+      </Fold>
+
       <Fold heading={<h2 id="leave">Delete our family's Belay</h2>}>
         <div class="card">
           <p>
             Done with Belay? This deletes everything this server keeps about your family, for every parent, at once. The next page says what goes and
-            what doesn't, and asks you to confirm.
+            what doesn't, and asks you to confirm. Want a copy first? Download it just above.
           </p>
           <a class="button quiet" href="/settings/delete-family">
             Delete our family's Belay…

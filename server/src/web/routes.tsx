@@ -118,6 +118,7 @@ import type { Assets } from "./assets.js";
 import { callsWebRoutes } from "./calls.js";
 import { caregiverWebRoutes } from "./caregivers.js";
 import { chatBack, chatSettingsCard, chatWebRoutes } from "./chat.js";
+import { exportWebRoutes } from "./export.js";
 import { googleAccountRoutes, googleWebRoutes } from "./google.js";
 import { locationWebRoutes, whereFor } from "./location.js";
 import { networkCardData, networkWebRoutes } from "./network.js";
@@ -1676,6 +1677,8 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   app.route("/", googleAccountRoutes(deps, (c, error) => settingsPage(c, { error }, 400)));
   // Recording a restore drill, and the daily summary's settings (ops/web.ts).
   app.route("/", opsWebRoutes(deps, (c, error) => settingsPage(c, { error }, 400)));
+  // Settings → Download our family's data (web/export.ts).
+  app.route("/", exportWebRoutes(deps, (c, error, status) => settingsPage(c, { error }, status)));
   // Phase 3: screen time, its rules, stages and the family agreement (web/screentime.tsx).
   app.route("/", screenTimeWebRoutes(deps, { view, message }));
   // Phases 4 and 7: a phone's Location and help tab, and marking a help request seen (web/location.tsx).

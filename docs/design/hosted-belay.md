@@ -212,9 +212,11 @@ Google" links the Google account to the new parent in that family.
 ## Backups
 
 The daily backup is still the whole database, the operator's: one file, every family. A family
-can't restore its own data alone; restoring puts every family back to that day. A per-family
-export (the family's rows as a file a parent downloads) is a later step, and the way to move a
-family to its own server.
+can't restore its own data alone; restoring puts every family back to that day. What a family
+can do is download its own data: **Download our family's data** in Settings gives a parent the
+family's rows as one JSON file, with nothing in it that lets anyone in, and is in the activity
+log and told to every parent ([server.md](../server.md#a-familys-data-as-a-file)). Reading that
+file into another server, the way to move a family to its own, is the next step.
 
 ## What the operator can and can't see
 
@@ -359,6 +361,8 @@ Each with the recommended default:
 ## Open questions
 
 - Should the kid's phone say whose server it is (an additive policy field), on a hosted server?
-- A per-family export, so a family can move to its own server.
+- Moving a family to another server: a parent can download the family's data as a file
+  (Settings); importing it into another server is next. The file has no way in, so parents,
+  caregivers, AI apps and phones would connect again there.
 - Should the operator's family be able to see the other families' counts on a page? (Recommended
   no: the command line is enough, and keeps the parent pages family-only.)

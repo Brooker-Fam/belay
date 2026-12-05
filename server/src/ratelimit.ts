@@ -171,10 +171,19 @@ export interface Limiters {
    * its browsers as often as it likes with the family's keys (the seventh review's J9).
    */
   testNotices: RateLimiter;
+  /**
+   * Downloads of a family's data (Settings, family/export.ts), per family, all its parents together:
+   * FAMILY_EXPORTS_PER_HOUR. A stolen session could read the pages one by one anyway; this keeps it
+   * from taking everything again and again, and the server from building the file without end.
+   */
+  familyExports: RateLimiter;
 }
 
 /** Test notices a parent, or a caregiver, may send their own browsers an hour. */
 export const TEST_NOTICES_PER_HOUR = 5;
+
+/** Downloads of a family's data in an hour, by all its parents together. */
+export const FAMILY_EXPORTS_PER_HOUR = 3;
 
 /** Families that may sign up in an hour: from one address, and on the whole server (hosted-belay.md, "Limits"). */
 export const SIGNUPS_PER_HOUR = { perAddress: 3, server: 20 } as const;
@@ -220,5 +229,6 @@ export function createLimiters(now: () => number): Limiters {
     careLocks: new RateLimiter(CARE_PER_HOUR.locks, 60 * MIN, now),
     careLimitedLog: new RateLimiter(1, 60 * MIN, now),
     testNotices: new RateLimiter(TEST_NOTICES_PER_HOUR, 60 * MIN, now),
+    familyExports: new RateLimiter(FAMILY_EXPORTS_PER_HOUR, 60 * MIN, now),
   };
 }

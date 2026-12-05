@@ -370,7 +370,8 @@ parent's Belay server at" the server's address: tell your kid whose server that 
 the person who runs it can see what you can.
 
 If you stop using Belay, **Delete our family's Belay** at the end of Settings deletes everything
-the server keeps about your family, for every parent, at once. Hand the phones over first
+the server keeps about your family, for every parent, at once; **Download our family's data**,
+just above it, saves a copy first if you'd like one. Hand the phones over first
 ([section 9](#9-loosening-over-time-and-off-belay)): each keeps the last rules it got until it's
 reset. The server's backups keep a copy for 14 days, and the operator's privacy policy says what
 else they keep.
@@ -888,6 +889,12 @@ lock, check and notifications from another phone ([phase12-checklist.md](phase12
   with the kind of browser it was on ("Chrome on Android", as the browser says) and when. Settings
   → Your account lists where you're signed in, with **Sign out** for each.
 - **Timeline:** the apps installed, updated and removed, on every phone.
+- **A copy of your family's data:** **Download our family's data**, near the end of Settings,
+  saves what the server keeps about your family as one file (JSON), to keep or to read: every
+  phone's records, rules and settings, caregivers and the activity log, with your own chat with
+  Belay but not the other parents'. It leaves out passwords and every other way in. Each download
+  is in Activity and every parent gets a notice, since someone signed in as you could take it all
+  at once; if one wasn't you, sign that browser out.
 
 ## 8. When something goes wrong
 

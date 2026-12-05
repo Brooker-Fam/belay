@@ -134,7 +134,8 @@ export function signedIn(deps: Deps, db: DB, signIn: SignIn, browser: string): v
 }
 
 /** Each parent's notice to their own browsers, without waiting; none from a restore drill's scratch copy (above). */
-function tellEveryParent(deps: Deps, db: DB, notice: (to: { parentId: string }) => Notice, what: string): void {
+/** Each parent's notice, to their browsers, without waiting; none from a restore drill's copy. Also a download's (web/export.ts). */
+export function tellEveryParent(deps: Deps, db: DB, notice: (to: { parentId: string }) => Notice, what: string): void {
   if (drillCopy(deps.server)) return;
   for (const parent of listParents(db)) {
     void sendNotice(deps, db, notice({ parentId: parent.id }), { parentId: parent.id }).catch((error: unknown) => {

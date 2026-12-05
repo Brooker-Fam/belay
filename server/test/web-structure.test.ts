@@ -419,7 +419,7 @@ describe("every parent page's structure", () => {
   it("Settings is its sections, each folded under its heading, and On this page goes once they're folded", async () => {
     const all = elements(parseHtml(await page("/settings")));
     const folds = all.filter((e) => e.tag === "section" && e.attrs.get("class") === "fold").map((s) => s.children.find((c): c is El => typeof c !== "string")?.attrs.get("id"));
-    expect(folds).toEqual(["family", "numbers", "notifications", "ai", "parents", "account", "leave"]);
+    expect(folds).toEqual(["family", "numbers", "notifications", "ai", "parents", "account", "download", "leave"]);
     expect(all.find((e) => e.tag === "details" && e.attrs.get("class") === "jump")?.attrs.has("data-folded")).toBe(true);
     // Every How long is a number beside its words.
     for (const name of ["silent_hours", "usage_months", "days_periodic", "days_checks", "days_placeEvents", "days_lostAfter", "call_days", "network_days", "mobile_data_days", "activity_days"]) {
