@@ -170,7 +170,7 @@ export function registerMobileDataTools(server: McpServer, deps: Deps, caller: C
         days_follow: `the phone's own time zone (${zone})`,
         measuring: s?.measure
           ? "on: you get each day once it's over (the phone sends it a few hours after midnight); never today so far"
-          : "off: the phone sends nothing now, so newer days aren't here. Only a parent turns it on.",
+          : "off: the phone sends nothing now, so newer days aren't here. Only a parent turns it on; change_phone can propose it.",
         kept_for: `${settings.mobileDataDays} days`,
         ...(named ? {} : { app_names: "Hidden: a parent turned off AI access to apps, so each app is the package name the phone sent." }),
         period: {

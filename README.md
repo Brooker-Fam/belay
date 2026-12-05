@@ -151,8 +151,10 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   with a password. **Belay's chat** (off unless whoever runs the server gives it a Vercel AI
   Gateway key): a Chat tab where a parent asks about the phone or gets coaching for a
   first-phone moment, after a card that says what it sends where; it reads what the family's AI
-  access allows with the MCP server's own tools, tightens when asked, offers any loosening as an
-  Approve card, puts 911 and 988 above an answer about harm, asks for zero data retention and no
+  access allows with the MCP server's own tools, tightens when asked, offers anything else
+  (loosening, collecting more, giving access, an answer to the kid, a setting) as an Approve card,
+  shows a button to the right section for what only a parent does on the parent page, puts 911
+  and 988 above an answer about harm, asks for zero data retention and no
   training on every call, and keeps to budgets that fail closed
   ([Belay's chat](docs/server.md#belays-chat)). **Hosting families** (Phase 9's server part, off unless whoever runs the
   server turns it on): one server for many families, each walled off from the others in the
@@ -170,20 +172,23 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   on a browser), with the kind of browser it was on (Settings lists each parent's signed-in
   browsers, with Sign out for each). Over
   MCP, an AI client can block an app or pause the phone; anything that loosens is only a
-  proposal a parent approves on the parent page. **Phase 3:** each phone's screen-time rules
-  (limits, schedules, exempt apps, self-serve, and measuring, which only a parent turns on),
-  stages the family writes and moves a phone through, the family agreement, the kid's
-  requests for more time (answered with 15, 30 or 60 minutes), lock now, and each phone's
-  screen time by the hour and by day, drawn on the server with a table beside each chart.
-  Usage is kept 13 months by default. Over MCP, an AI client reads screen time, locks the
-  phone (pauses and locks at most 6 times an hour per connection) and tightens the rules; the
-  server decides whether a change only tightens, and anything else, a schedule that locks the
-  screen, or a move to another stage, is a proposal. Network logging is off until a parent
-  turns it on, under Web on the phone's page (never an AI app, not even a proposal), where a
-  parent also lists private websites it never notes, like a helpline's (no AI app sees them,
-  or whether there are any); while it's on, the phone's Network tab lists each
-  day's apps and the names they looked up, kept 30 days by default, and an AI client reads it
-  only if a parent turns that on too (it starts off for every family).
+  proposal a parent approves on the parent page. Today an AI client can ask for anything on the
+  parent page: what makes a phone stricter applies at once, anything else is a proposal, and what
+  only a parent does there (what AI apps may read, sign-in, hardening and the like) it only points
+  to ([the map](docs/mcp.md#every-action-on-the-parent-page-from-the-chat)). **Phase 3:** each
+  phone's screen-time rules (limits, schedules, exempt apps, self-serve, and measuring, which only
+  a parent turns on), stages the family writes and moves a phone through, the family agreement,
+  the kid's requests for more time (answered with 15, 30 or 60 minutes), lock now, and each
+  phone's screen time by the hour and by day, drawn on the server with a table beside each chart.
+  Usage is kept 13 months by default. Over MCP, an AI client reads screen time, locks the phone
+  (pauses and locks at most 6 times an hour per connection) and tightens the rules; the server
+  decides whether a change only tightens, and anything else, a schedule that locks the screen, or
+  a move to another stage, is a proposal. Network logging is off until a parent turns it on, under
+  Web on the phone's page (an AI app only proposes it), where a parent also lists private websites
+  it never notes, like a helpline's (no AI app sees them, or whether there are any; one may only
+  propose a change); while it's on, the phone's Network tab lists each day's apps and the names
+  they looked up, kept 30 days by default, and an AI client reads it only if a parent turns that
+  on too (it starts off for every family).
 - **Phases 4 and 7 on the server: location, and the kid's side.** A new phone starts with
   seven days of scheduled location history kept by default. Parents choose how it shares location on the Location and help page: on demand (a parent's "Check
   now", which waits for the phone's answer: its fix, or why it couldn't) or every 15 to 120
@@ -199,7 +204,7 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   phone which data the parents' AI app may read, and the numbers for its emergency card.
   Over MCP, an AI client reads location only if a parent turns that on (it starts off), may
   check where the phone is (the kid sees every check; at most 6 an hour per connection), and
-  never changes any of it.
+  only proposes changes to it, for a parent to approve.
 - **Phase 5 on the server: calls.** Calls are off until a parent turns them on, on the
   phone's Calls page; then the phone's policy makes Belay its phone app. The family decides who
   can call (anyone, or only contacts, and what happens to callers who aren't contacts or have no
@@ -210,8 +215,8 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   one. Recent calls (only while recorded, 90 days by default) have "Add as contact" and "Block";
   the kid's "Please add this contact" comes to the Requests page. Over MCP, an AI client reads
   calls and other people's numbers only if a parent turns that on (it starts off), may tighten
-  the rules, and proposes anything else; it never turns calls on, records them or answers a
-  request.
+  the rules, and proposes anything else: turning calls on, recording them or an answer to a
+  request is only ever a proposal.
 - **Phase 5 on the server: texts.** Texts are off until a parent turns them on, on the phone's
   Texts tab, choosing what Belay sends: who and when (counts with each contact or number), alerts
   (the kind of possible danger, with whom and when, never the words; the default), or alerts with
@@ -221,7 +226,7 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   contact's has "Block" while calls are on; urgent ones reach the parents' browsers
   at once, the rest the daily summary. Alerts are kept a year, counts 90 days. Over MCP, an AI
   client reads text alerts only if a parent turns that on (it starts off), never the counts, and
-  never turns texts on or changes what Belay sends.
+  only proposes turning texts on or changing what Belay sends.
 - **Phase 6: backups that are proven to restore, and health monitoring.** The server
   backs itself up every day (the newest 14 kept, encrypted with the family's passphrase if
   they set one); `verify-backup` proves a backup restores, `restore` puts one back, and the
@@ -247,7 +252,8 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   remove the parent's account, and to reset it from Settings. A release build clears its reset
   protection policy itself; nothing in it switches Belay off: the reset does. Then the parent
   disconnects the phone and deletes everything about it. AI apps can do none of this, not even
-  as a proposal. The Pixel checklist, ending in a reset and a setup with the kid's own account, is
+  as a proposal, but for proposing to stop collecting a kind of data, which a parent approves after
+  the same list. The Pixel checklist, ending in a reset and a setup with the kid's own account, is
   [docs/phase11-checklist.md](docs/phase11-checklist.md).
 - **Phase 12: caregivers, both sides.** A parent gives a grandparent, a babysitter, a coach on a
   trip or the kid's other household limited access to some of the family's phones on the new
@@ -261,7 +267,8 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   activity log under their name; access ends at its time by itself, or at once when a parent ends
   it. The kid's phone lists each caregiver with what they can see and do and until when, from the
   policy, and every pause, lock and check names them; a caregiver gets only the help requests the
-  kid asked once their help on that phone began. AI apps never see caregivers. The Pixel
+  kid asked once their help on that phone began. AI apps never see caregivers: one may end a
+  caregiver's access early when a parent asks, and only propose the rest. The Pixel
   checklist is [docs/phase12-checklist.md](docs/phase12-checklist.md).
 - **Phase 13: mobile data, both sides.** For a family plan with a data cap, a phone's Mobile data
   tab, both parts off until a parent turns them on. **Wi-Fi-only apps:** a parent picks apps that

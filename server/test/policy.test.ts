@@ -307,9 +307,11 @@ describe("who may change what", () => {
   });
 
   it("checks who may loosen at run time too, not only in the types", async () => {
-    const { phone, ctx, claude } = await setup();
+    const { phone, ctx, claude, sam } = await setup();
     type Parent = { kind: "parent"; parentId: string };
     const ai = claude as unknown as Parent;
+    // The filter on, so turning it off loosens: an AI app may only tighten the web (webOnlyTightens).
+    setWeb(ctx(), phone.deviceId, { privateDns: DNS_FILTERS.cleanbrowsing.host }, sam);
     for (const change of [
       () => protect(ctx(), phone.deviceId, ai),
       () => unprotect(ctx(), phone.deviceId, ai),

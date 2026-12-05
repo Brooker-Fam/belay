@@ -10,8 +10,8 @@
  *   (aiScheduleProblem): otherwise schedules would lock or pause the phone past the few times an
  *   hour mcp/limits.ts lets an AI app. Parents aren't limited.
  * - Measuring, the zone and when days start, stages (a phone's and their rules), extra time and
- *   the family agreement are a person's: a parent on the parent page, or the server's CLI.
- *   Measuring is a choice about collecting, so an AI app can't even propose it.
+ *   the family agreement are a person's: a parent on the parent page, the server's CLI, or a
+ *   parent approving an AI app's proposal (family/parts). Measuring is a choice about collecting.
  */
 import { newId } from "../../crypto.js";
 import type { DB } from "../../db.js";

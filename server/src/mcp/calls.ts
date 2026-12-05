@@ -2,15 +2,18 @@
  * Phase 5 over MCP (docs/design/phase5-calls-texts.md, "MCP"): get_contacts, the call rules and
  * the contacts, always (names under `untrusted`; other people's numbers only with the `calls`
  * scope); get_calls, the call records, under the `calls` scope, which is off for every family until
- * a parent turns it on; and change_calls, which applies a change only when every part of it
- * tightens, and otherwise records a proposal a parent approves. No tool turns calls on or off,
- * changes whether they're recorded or the private numbers, or answers the kid's contact request:
- * those are a parent's. Every call is in the activity log, and so is each change refused (once an
- * hour per reason).
+ * a parent turns it on; and change_calls, which applies a change to the call rules only when every
+ * part of it tightens, and otherwise records a proposal a parent approves. Calls' settings (on or
+ * off, recording, the private numbers, the kid's own number and the phone's emergency card) are
+ * only ever a proposal (family/parts/calls.ts): they decide what Belay collects, or who always
+ * rings. The kid's contact requests are answered with answer_request. Every call is in the activity
+ * log, and so is each change refused (once an hour per reason).
  *
  * With the scope off, nothing here says anything about a number: change_calls takes none (its
  * answer about a guessed number would say whose it is: a contact's, on the emergency card, blocked),
- * and the proposals waiting name no number or contact.
+ * and the proposals waiting name no number or contact. A private number, the kid's own and the
+ * emergency card's are never an AI app's to read, whatever the scope: proposing one gets the same
+ * answer whatever the phone has.
  */
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -20,20 +23,23 @@ import type { Deps } from "../deps.js";
 import { e164, ruleId } from "../device/schemas.js";
 import { type CallsOps, applyCallsPatch, applyOps } from "../family/calls/changes.js";
 import { classifyCallsChange } from "../family/calls/classify.js";
-import { CALL_LIMITS } from "../family/calls/numbers.js";
+import { CALL_LIMITS, cleanNumber, numberProblem } from "../family/calls/numbers.js";
 import { patchOf, settle, sideOf, sideProblem } from "../family/calls/patch.js";
 import { listCallRecords } from "../family/calls/records.js";
 import { callSettings, listContacts, listNumbers, proposedContactId } from "../family/calls/store.js";
 import { NO_NUMBER_OUT, OUTCOME_WORDS, REASON_WORDS, callChangeSentence, callsSummary, rulesInWords } from "../family/calls/words.js";
 import { type DeviceRow, findDeviceByName, listDevices } from "../family/devices.js";
-import { parentNumbersFor } from "../family/kidside.js";
+import { parentNumbersFor, phoneHelp } from "../family/kidside.js";
+import { cleanNumbers } from "../family/kidside-changes.js";
+import type { CallSettingsPart } from "../family/parts/calls.js";
 import { type Changer, type PolicyContext, RuleRefused } from "../family/policy.js";
 import { MAX_PENDING_PROPOSALS, changeWords, createProposal, listProposals } from "../family/proposals.js";
 import { recentRequests } from "../family/requests.js";
 import { notifyParents, proposalNotice } from "../push.js";
-import { AI_SCOPES, getSettings } from "../settings.js";
+import { AI_SCOPES, getSettings, parentNumbersProblem } from "../settings.js";
 import { durations, formatDuration, isoInZone, parseWhen } from "../time.js";
 import { type RefusedWhy, aiRefused } from "./limits.js";
+import { applyOrPropose } from "./parts.js";
 import type { Caller } from "./server.js";
 
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
@@ -54,11 +60,6 @@ export const ALWAYS =
 const CALLS = AI_SCOPES.calls.split(":")[0] ?? "Calls";
 
 /**
- * change_calls' one answer to a change that names a number while the Calls category is off: the
- * same whatever the number, since anything else (whose it is, on the emergency card, blocked or
- * not) would tell an AI app what a parent keeps from it.
- */
-/**
  * A contact's `texts`, over MCP: Belay doesn't decide who may text (Phase 5's texts, Option A:
  * Google Messages is the texting app), so the phone ignores it; it's kept for when Belay is the
  * texting app.
@@ -67,7 +68,15 @@ const TEXTS = `Not enforced: Google Messages is the kid's texting app, and Belay
 const TEXTS_REFUSED =
   "Nothing changed: Belay doesn't decide who may text (Google Messages is the texting app, so texting works with anyone, whatever a contact's texts says), so leave texts out. Blocking a number stops both its calls and its texts.";
 
-const NUMBERS_OFF = `Not done: a parent turned off AI access to calls in Belay's settings (it starts off), so change_calls takes no phone numbers: none to block or unblock, and no contact's numbers. You can still change the call rules, and change or remove contacts by id without their numbers. A parent can block a number or add a contact on the phone's Calls tab, or tick "${CALLS}" in Settings to let AI apps see calls.`;
+/**
+ * change_calls' one answer to a change that names a number while the Calls category is off: the
+ * same whatever the number, since anything else (whose it is, on the emergency card, blocked or
+ * not) would tell an AI app what a parent keeps from it.
+ */
+const NUMBERS_OFF = `Not done: a parent turned off AI access to calls in Belay's settings (it starts off), so change_calls takes no phone numbers: none to block, unblock or make private, no contact's numbers, and not the kid's own number or the emergency card's. You can still change the call rules, and change or remove contacts by id without their numbers. A parent can block a number or add a contact on the phone's Calls tab, or tick "${CALLS}" in Settings to let AI apps see calls.`;
+
+/** change_calls' settings, each only ever a proposal (family/parts/calls.ts), and never with the call rules. */
+const SETTINGS = ["on", "log", "private_numbers", "kid_number", "parent_numbers"] as const;
 
 export function registerCallsTools(server: McpServer, deps: Deps, caller: Caller): void {
   const { db } = caller;
@@ -124,7 +133,7 @@ export function registerCallsTools(server: McpServer, deps: Deps, caller: Caller
       return result({
         phone: row.name,
         calls: callsSummary(s),
-        ...(s?.enabled ? { rules: rulesInWords(s) } : { rules: "Calls are off: Belay isn't the phone app on this phone, so it doesn't decide who rings. Only a parent turns calls on, on the phone's Calls tab." }),
+        ...(s?.enabled ? { rules: rulesInWords(s) } : { rules: "Calls are off: Belay isn't the phone app on this phone, so it doesn't decide who rings. Turning them on is a parent's to approve: change_calls with on proposes it." }),
         always: ALWAYS,
         texts: TEXTS,
         contacts: contacts.map((c) => ({
@@ -147,7 +156,7 @@ export function registerCallsTools(server: McpServer, deps: Deps, caller: Caller
         proposals_waiting: listProposals(db, { deviceId: row.id, status: "pending" })
           .filter((p) => p.change.kind === "calls")
           .map((p) => ({ proposed: iso(p.createdAt), by: p.clientName, untrusted: { change: changeWords(p.change, p.label, undefined, { numbers }).title } })),
-        how_to_change: `change_calls applies a change at once only when it only tightens; anything else becomes a proposal a parent approves on the parent page (${parentsPage("/proposals")}). Only a parent turns calls on or off, decides whether they're recorded, or which numbers are private, and only a parent answers the kid's contact requests.`,
+        how_to_change: `change_calls applies a change at once only when it only tightens; anything else becomes a proposal a parent approves on the parent page (${parentsPage("/proposals")}). Calls on or off, recording, private numbers, the kid's own number and the emergency card are proposals too, on their own; answer_request proposes an answer to the kid's contact requests.`,
       });
     },
   );
@@ -216,6 +225,7 @@ export function registerCallsTools(server: McpServer, deps: Deps, caller: Caller
     texts: z.boolean().optional().describe("Leave it out: Belay doesn't decide who may text (Google Messages is the texting app), so it's refused"),
     parent: z.boolean().optional().describe("A parent: always rings, and on the kid's emergency card. Default false."),
   });
+  const numbers = z.array(z.string().min(1).max(40)).max(20);
   const contactChange = z.strictObject({
     id: ruleId.describe("The contact's id, as get_contacts shows it"),
     name: z.string().min(1).max(CALL_LIMITS.contactName).optional(),
@@ -230,7 +240,7 @@ export function registerCallsTools(server: McpServer, deps: Deps, caller: Caller
     {
       title: "Change calls",
       description:
-        "Changes who may call the kid and whom the kid may call, on a phone whose calls are on: the call rules (mode, unknown, withheld, outgoing, quiet), contacts (add, or change or remove by id from get_contacts) and blocked numbers. The server decides: a change that only tightens (only contacts, a stricter rule for unknown or withheld callers, outgoing to contacts only, quiet on, fewer contacts allowed to call, blocking a number) applies at once, within seconds when the phone is online; use it only when the parent asks. Anything else, or a mix, or anything that takes from a parent contact, becomes a proposal a parent approves or rejects on the parent page. Turning calls on or off, recording them and private numbers are a parent's alone. It can't block 911, 988 or an emergency number (they always work) or a contact's number; and while the phone has numbers Belay doesn't show AI apps (private ones, or ones on the kid's emergency card), every block you ask for is a proposal a parent checks. With the Calls category off (it starts off), it takes no phone numbers: blocking, unblocking, adding a contact and a contact's numbers need that category; the rules, and contacts by id without their numbers, don't. Belay doesn't decide who may text (Google Messages is the texting app, so texting works with anyone), so a contact's texts isn't something it changes; blocking a number stops its texts too. A change it refuses is in the activity log.",
+        "Changes who may call the kid and whom the kid may call, on a phone whose calls are on: the call rules (mode, unknown, withheld, outgoing, quiet), contacts (add, or change or remove by id from get_contacts) and blocked numbers. A change that only tightens (like only contacts, quiet on, blocking a number) applies at once; use it only when the parent asks. Anything else, or a mix, or anything that takes from a parent contact, becomes a proposal a parent approves. Calls' settings, on their own, are always a proposal: calls on or off, recording, private numbers, the kid's own number and the phone's emergency card. It can't block 911, 988 or an emergency number (they always work) or a contact's number; while the phone has numbers Belay doesn't show AI apps (private ones, or the emergency card's), every block is a proposal a parent checks. With the Calls category off (it starts off), it takes no phone numbers; the rules, and contacts by id without their numbers, don't need it. Belay doesn't decide who may text (Google Messages is the texting app, so texting works with anyone), so a contact's texts isn't something it changes; blocking a number stops its texts too.",
       inputSchema: {
         device: deviceParam,
         change: z
@@ -245,9 +255,16 @@ export function registerCallsTools(server: McpServer, deps: Deps, caller: Caller
             remove_contacts: z.array(ruleId).max(50).optional().describe("Ids of contacts to remove"),
             block_numbers: z.array(z.string().min(1).max(40)).max(50).optional().describe("Numbers to block, E.164; needs the Calls category"),
             unblock_numbers: z.array(z.string().min(1).max(40)).max(50).optional().describe("Numbers to unblock; needs the Calls category"),
-            on: z.boolean().optional().describe("Not yours to change: only a parent turns calls on or off"),
-            log: z.boolean().optional().describe("Not yours to change: only a parent decides whether calls are recorded"),
-            private_numbers: z.array(z.string().max(40)).max(50).optional().describe("Not yours to change: only a parent chooses private numbers"),
+            on: z.boolean().optional(),
+            log: z.boolean().optional().describe("Record calls"),
+            private_numbers: z.strictObject({ add: numbers.optional(), remove: numbers.optional() }).optional(),
+            kid_number: z.string().min(1).max(40).nullable().optional(),
+            parent_numbers: z
+              .array(z.strictObject({ name: z.string().min(1).max(40), number: z.string().min(1).max(40) }))
+              .max(4)
+              .nullable()
+              .optional()
+              .describe("Emergency card; null: the family's"),
           })
           .describe("What to change"),
         reason: z.string().min(1).max(1000).describe("Why, in a sentence or two, for the parent"),
@@ -263,19 +280,56 @@ export function registerCallsTools(server: McpServer, deps: Deps, caller: Caller
         return refusal(text);
       };
       if (row.revoked_at !== null) return refused("other", `${row.name} is disconnected, so Belay can't change anything on it.`);
-      if (change.on !== undefined || change.log !== undefined || change.private_numbers !== undefined) {
-        return refused("parents_only", "Only a parent turns calls on or off, decides whether calls are recorded, or which numbers are private, on the phone's Calls tab: you can't, and can't propose it.");
+      const asked = Object.keys(change);
+      const settings = asked.filter((k) => (SETTINGS as readonly string[]).includes(k));
+      if (settings.length && settings.length < asked.length) {
+        return refused("other", "Nothing changed: propose calls' settings (on or off, recording, private numbers, the kid's number, the emergency card) on their own, without the call rules.");
       }
       // Before anything looks at a number: the answer is the same whatever it is.
-      const namesNumbers = !!(change.block_numbers?.length || change.unblock_numbers?.length || change.add_contacts?.length || change.change_contacts?.some((c) => c.numbers !== undefined));
+      const namesNumbers = !!(
+        change.block_numbers?.length ||
+        change.unblock_numbers?.length ||
+        change.add_contacts?.length ||
+        change.change_contacts?.some((c) => c.numbers !== undefined) ||
+        change.private_numbers ||
+        change.kid_number !== undefined ||
+        change.parent_numbers !== undefined
+      );
       if (namesNumbers && !scopeOn()) return refused("numbers", NUMBERS_OFF);
+      if (settings.length) {
+        // A number's problem is about the number alone (its form, 911's), never about what the phone has.
+        const parts: CallSettingsPart[] = [];
+        const s = callSettings(db, row.id);
+        if (change.on !== undefined) parts.push({ what: "on", from: s?.enabled ?? false, to: change.on });
+        if (change.log !== undefined) parts.push({ what: "log", from: s?.log ?? false, to: change.log });
+        const current = change.private_numbers ? sideOf(db, row.id).privateNumbers : [];
+        for (const [typed, to] of [...(change.private_numbers?.add ?? []).map((n) => [n, true] as const), ...(change.private_numbers?.remove ?? []).map((n) => [n, false] as const)]) {
+          const problem = to ? numberProblem(typed, "private") : null;
+          const number = cleanNumber(typed);
+          if (problem || !e164.safeParse(number).success) return refused("other", `Nothing changed. ${problem ?? "Write each number in international form, like +15555550123."}`);
+          parts.push({ what: "private", number, from: current.includes(number), to });
+        }
+        const help = change.kid_number !== undefined || change.parent_numbers !== undefined ? phoneHelp(db, row.id) : null;
+        if (change.kid_number !== undefined) {
+          const number = change.kid_number === null ? null : cleanNumber(change.kid_number);
+          if (number !== null && !e164.safeParse(number).success) return refused("other", "Nothing changed. Write the kid's number in international form, like +15555550123.");
+          parts.push({ what: "kid_number", from: help?.kidNumber ?? null, to: number });
+        }
+        if (change.parent_numbers !== undefined) {
+          const card = change.parent_numbers === null ? null : cleanNumbers(change.parent_numbers);
+          const problem = card === null ? null : parentNumbersProblem(card);
+          if (problem) return refused("other", `Nothing changed. ${problem}`);
+          parts.push({ what: "parent_numbers", from: help?.ownParentNumbers?.map((n) => ({ name: n.name, number: n.number })) ?? null, to: card });
+        }
+        return applyOrPropose(deps, caller, { tool: "change_calls", kind: "call_settings", phone: row, parts, reason });
+      }
       // Never "done" for something the phone ignores: Belay doesn't decide who may text.
       if ([...(change.add_contacts ?? []), ...(change.change_contacts ?? [])].some((c) => c.texts !== undefined)) return refused("texts", TEXTS_REFUSED);
       const s = callSettings(db, row.id);
       if (!s?.enabled) {
         return refused(
           "other",
-          `Calls are off for ${row.name}: Belay isn't its phone app, so it doesn't decide who rings or block numbers. Only a parent turns calls on, on the phone's Calls tab; you can't, and can't propose it.`,
+          `Calls are off for ${row.name}: Belay isn't its phone app, so it doesn't decide who rings or block numbers. Turning calls on is a parent's to approve: propose it with on, on its own.`,
         );
       }
       const now = deps.now();

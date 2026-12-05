@@ -58,12 +58,12 @@ async function family(opts: { locateWaitMs?: number; client?: string } = {}) {
 }
 
 describe("location over MCP", () => {
-  it("the instructions say a help request is urgent, and that location is off until a parent turns it on", async () => {
+  it("the instructions say a help request is urgent, that location is off until a parent turns it on, and that its settings are proposals", async () => {
     const { client } = await family();
     const instructions = client.getInstructions() ?? "";
     expect(instructions).toContain("A help request is urgent. Tell the parent at once, plainly, and suggest they call the kid. Don't speculate about why.");
     expect(instructions).toContain("Where the phone is (location) is off for AI apps until a parent turns it on in Settings.");
-    expect(instructions).toContain("Only a parent turns location on or off, or changes the places, keeping location on, or lost mode");
+    expect(instructions).toContain("change_location proposes how it shares, keeping it on, the places and lost mode.");
   });
 
   it("with the scope off (the default) there's no fix and no place event, but whether the phone shares where it is shows", async () => {

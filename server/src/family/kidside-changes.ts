@@ -2,7 +2,8 @@
  * Phase 7's changes, each through family/policy.ts's changePolicy (or changePolicies, for a
  * family setting every phone gets): one transaction, the activity log, and a new policy version
  * when what the phone would see changed. All of them are a person's: a parent on the parent page,
- * or the server's CLI. No AI app sees a help request seen, or answers any request.
+ * the server's CLI, or a parent approving an AI app's proposal (family/parts). No AI app answers a
+ * request or marks help seen itself.
  */
 import type { DB } from "../db.js";
 import { e164 } from "../device/schemas.js";

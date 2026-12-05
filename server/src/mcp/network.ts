@@ -4,10 +4,11 @@
  * `network` scope, which is off for every family until a parent turns it on. Domains and app names
  * are their developers' words: they sit under `untrusted`. The apps' names come from the phone's
  * app list, so they need the Apps scope too, as in get_screen_time: without it, each app is the
- * package name the phone sent. No tool turns network logging on or off, and none proposes it:
- * collecting is a parent's choice alone. Nor does any read or change the phone's private websites
- * (never noted, like 988's): the server never keeps them, and nothing here says whether a phone has
- * any, or how many lookups were dropped; the words say they may exist, the same for every phone.
+ * package name the phone sent. Nothing here turns network logging on or off, or changes the
+ * private websites: change_web_filter only proposes those, for a parent to approve. Nor does any
+ * tool read the phone's private websites (never noted, like 988's): the server never keeps their
+ * lookups, and nothing here says whether a phone has any, or how many lookups were dropped; the
+ * words say they may exist, the same for every phone.
  * Every read is in the activity log.
  */
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -133,7 +134,7 @@ export function registerNetworkTools(server: McpServer, deps: Deps, caller: Call
         to: last,
         days_follow: `the phone's own time zone (${zone})`,
         network_logging: !s?.enabled
-          ? "off: the phone notes nothing now, so newer days aren't here. Only a parent turns it on."
+          ? "off: the phone notes nothing now, so newer days aren't here. Only a parent turns it on; change_web_filter can propose it."
           : report?.paused
             ? "on, but Android paused it: another user or profile is on the phone, so the phone notes nothing until it's gone."
             : "on",

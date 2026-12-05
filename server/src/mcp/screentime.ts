@@ -23,7 +23,7 @@ import { currentAgreement } from "../family/screentime/agreement.js";
 import { AI_MIN_SCHEDULE_MINUTES, aiScheduleProblem, locksTouched, setPhoneRules } from "../family/screentime/changes.js";
 import { classifyScreenTimeChange } from "../family/screentime/classify.js";
 import { WEEKDAYS, addDays, validDay, weekdayOf } from "../family/screentime/days.js";
-import { NAME_MAX, SCHEDULE_NAMES, appNamesOn, limitName } from "../family/screentime/names.js";
+import { type AppNames, NAME_MAX, SCHEDULE_NAMES, appNamesOn, limitName } from "../family/screentime/names.js";
 import { patchOf } from "../family/screentime/patch.js";
 import {
   type Limit,
@@ -31,6 +31,7 @@ import {
   type Schedule,
   canonical,
   extraSince,
+  familyLabels,
   findStageByName,
   listStages,
   newRuleId,
@@ -48,7 +49,9 @@ import { AI_PER_HOUR } from "../ratelimit.js";
 import { type AiScope, AI_SCOPES, getSettings } from "../settings.js";
 import { oneLine } from "../text.js";
 import { isValidTimeZone, isoInZone } from "../time.js";
+import { type StagesPart, stageData } from "../family/parts/stages.js";
 import { aiCounted, aiLimited, aiRefused } from "./limits.js";
+import { applyOrPropose } from "./parts.js";
 import type { Caller } from "./server.js";
 
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
@@ -142,7 +145,7 @@ export function registerScreenTimeTools(server: McpServer, deps: Deps, caller: C
       ...(apps ? {} : { which_apps: APPS_HIDDEN }),
       measuring: p.settings.measure
         ? "on: the phone sends how long apps are used, for get_screen_time"
-        : "off: the phone counts only to enforce its limits, and sends no minutes. Only a parent turns measuring on, on the parent page.",
+        : "off: the phone counts only to enforce its limits, and sends no minutes. Only a parent turns measuring on; change_phone can propose it.",
       days: { follow: p.settings.zone === "phone" ? "the phone's own time zone" : p.settings.zone, limits_reset_at: p.settings.day_starts },
       limits: p.rules.limits.map((l) => ({
         id: l.id,
@@ -334,7 +337,7 @@ export function registerScreenTimeTools(server: McpServer, deps: Deps, caller: C
         from: first,
         to: last,
         days_follow: p.settings.zone === "phone" ? `the phone's own time zone (${zone})` : zone,
-        measuring: p.settings.measure ? "on" : "off: the phone sends no minutes now, so newer days aren't here. Only a parent turns it on.",
+        measuring: p.settings.measure ? "on" : "off: the phone sends no minutes now, so newer days aren't here. Only a parent turns it on; change_phone can propose it.",
         days,
         reminder: "Screen time is a number, not a verdict about the kid. Report it plainly, don't guess why, and don't moralize.",
       });
@@ -376,37 +379,164 @@ export function registerScreenTimeTools(server: McpServer, deps: Deps, caller: C
     skip: z.array(day).max(366).optional().describe("Days it doesn't start (the whole list)"),
   });
 
+  const changeInput = z.strictObject({
+    limits: z.array(limitInput).max(50).optional(),
+    remove_limits: z.array(ruleId).max(50).optional().describe("Ids of limits to remove"),
+    schedules: z.array(scheduleInput).max(20).optional(),
+    remove_schedules: z.array(ruleId).max(20).optional().describe("Ids of schedules to remove"),
+    exempt_add: z.array(packageName).max(500).optional().describe("Apps never counted or paused"),
+    exempt_remove: z.array(packageName).max(500).optional(),
+    self_serve: z
+      .strictObject({ minutes: z.int().min(1).max(240), times: z.int().min(1).max(10) })
+      .nullable()
+      .optional()
+      .describe("Extra minutes the kid may take without asking, times a day; null for none"),
+    if_unmeasured: z.enum(["pause_limited", "keep_open"]).optional().describe("When Belay can't count: pause apps with a limit, or keep them open"),
+    stage: z.string().min(1).max(60).optional().describe("A stage's name: move the phone there"),
+    reset_to_stage: z.literal(true).optional(),
+  });
+  type ChangeInput = z.infer<typeof changeInput>;
+  const renames = (given: string | undefined, current: string) => given !== undefined && oneLine(given, NAME_MAX).toLowerCase() !== current.toLowerCase();
+
+  /**
+   * With the Apps category off, a change that names apps, or renames a limit on some (Belay would
+   * name it after them), gets block_app's refusal, the same whatever the apps, before anything looks
+   * at an app (the eighth review's K2). The activity log keeps it, once an hour.
+   */
+  const appsRefused = (rules: RuleSet, change: ChangeInput, deviceId: string | null): CallToolResult | null => {
+    const appsOff = scopeOff("apps");
+    if (!appsOff) return null;
+    const renamesApps = (change.limits ?? []).some((input) => {
+      const limit = input.id === undefined ? undefined : rules.limits.find((l) => l.id === input.id);
+      return limit !== undefined && renames(input.name, limit.name) && !(input.packages ?? limit.packages).includes("*");
+    });
+    if (!namesApps(change) && !renamesApps) return null;
+    aiRefused(deps, caller, "change_screen_time", deviceId, "apps");
+    return appsOff;
+  };
+
+  /** The rules as the change would leave them, from `base` (a phone's or a stage's), or why not. */
+  const build = (base: RuleSet, change: ChangeInput, where: string, appNames: AppNames): RuleSet | CallToolResult => {
+    const wanted: RuleSet = structuredClone(base);
+    for (const input of change.limits ?? []) {
+      if (input.id !== undefined) {
+        const index = wanted.limits.findIndex((l) => l.id === input.id);
+        const limit = wanted.limits[index];
+        if (!limit) return refusal(`No limit on ${where} has the id ${input.id}. get_rules lists them.`);
+        const changed: Limit = {
+          ...limit,
+          ...(input.packages !== undefined ? { packages: input.packages.includes("*") ? ["*"] : [...new Set(input.packages)] } : {}),
+          ...(input.minutes !== undefined ? { minutes: input.minutes } : {}),
+          ...(input.by_day !== undefined ? { by_day: input.by_day } : {}),
+        };
+        wanted.limits[index] = renames(input.name, limit.name) ? { ...changed, name: limitName(changed.packages, appNames) } : changed;
+      } else {
+        if (!input.packages || input.minutes === undefined) return refusal("A new limit needs packages (or [\"*\"] for a daily total) and minutes.");
+        const apps = input.packages.includes("*") ? ["*"] : [...new Set(input.packages)];
+        wanted.limits.push({ id: newRuleId("l"), name: limitName(apps, appNames), packages: apps, minutes: input.minutes, by_day: input.by_day ?? null });
+      }
+    }
+    for (const id of change.remove_limits ?? []) {
+      if (!wanted.limits.some((l) => l.id === id)) return refusal(`No limit on ${where} has the id ${id}. get_rules lists them.`);
+      wanted.limits = wanted.limits.filter((l) => l.id !== id);
+    }
+    for (const input of change.schedules ?? []) {
+      if (input.id !== undefined) {
+        const index = wanted.schedules.findIndex((s) => s.id === input.id);
+        const schedule = wanted.schedules[index];
+        if (!schedule) return refusal(`No schedule on ${where} has the id ${input.id}. get_rules lists them.`);
+        const kind = input.kind ?? schedule.kind;
+        wanted.schedules[index] = {
+          ...schedule,
+          kind,
+          ...(renames(input.name, schedule.name) ? { name: SCHEDULE_NAMES[kind] } : {}),
+          ...(input.days !== undefined ? { days: [...new Set(input.days)] } : {}),
+          ...(input.start !== undefined ? { start: input.start } : {}),
+          ...(input.end !== undefined ? { end: input.end } : {}),
+          ...(input.allow !== undefined ? { allow: [...new Set(input.allow)] } : {}),
+          ...(input.lock !== undefined ? { lock: input.lock } : {}),
+          ...(input.skip !== undefined ? { skip: [...new Set(input.skip)] } : {}),
+        };
+      } else {
+        if (!input.start || !input.end) return refusal("A new schedule needs start and end, like 21:00 and 07:00.");
+        const kind = input.kind ?? "custom";
+        wanted.schedules.push({
+          id: newRuleId("s"),
+          kind,
+          name: SCHEDULE_NAMES[kind],
+          days: input.days ? [...new Set(input.days)] : [...WEEKDAYS],
+          start: input.start,
+          end: input.end,
+          allow: [...new Set(input.allow ?? [])],
+          lock: input.lock ?? false,
+          skip: [...new Set(input.skip ?? [])],
+        });
+      }
+    }
+    for (const id of change.remove_schedules ?? []) {
+      if (!wanted.schedules.some((s) => s.id === id)) return refusal(`No schedule on ${where} has the id ${id}. get_rules lists them.`);
+      wanted.schedules = wanted.schedules.filter((s) => s.id !== id);
+    }
+    const exempt = new Set(wanted.exempt);
+    for (const pkg of change.exempt_add ?? []) exempt.add(pkg);
+    for (const pkg of change.exempt_remove ?? []) exempt.delete(pkg);
+    wanted.exempt = [...exempt].sort();
+    if (change.self_serve !== undefined) wanted.self_serve = change.self_serve;
+    if (change.if_unmeasured !== undefined) wanted.if_unmeasured = change.if_unmeasured;
+    return wanted;
+  };
+
+  /** An app's name on any of the family's phones, for a limit Belay names on a stage. */
+  const familyAppNames = (): AppNames => {
+    const label = familyLabels(db);
+    return (pkg) => {
+      const name = label(pkg);
+      return name === pkg ? null : oneLine(name, 40) || null;
+    };
+  };
+
+  /** A stage's rules (for_stage): a parent's to approve, always, since every phone on it gets them. */
+  const stageRules = (name: string, change: ChangeInput, reason: string): CallToolResult => {
+    const off = scopeOff("agreement");
+    if (off) return off;
+    if (change.stage !== undefined || change.reset_to_stage) return refusal("A stage's rules don't move to another stage: name a phone (device) for that.");
+    const stage = findStageByName(db, name);
+    if (!stage) {
+      const names = listStages(db).map((s) => s.name);
+      return refusal(names.length ? `No stage is called "${name}". The stages are: ${names.join(", ")}.` : "The family has no stages yet.");
+    }
+    const appsOff = appsRefused(stage.rules, change, null);
+    if (appsOff) return appsOff;
+    const wanted = build(stage.rules, change, `the stage ${stage.name}`, familyAppNames());
+    if ("content" in wanted) return wanted;
+    if (canonical(wanted) === canonical(stage.rules)) return refusal(`Nothing to change: ${stage.name}'s rules are already like that.`);
+    const short = aiScheduleProblem(stage.rules, wanted);
+    if (short) {
+      aiRefused(deps, caller, "change_screen_time", null, "short_schedule");
+      return refusal(short);
+    }
+    const from = stageData(stage);
+    const part: StagesPart = { what: "stage", id: stage.id, from, to: { ...from, rules: wanted } };
+    return applyOrPropose(deps, caller, { tool: "change_screen_time", kind: "stages", phone: null, parts: [part], reason });
+  };
+
   server.registerTool(
     "change_screen_time",
     {
       title: "Change screen time",
-      description:
-        `Changes one phone's screen-time rules: add or change limits (by id from get_rules) and schedules, remove them, add or remove exempt apps, set self-serve, or what happens when Belay can't count. The server decides: a change that only tightens (a lower or new limit, more apps under a limit, a schedule that starts earlier, ends later or runs on more days, fewer apps left open or exempt, less self-serve, pausing apps when Belay can't count) applies at once, within seconds when the phone is online; use it only when the parent asks. Anything else, or a mix, becomes a proposal for a parent, on the parent page, and so does anything about a schedule that locks the screen (a new one, a lock turned on, a change to one that locks): lock_phone locks now, a few times an hour. A schedule you add or change runs at least ${AI_MIN_SCHEDULE_MINUTES} minutes, or it's refused, not proposed. Moving it to another stage (stage, alone; needs the Stage and agreement category) is always a proposal; to Off belay, the last stage, refused: only a parent moves a phone there. You can't change measuring. The kid sees each limit's and schedule's name, so Belay names one you add or rename, never in your words: a limit after its apps (a daily total: "Screen time"), a schedule after its kind (School, Bedtime, Schedule); only a parent names one freely, on the parent page. Naming apps (under a limit, exempt, or open in a schedule), or renaming a limit on some, needs the Apps category.`,
+      description: `Changes one phone's screen-time rules: add or change limits (by id from get_rules) and schedules, remove them, add or remove exempt apps, set self-serve, or what happens when Belay can't count. A change that only tightens (a lower or new limit, more apps under a limit, a schedule that starts earlier, ends later or runs on more days, fewer apps left open or exempt, less self-serve, pausing apps when Belay can't count) applies at once; use it only when the parent asks. Anything else, or a mix, becomes a proposal for a parent, and so does anything about a schedule that locks the screen (a new one, a lock turned on, a change to one that locks): lock_phone locks now, a few times an hour. A schedule you add or change runs at least ${AI_MIN_SCHEDULE_MINUTES} minutes, or it's refused, not proposed. With the Stage and agreement category: stage (a move) and reset_to_stage (back to its stage's rules), each alone, and for_stage instead of device (a stage's rules); a move or a stage's rules are always a proposal. Measuring is change_phone's. The kid sees each limit's and schedule's name, so Belay names one you add or rename, never in your words: a limit after its apps (a daily total: "Screen time"), a schedule after its kind (School, Bedtime, Schedule); only a parent names one freely, on the parent page. Naming apps (under a limit, exempt, or open in a schedule), or renaming a limit on some, needs the Apps category.`,
       inputSchema: {
-        device: deviceParam,
-        change: z
-          .strictObject({
-            limits: z.array(limitInput).max(50).optional(),
-            remove_limits: z.array(ruleId).max(50).optional().describe("Ids of limits to remove"),
-            schedules: z.array(scheduleInput).max(20).optional(),
-            remove_schedules: z.array(ruleId).max(20).optional().describe("Ids of schedules to remove"),
-            exempt_add: z.array(packageName).max(500).optional().describe("Apps never counted or paused"),
-            exempt_remove: z.array(packageName).max(500).optional(),
-            self_serve: z
-              .strictObject({ minutes: z.int().min(1).max(240), times: z.int().min(1).max(10) })
-              .nullable()
-              .optional()
-              .describe("Extra minutes the kid may take without asking, times a day; null for none"),
-            if_unmeasured: z.enum(["pause_limited", "keep_open"]).optional().describe("When Belay can't count: pause apps with a limit, or keep them open"),
-            stage: z.string().min(1).max(60).optional().describe("Move the phone to this stage, by its name: always a proposal, on its own"),
-          })
-          .describe("What to change"),
+        device: deviceParam.optional(),
+        for_stage: z.string().min(1).max(60).optional().describe("A stage's name"),
+        change: changeInput.describe("What to change"),
         reason: z.string().min(1).max(1000).describe("Why, in a sentence or two, for the parent"),
       },
       annotations: { ...TIGHTEN, idempotentHint: false },
     },
-    ({ device, change, reason }) => {
-      const row = phone(device);
+    ({ device, for_stage, change, reason }) => {
+      if ((device === undefined) === (for_stage === undefined)) return refusal("Name a phone (device) or a stage (for_stage): one of them.");
+      if (for_stage !== undefined) return stageRules(for_stage, change, reason);
+      const row = phone(device ?? "");
       if (isRefusal(row)) return row;
       if (row.revoked_at !== null) return refusal(`${row.name} is disconnected, so Belay can't change anything on it.`);
       const now = deps.now();
@@ -414,23 +544,8 @@ export function registerScreenTimeTools(server: McpServer, deps: Deps, caller: C
       const label = phoneLabels(db, row.id);
       // What this AI app reads back names no app while the Apps category is off: the apps are counted.
       const said = scopeOn("apps") ? label : null;
-      // The kid sees the names: Belay writes them for what the AI app adds or renames (names.ts).
-      const appNames = appNamesOn(db, row.id);
-      const renames = (given: string | undefined, current: string) => given !== undefined && oneLine(given, NAME_MAX).toLowerCase() !== current.toLowerCase();
-      // First, before anything looks at an app (the eighth review's K2): with the Apps category off, a
-      // change that names apps, or renames a limit on some (Belay would name it after them), gets
-      // block_app's refusal, the same whatever the apps. The activity log keeps it, once an hour.
-      const appsOff = scopeOff("apps");
-      if (appsOff) {
-        const renamesApps = (change.limits ?? []).some((input) => {
-          const limit = input.id === undefined ? undefined : p.rules.limits.find((l) => l.id === input.id);
-          return limit !== undefined && renames(input.name, limit.name) && !(input.packages ?? limit.packages).includes("*");
-        });
-        if (namesApps(change) || renamesApps) {
-          aiRefused(deps, caller, "change_screen_time", row.id, "apps");
-          return appsOff;
-        }
-      }
+      const appsOff = appsRefused(p.rules, change, row.id);
+      if (appsOff) return appsOff;
       const tooMany = () =>
         listProposals(db, { deviceId: row.id, status: "pending", limit: MAX_PENDING_PROPOSALS }).length >= MAX_PENDING_PROPOSALS
           ? refusal(`${MAX_PENDING_PROPOSALS} proposals for ${row.name} are already waiting. Ask the parent to look at them on the Proposals page first.`)
@@ -470,73 +585,19 @@ export function registerScreenTimeTools(server: McpServer, deps: Deps, caller: C
         });
       }
 
-      // The rules as the change would leave them.
-      const wanted: RuleSet = structuredClone(p.rules);
-      for (const input of change.limits ?? []) {
-        if (input.id !== undefined) {
-          const index = wanted.limits.findIndex((l) => l.id === input.id);
-          const limit = wanted.limits[index];
-          if (!limit) return refusal(`No limit on ${row.name} has the id ${input.id}. get_rules lists them.`);
-          const changed: Limit = {
-            ...limit,
-            ...(input.packages !== undefined ? { packages: input.packages.includes("*") ? ["*"] : [...new Set(input.packages)] } : {}),
-            ...(input.minutes !== undefined ? { minutes: input.minutes } : {}),
-            ...(input.by_day !== undefined ? { by_day: input.by_day } : {}),
-          };
-          wanted.limits[index] = renames(input.name, limit.name) ? { ...changed, name: limitName(changed.packages, appNames) } : changed;
-        } else {
-          if (!input.packages || input.minutes === undefined) return refusal("A new limit needs packages (or [\"*\"] for a daily total) and minutes.");
-          const apps = input.packages.includes("*") ? ["*"] : [...new Set(input.packages)];
-          wanted.limits.push({ id: newRuleId("l"), name: limitName(apps, appNames), packages: apps, minutes: input.minutes, by_day: input.by_day ?? null });
-        }
+      // The rules as the change would leave them: back to the stage's, or changed.
+      let wanted: RuleSet;
+      if (change.reset_to_stage) {
+        if (Object.keys(change).length > 1) return refusal("Propose going back to the stage's rules on its own, without other changes.");
+        const off = scopeOff("agreement");
+        if (off) return off;
+        if (!p.stage) return refusal(`${row.name} isn't on a stage, so there are no stage's rules to go back to.`);
+        wanted = structuredClone(p.stage.stage.rules);
+      } else {
+        const built = build(p.rules, change, row.name, appNamesOn(db, row.id));
+        if ("content" in built) return built;
+        wanted = built;
       }
-      for (const id of change.remove_limits ?? []) {
-        if (!wanted.limits.some((l) => l.id === id)) return refusal(`No limit on ${row.name} has the id ${id}. get_rules lists them.`);
-        wanted.limits = wanted.limits.filter((l) => l.id !== id);
-      }
-      for (const input of change.schedules ?? []) {
-        if (input.id !== undefined) {
-          const index = wanted.schedules.findIndex((s) => s.id === input.id);
-          const schedule = wanted.schedules[index];
-          if (!schedule) return refusal(`No schedule on ${row.name} has the id ${input.id}. get_rules lists them.`);
-          const kind = input.kind ?? schedule.kind;
-          wanted.schedules[index] = {
-            ...schedule,
-            kind,
-            ...(renames(input.name, schedule.name) ? { name: SCHEDULE_NAMES[kind] } : {}),
-            ...(input.days !== undefined ? { days: [...new Set(input.days)] } : {}),
-            ...(input.start !== undefined ? { start: input.start } : {}),
-            ...(input.end !== undefined ? { end: input.end } : {}),
-            ...(input.allow !== undefined ? { allow: [...new Set(input.allow)] } : {}),
-            ...(input.lock !== undefined ? { lock: input.lock } : {}),
-            ...(input.skip !== undefined ? { skip: [...new Set(input.skip)] } : {}),
-          };
-        } else {
-          if (!input.start || !input.end) return refusal("A new schedule needs start and end, like 21:00 and 07:00.");
-          const kind = input.kind ?? "custom";
-          wanted.schedules.push({
-            id: newRuleId("s"),
-            kind,
-            name: SCHEDULE_NAMES[kind],
-            days: input.days ? [...new Set(input.days)] : [...WEEKDAYS],
-            start: input.start,
-            end: input.end,
-            allow: [...new Set(input.allow ?? [])],
-            lock: input.lock ?? false,
-            skip: [...new Set(input.skip ?? [])],
-          });
-        }
-      }
-      for (const id of change.remove_schedules ?? []) {
-        if (!wanted.schedules.some((s) => s.id === id)) return refusal(`No schedule on ${row.name} has the id ${id}. get_rules lists them.`);
-        wanted.schedules = wanted.schedules.filter((s) => s.id !== id);
-      }
-      const exempt = new Set(wanted.exempt);
-      for (const pkg of change.exempt_add ?? []) exempt.add(pkg);
-      for (const pkg of change.exempt_remove ?? []) exempt.delete(pkg);
-      wanted.exempt = [...exempt].sort();
-      if (change.self_serve !== undefined) wanted.self_serve = change.self_serve;
-      if (change.if_unmeasured !== undefined) wanted.if_unmeasured = change.if_unmeasured;
 
       if (canonical(wanted) === canonical(p.rules)) return refusal(`Nothing to change: ${row.name}'s rules are already like that.`);
       // Not even as a proposal: twenty one-minute schedules would pause the phone twenty times an hour.

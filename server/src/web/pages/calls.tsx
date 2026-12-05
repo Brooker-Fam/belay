@@ -146,7 +146,7 @@ const RulesForm: FC<{ view: View; device: DeviceView; settings: CallSettings | n
       </p>
       <p class="muted small">
         The kid sees on the phone who can call them and whether calls are recorded. Only a parent turns calls on or off, or chooses to record them: AI apps
-        can't, and can't propose it. They may tighten the rest, and propose the rest.
+        only propose it, for you to approve. They may tighten the rest, and propose the rest.
       </p>
       <div>
         <button type="submit">{on ? "Save" : "Turn calls on"}</button>

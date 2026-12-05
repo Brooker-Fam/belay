@@ -14,6 +14,7 @@
 import type { ChatConfig } from "../config.js";
 import type { DB } from "../db.js";
 import type { Deps } from "../deps.js";
+import type { ParentPageKey } from "../parent-pages.js";
 import {
   CHAT_CUT,
   CHAT_FAILED,
@@ -49,6 +50,8 @@ export type TurnEvent =
   | { t: "text"; d: string }
   | { t: "work"; d: string }
   | { t: "proposal"; id: string }
+  /** A button to a part of the parent page (open_parent_page): `device` is the phone's id, for a phone's page. */
+  | { t: "page"; page: ParentPageKey; device: string | null }
   | { t: "done"; id: string };
 
 /** What the browser shows while a tool runs. */
@@ -73,11 +76,21 @@ const WORK: Record<string, string> = {
   pause_phone: "Pausing the phone",
   lock_phone: "Locking the phone",
   change_screen_time: "Changing screen time",
+  change_stages: "Writing a proposal",
   change_calls: "Changing calls",
   change_wifi_only: "Changing Wi-Fi only apps",
+  change_web_filter: "Changing the web filter",
+  change_phone: "Changing the phone's settings",
+  change_texts: "Writing a proposal",
+  change_location: "Writing a proposal",
+  change_caregivers: "Changing caregivers",
+  change_family: "Writing a proposal",
+  answer_request: "Writing a proposal",
   mark_apps_reviewed: "Marking apps reviewed",
   locate_now: "Asking the phone where it is",
   propose_change: "Writing a proposal",
+  open_parent_page: "Finding the right page",
+  more_tools: "Getting the right tool",
 };
 export const workWords = (tool: string): string => WORK[tool] ?? "Checking Belay";
 
@@ -142,6 +155,7 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
   };
   const cards: ChatCard[] = [];
   const proposals: string[] = [];
+  const pages: { page: ParentPageKey; device: string | null }[] = [];
   let shown = "";
   let line: string | null = null;
   // A tool that changes things began: sending the message again may not be safe.
@@ -171,6 +185,11 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
         proposals.push(id);
         emit({ t: "proposal", id });
       },
+      page: (page, device) => {
+        if (pages.some((p) => p.page === page && p.device === device)) return;
+        pages.push({ page, device });
+        emit({ t: "page", page, device });
+      },
     });
     const messages: ModelMessage[] = modelWindow(threadMessages(db, o.threadId, HISTORY_LOAD), o.tz);
     const turnAt = deps.now();
@@ -182,6 +201,7 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
         line = CHAT_CUT;
         break;
       }
+      // The tools as they are now: more_tools may have loaded an area's since the last call.
       const request = { model: chat.model, maxTokens: CHAT_MAX_OUTPUT_TOKENS, system, tools: tools.definitions, messages, providers: price.providers };
       // Byte-level tokenizers can use a token per UTF-8 byte. Count the complete serialized
       // request and leave room for the provider's tool and message framing.
@@ -311,7 +331,8 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
   }
 
   for (const id of proposals) cards.push({ kind: "proposal", id });
-  if (!line && shown.trim() === "" && proposals.length === 0) line = wrote ? CHAT_FAILED : CHAT_NO_ANSWER;
+  for (const p of pages) cards.push({ kind: "page", ...p });
+  if (!line && shown.trim() === "" && proposals.length === 0 && pages.length === 0) line = wrote ? CHAT_FAILED : CHAT_NO_ANSWER;
   if (line) say(`${shown.trim() ? "\n\n" : ""}${line}`);
   const text = shown.trim();
   let id: string | null = null;

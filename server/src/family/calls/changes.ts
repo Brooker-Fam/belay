@@ -4,8 +4,8 @@
  * checked here as well as in the callers:
  *
  * - Turning calls on or off, recording them (`log`) and the private numbers decide what Belay
- *   collects: a parent's alone (the parent page, or the server's CLI acting as one). An AI app
- *   can't change them, and can't propose to either.
+ *   collects: a parent's alone (the parent page, the server's CLI acting as one, or a parent
+ *   approving an AI app's proposal, family/parts/calls.ts). An AI app never changes them itself.
  * - Who may call, whom the kid may call, quiet times, the contacts and the blocked numbers: a
  *   parent's, or an AI app's when every part of the change tightens (classify.ts). An AI app's
  *   other changes are proposals a parent approves (family/proposals.ts, with patch.ts's patch).

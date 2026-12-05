@@ -107,7 +107,8 @@ const TierForm: FC<{ view: View; device: DeviceView; settings: TextSettings | nu
       </p>
       <p class="muted small">
         The kid sees on the phone that Belay reads their texts, and what it sends you. Only a parent turns texts on or off, or chooses what Belay sends: AI
-        apps can't, and can't propose it. AI apps see alerts only if you allow Text alerts in Settings (it starts off), and never the counts.
+        apps only propose it, for you to approve. AI apps see alerts, and propose changes here, only if you allow Text alerts in Settings (it starts
+        off), and never see the counts.
       </p>
       <div>
         <button type="submit">{on ? "Save" : "Turn texts on"}</button>

@@ -203,9 +203,9 @@ ones a parent answered; and it deletes them a year after they last changed. Help
 kept until the phone is deleted.
 
 Phase 3 makes Request a union on `kind`: `app`, `more_time` (more minutes for a limit
-today) and `agreement` (the kid's answer to the family agreement). Only a parent answers;
-an approved `more_time` answer carries the `minutes` given, and the policy's
-`screen_time.extra` gets them. What the server does with them:
+today) and `agreement` (the kid's answer to the family agreement). Only a parent answers (an
+AI client's answer is a proposal a parent approves); an approved `more_time` answer carries the
+`minutes` given, and the policy's `screen_time.extra` gets them. What the server does with them:
 
 - A new `more_time` request for a limit that has one waiting takes its place, like an app's,
   with the kid's earlier reason until they write another; a new `agreement` answer takes the
@@ -385,8 +385,8 @@ calls (30 a minute).
 
 Phase 3, network logging. How many times each app looked up each domain, one local day per
 entry, only while the policy's `network_log` is on (a parent's choice alone, off by default).
-Its `private_domains` are the family's private websites, a parent's alone too (never an AI
-client's, not even as a proposal, and never shown to one): the server keeps what a parent types
+Its `private_domains` are the family's private websites, a parent's alone too (an AI client's
+only as a proposal a parent approves, and never shown to one): the server keeps what a parent types
 as the registrable domain the phone keeps, so `www.example.org/help` is `example.org`.
 
 ```json
@@ -450,7 +450,7 @@ phone's other calls (30 a minute).
 
 Phase 13, mobile data use. How many bytes each app used on mobile data, one local day per entry,
 with the day's Wi-Fi total, only while the policy's `mobile_data.measure` is on (a parent's choice
-alone, off by default; never an AI client's, not even as a proposal).
+alone, off by default; an AI client's only as a proposal a parent approves).
 
 ```json
 { "days": [ { "day": "2026-11-17", "zone": "America/Los_Angeles", "from": 1794808800000,
@@ -607,7 +607,8 @@ What the server does with them:
   gains that was blocked is unblocked. Making a number private deletes the records kept of it,
   and of the contact who has it.
 - **Who may change what:** turning calls on or off, `log` and `private_numbers` are a parent's
-  alone (the parent page or the server's CLI), never an AI client's, not even as a proposal. An
+  alone (the parent page or the server's CLI); an AI client only proposes them, on their own, for
+  a parent to approve (`private_numbers` only with the `calls` scope). An
   AI client may apply a change whose every part tightens (`mode: contacts`, a stricter `unknown`
   or `withheld`, `outgoing: contacts`, `quiet` on, fewer contacts allowed to call, a number
   taken off a contact, blocking a number); anything else, and anything that takes from a
@@ -688,9 +689,11 @@ What the server does with them:
   tier and `self_harm_alerts` are kept for next time). Texts start at tier 2 with
   `self_harm_alerts` on, unless the parent chooses otherwise.
 - **Who may change what:** turning texts on or off, the tier, `self_harm_alerts` and
-  `private_numbers` are a parent's alone (the parent page or the server's CLI), never an AI
-  client's, not even as a proposal, and never a caregiver's. "This was a mistake" (a parent's)
-  marks an alert and deletes its `line`; the rules change only with an update of Belay. Adding a
+  `private_numbers` are a parent's alone (the parent page or the server's CLI), never a
+  caregiver's; an AI client only proposes them, for a parent to approve (with the `texts` scope;
+  `private_numbers` with the `calls` scope). "This was a mistake" (a parent's, or an AI client's
+  proposal a parent approves) marks an alert and deletes its `line`; the rules change only with
+  an update of Belay. Adding a
   contact from an alert or a number's counts loosens, so it's a parent's too.
 - **Kept:** alerts a year, counts 90 days (the hourly clean-up deletes older ones). Stop
   collecting (Phase 11) deletes both and turns texts off. Making a number private deletes what
@@ -706,7 +709,8 @@ What the server does with them:
 
 The last stage, and the hand-over. Every step loosens or deletes, so each is a parent's action on
 the parent page, or the server's CLI acting as one (never an AI client's, not even as a
-proposal), and the phone shows each step before it happens.
+proposal, except stopping a kind of data, which an AI client may propose for a parent to approve
+after the same list of what goes), and the phone shows each step before it happens.
 
 - **Off belay** is a stage (Phase 3) every family has, always the last one: no limits or
   schedules, its own name, and it can't be deleted. The policy's **`off_belay`** carries the
@@ -768,7 +772,8 @@ proposal), and the phone shows each step before it happens.
 - **Lost mode** (`lost`, any mode): the parent's message on the lock screen, location kept
   on, a fix every 5 minutes, and one screen lock (during a call Telecom has, about 2 minutes
   after the call ends; the audio mode alone never holds it off); everything goes back when it ends.
-- **Only a parent** turns location on or off, changes places, `keep_on` or lost mode.
+- **Only a parent** turns location on or off, changes places, `keep_on` or lost mode (an AI
+  client only proposes them; places and lost mode only with the `location` scope).
   An AI client may read fixes only with the `location` scope on (off by default), and may
   ask for `locate_now` only in `on_demand` or `periodic` mode; the kid's notice names it.
 - **What the server sends:** `location` is null until a parent first sets anything about
@@ -795,7 +800,8 @@ proposal), and the phone shows each step before it happens.
   `parent_numbers`, and Android's own emergency information.
 - **`ai_reads`** lists the data categories the parents' AI app may read, so the kid's
   "What your parent can see" says so for each.
-- No AI tool answers a request; parents answer on the parent page.
+- An AI tool only proposes an answer to a request; parents answer on the parent page, or by
+  approving it there.
 
 What the server does with them:
 
@@ -1071,7 +1077,7 @@ server decides whether a change tightens or loosens.
 | `screen_time` | ScreenTime? | Phase 3; null measures nothing and limits nothing |
 | `stage` | `{name, number, since, next?: {name, unlocks: string[], how?, screen_time?}}`? | Phase 3, for the kid's screen; `unlocks` and `how` are the family's words |
 | `agreement` | `{version, sections: [{title, text}], kid_agreed_at?, parents_agreed_at?}`? | Phase 3; at most 20 sections of 2000 characters |
-| `network_log` | `{enabled, private_domains}` | Phase 3: whether the phone logs which domains its apps look up (`POST /network`); off unless a parent turns it on, never an AI app. `private_domains`: the family's private websites, at most 100 registrable domains (lowercase hostnames, checked like a `network` entry's `domain`) the phone never keeps a lookup of, or of a name under one, like 988's websites; a parent's alone, sent whether logging is on or off. A phone that doesn't know it reads `{enabled}` as before |
+| `network_log` | `{enabled, private_domains}` | Phase 3: whether the phone logs which domains its apps look up (`POST /network`); off unless a parent turns it on (an AI app only proposes it). `private_domains`: the family's private websites, at most 100 registrable domains (lowercase hostnames, checked like a `network` entry's `domain`) the phone never keeps a lookup of, or of a name under one, like 988's websites; a parent's alone, sent whether logging is on or off. A phone that doesn't know it reads `{enabled}` as before |
 | `mobile_data` | `{wifi_only: string[], measure: bool}` | Phase 13, always sent: the Wi-Fi-only apps (above), at most 100 package names, sorted; `measure`: send `POST /mobile-data`. Both off by default; a phone that doesn't know it ignores it, and a phone that does reads a policy without it as both off |
 | `location` | Location? | Phase 4; null or `mode: off`: no location at all |
 | `ai_reads` | string[] | Phase 7: the data categories the AI app may read |

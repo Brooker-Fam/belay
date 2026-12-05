@@ -70,7 +70,7 @@ Nothing new about the kid's own use of the phone: no content, no names, no accou
 **How long apps are used (Phase 3), only while the family has screen time on.** The phone
 counts it itself, from Android's usage events, to keep the limits and schedules: which app
 is on the screen, from when to when, and when the screen is on and unlocked. What it *sends*
-depends on the policy's `measure`, which only a parent sets (never an AI app):
+depends on the policy's `measure`, which only a parent sets (an AI app only proposes it):
 
 - With `measure` on (the kid sees "How long you use apps"): each day's minutes per app and how
   many times each was opened, the screen minutes in each hour and the number of unlocks, and
@@ -96,10 +96,10 @@ Not collected: what's on the screen, what's typed, the pages of websites, notifi
 anything inside an app.
 
 **Which websites and services apps look up (Phase 3), only while a parent has network logging
-on.** Off by default, for every phone. Only a parent turns it on, on the phone's page under Web
-(or the server's CLI, acting as one), never an AI app, and no AI app can propose it. While it's
-on, Android logs the phone's DNS lookups for Belay (its device-owner network logging), and Belay
-keeps, on the phone, only this:
+on.** Off by default, for every phone. Only a parent turns it on, on the phone's page under Web (or
+the server's CLI, acting as one), never an AI app, which only proposes it, with the Network
+category. While it's on, Android logs the phone's DNS lookups for Belay (its device-owner network
+logging), and Belay keeps, on the phone, only this:
 
 - For each app, each day: the names of the websites and online services it looked up, reduced to
   their registrable part (`chat-7.cdn.example.com` is noted as `example.com`), and how many times.
@@ -147,7 +147,7 @@ phone never blocks aren't kept even if a phone sends them. AI apps read it only 
 
 **How much mobile data apps use (Phase 13), only while a parent measures it.** Off by default,
 for every phone. Only a parent turns it on, on the phone's Mobile data page (or the server's CLI,
-acting as one), never an AI app, and no AI app can propose it. While it's on, Belay reads
+acting as one), never an AI app, which only proposes it. While it's on, Belay reads
 Android's own accounting (`NetworkStatsManager`, which a device owner reads for every app) and
 sends, for each local day:
 
@@ -497,6 +497,11 @@ sends outside the family's server, and the parent page says so where you choose 
   own names only with the Apps category too. Which apps are Wi-Fi only is a rule, shown with the
   phone's rules (by name only with Apps); making one Wi-Fi only needs the Apps category, as
   blocking one does, since its answers name which apps the phone has (the seventh review's M1).
+  What an AI app asks to change is held to the same categories: a proposal's words, as an AI app
+  reads them, name nothing from a category a parent keeps from it, and never a private number or
+  website, the emergency card's numbers or a caregiver; a change that would name such data is
+  refused the same way whatever the data is; and a part about something it doesn't read is always
+  proposed, never answered "it's like that already".
 - **Caregivers a parent adds** (Phase 12: a grandparent for a weekend, a babysitter, a coach on
   a trip), on their own pages, only while their access lasts (at most 30 days, until a parent
   renews it), and only for the phones and the things a parent chose for each: whether a phone is
@@ -511,15 +516,19 @@ sends outside the family's server, and the parent page says so where you choose 
   part of what the server already keeps, live. Never the apps, screen time, calls, network
   activity, earlier fixes or the places, lost mode, the activity log, settings, stages, the
   agreement or other caregivers. A help notice to a caregiver's browser carries what a parent's
-  does (the phone's name and the kid's words), encrypted end to end. AI apps never see caregivers.
+  does (the phone's name and the kid's words), encrypted end to end. AI apps never see caregivers
+  (one may end a caregiver's access early when a parent asks, and propose the rest, with answers
+  that are the same whether or not a caregiver has the name).
 - **Belay's chat**, only where whoever runs the server turned it on, and only for a parent who
   accepted its card: what that parent types, and what the chat looks up for them (what an AI app
   could read, no more), goes to the chat's model through Vercel's AI Gateway, which see it while
   they answer and are asked on every request to keep none of it (above). Its reads and changes
-  are in the activity log, as "Belay chat, for" the parent, and anything that loosens a rule is a
-  proposal a parent approves. Each parent's conversations are theirs alone: the other parents
-  (not even in a download of the family's data), caregivers, AI apps and the kid never see them
-  (whoever runs the server can, as everything in the database).
+  are in the activity log, as "Belay chat, for" the parent, and anything but making a phone stricter
+  (loosening a rule, collecting more, giving someone access, an answer to the kid, a setting) is a
+  proposal a parent approves. What it may read is the parent page's alone. Each parent's
+  conversations are theirs alone: the other parents (not even in a download of the family's data),
+  caregivers, AI apps and the kid never see them (whoever runs the server can, as everything in the
+  database).
 - **Google**, only for a parent who signs in with Google: that their Google account signed in to
   the family's Belay, and when (above). The activity log says which Google account a parent
   connected or disconnected, and when, for every parent to see. An account a phone's Play Store
@@ -845,7 +854,8 @@ default (above).
 **Stopping collecting (Phase 11).** A parent can stop one kind of data for a phone, on its page,
 at any time, and the server deletes what it keeps of it at once, after a confirmation that lists
 exactly what goes (counted then: if more arrives before the parent confirms, the list is shown
-again). It's in the activity log, with what went. Only a parent does it, never an AI app.
+again). It's in the activity log, with what went. Only a parent does it: an AI app may propose it,
+and the parent approving it sees the same list of what goes.
 
 - **Screen time:** measuring turns off, and every usage day goes (minutes per app, opens, the hours
   the phone was used, unlocks). While the phone still has time limits, its check-ins still say

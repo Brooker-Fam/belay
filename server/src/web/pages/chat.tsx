@@ -1,23 +1,46 @@
 /**
  * The Chat page (web/chat.tsx): the consent card first, then one conversation, the parent's words
  * on the right and Belay's on the left, with the cards that go with an answer: the help card
- * above it, and an Approve card under it for each proposal it made. Without JavaScript the form
- * posts and the page comes back with the answer; static/chat.js shows the answer as it's written.
+ * above it, an Approve card under it for each proposal it made, and a button to each part of the
+ * parent page it sent the parent to (open_parent_page), for what only a parent does there.
+ * Without JavaScript the form posts and the page comes back with the answer; static/chat.js shows
+ * the answer as it's written.
  */
 import type { FC } from "hono/jsx";
 import type { Proposal } from "../../family/proposals.js";
-import { changeWords } from "../../family/proposals.js";
 import { CHAT_CONSENT_VERSION, CHAT_KEEP_DAYS, CHAT_TEXT_MAX, type ChatMessage, type ChatThread } from "../../chat/store.js";
+import { PARENT_PAGES, type ParentPageKey } from "../../parent-pages.js";
 import { formatDateTime } from "../../time.js";
 import { Icon } from "../icons.js";
 import { Csrf, Empty, Layout, Notice, PostButton, Time, type View } from "../ui.js";
-import { PROPOSAL_STATUS, ProposalCard, type ProposalDetails } from "./requests.js";
+import { PROPOSAL_STATUS, ProposalCard, type ProposalShown, proposalWhere } from "./requests.js";
 
 export interface ChatProposal {
   p: Proposal;
   stale?: string;
-  details?: ProposalDetails;
+  /** In a parent's words (family/proposals.ts's parentWords). */
+  shown: ProposalShown;
 }
+
+/**
+ * A button to a part of the parent page, under the answer that sent the parent there: its path
+ * is one of PARENT_PAGES' (parent-pages.ts), in code, with the phone's id from the family's rows.
+ * Never a link the model wrote. `phone` is the phone it's about, when the page is a phone's.
+ */
+export const ChatPageCard: FC<{ page: ParentPageKey; phone: { id: string; name: string } | null }> = ({ page, phone }) => {
+  const p = PARENT_PAGES[page];
+  if (p.phone && !phone) return null;
+  return (
+    <div class="card chat-page-link">
+      <p class="small muted">
+        Only a parent does this, on the parent page{p.phone && phone ? `, on ${phone.name}'s page` : ""}: {p.does}
+      </p>
+      <a class="button" href={p.path(phone?.id ?? "")}>
+        {p.title}
+      </a>
+    </div>
+  );
+};
 
 /** Above an answer whose question spoke of someone being harmed, or that the model wouldn't give. */
 export const ChatHelpCard: FC = () => (
@@ -43,7 +66,7 @@ export const ChatHelpCard: FC = () => (
 /** A proposal under the answer that made it: Approve or Reject while it waits, then how it was decided. */
 export const ChatProposalCard: FC<{ view: View; proposal: ChatProposal; back: string }> = ({ view, proposal, back }) => {
   const { p } = proposal;
-  if (p.status === "pending") return <ProposalCard view={view} p={p} stale={proposal.stale} details={proposal.details} back={back} />;
+  if (p.status === "pending") return <ProposalCard view={view} p={p} stale={proposal.stale} shown={proposal.shown} back={back} />;
   // As the card that waited (requests.tsx's ProposalCard), its answer in the chip, as Proposals' Decided lists it.
   return (
     <div class="card" id={`proposal-${p.id}`}>
@@ -52,9 +75,9 @@ export const ChatProposalCard: FC<{ view: View; proposal: ChatProposal; back: st
           <Icon name="proposal" />
         </span>
         <div>
-          <strong>{changeWords(p.change, p.label).title}</strong>
+          <strong>{proposal.shown.title}</strong>
           <p class="small muted">
-            {p.deviceName}
+            {proposalWhere(p)}
             {p.decidedBy && (p.status === "outdated" ? `; not applied when ${p.decidedBy} approved it` : `; ${p.status} by ${p.decidedBy}`)}
           </p>
         </div>
@@ -86,8 +109,10 @@ export const ChatConsentCard: FC<{ view: View; model: string; scopes: string[]; 
       Change what AI apps and the chat may read under <a href="/settings#ai">AI access in Settings</a>.
     </p>
     <p>
-      It isn't a doctor, a counselor or a lawyer. It doesn't diagnose anyone, and it can be wrong. It can block an app, pause or lock a phone, or tighten
-      screen time when you ask; anything that loosens a rule waits for a parent to tap Approve.
+      It isn't a doctor, a counselor or a lawyer. It doesn't diagnose anyone, and it can be wrong. When you ask, it can make a phone stricter (block an
+      app or a website, pause or lock it, tighten screen time or calls). Anything else you ask it to change waits for a parent to tap Approve: loosening
+      a rule, collecting more, giving someone access, an answer to your kid, or a setting. What it may read, your account and sign-in, and a few other
+      things only you change, on the parent page: for those it shows you a button to the right place.
     </p>
     <p>
       <strong>In an emergency, call 911.</strong> In a crisis, call or text 988, any time.
@@ -104,12 +129,26 @@ export const ChatConsentCard: FC<{ view: View; model: string; scopes: string[]; 
   </div>
 );
 
-const ChatEntry: FC<{ view: View; m: ChatMessage; latest: boolean; proposals: ReadonlyMap<string, ChatProposal>; back: string }> = ({ view, m, latest, proposals, back }) => (
+/** The phone a page card is about, by its id, if it's still the family's. */
+export const phoneFor = (phones: ReadonlyMap<string, string>, id: string | null): { id: string; name: string } | null => {
+  const name = id === null ? undefined : phones.get(id);
+  return id !== null && name !== undefined ? { id, name } : null;
+};
+
+const ChatEntry: FC<{
+  view: View;
+  m: ChatMessage;
+  latest: boolean;
+  proposals: ReadonlyMap<string, ChatProposal>;
+  phones: ReadonlyMap<string, string>;
+  back: string;
+}> = ({ view, m, latest, proposals, phones, back }) => (
   <li class={`msg ${m.role}`} id={latest ? "latest" : undefined}>
     <span class="sr-only">{m.role === "parent" ? "You:" : "Belay:"}</span>
     {m.cards.some((c) => c.kind === "help") && <ChatHelpCard />}
     {m.text && <div class="bubble">{m.text}</div>}
     {m.cards.map((c) => {
+      if (c.kind === "page") return <ChatPageCard page={c.page} phone={phoneFor(phones, c.device)} />;
       const proposal = c.kind === "proposal" ? proposals.get(c.id) : undefined;
       return proposal ? <ChatProposalCard view={view} proposal={proposal} back={back} /> : null;
     })}
@@ -128,10 +167,12 @@ export const ChatPage: FC<{
   messages: ChatMessage[];
   threads: ChatThread[];
   proposals: ReadonlyMap<string, ChatProposal>;
+  /** The family's phones, id to name, for the buttons to a phone's page. */
+  phones?: ReadonlyMap<string, string>;
   draft?: string;
   message?: string;
   error?: string;
-}> = ({ view, model, consent, thread, messages, threads, proposals, draft, message, error }) => {
+}> = ({ view, model, consent, thread, messages, threads, proposals, phones = new Map(), draft, message, error }) => {
   const back = thread ? `/chat?thread=${thread.id}` : "/chat";
   const earlier = threads.filter((t) => t.id !== thread?.id);
   return (
@@ -173,7 +214,7 @@ export const ChatPage: FC<{
             </div>
             <ol class="chat-log" id="chat-log" aria-label="Conversation">
               {messages.map((m, i) => (
-                <ChatEntry view={view} m={m} latest={i === messages.length - 1} proposals={proposals} back={back} />
+                <ChatEntry view={view} m={m} latest={i === messages.length - 1} proposals={proposals} phones={phones} back={back} />
               ))}
             </ol>
             {messages.length === 0 && (

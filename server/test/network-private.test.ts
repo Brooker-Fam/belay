@@ -5,7 +5,8 @@
  * domain, at most 100, sent whether logging is on or off); what a parent types cleaned to the
  * registrable domain; a parent's alone, in the activity log with a count and never a name; making
  * one private deletes what the server kept of it, and the server drops any that arrive anyway,
- * without a word in its log. An AI app can't read the list or change it, not even as a proposal.
+ * without a word in its log. An AI app can't read the list, or change it itself: it only proposes
+ * a change (change_web_filter, with the Network category), whose words never name a site.
  * Made-up apps and names only.
  */
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -429,10 +430,11 @@ describe("AI apps and the private websites", () => {
     expect(JSON.parse(seen.text)).toMatchObject({ reminder: expect.stringContaining("Belay never notes 988's websites, or the websites a parent made private for a phone") });
   });
 
-  it("no tool reads them, counts them or changes them, not even as a proposal", async () => {
+  it("no tool reads them or counts them; change_web_filter only proposes one, and answers the same whether it's private already", async () => {
     const { client, call, phone, t, policy } = await connected(["example.org", "example.net"]);
     const tools = (await client.listTools()).tools;
-    expect(JSON.stringify(tools.map((x) => [x.name, x.inputSchema]))).not.toMatch(/private.?(domain|website|site)/i);
+    // Only change_web_filter takes one, to propose it: no other tool's input names them.
+    expect(JSON.stringify(tools.filter((x) => x.name !== "change_web_filter").map((x) => [x.name, x.inputSchema]))).not.toMatch(/private.?(domain|website|site)/i);
     expect(tools.find((x) => x.name === "get_network_activity")?.description).toContain("never the websites a parent made private for the phone (you can't see which, or whether there are any)");
     expect(client.getInstructions() ?? "").toContain("Logging never notes 988's websites or a parent's private ones: you can't see which, or whether there are any.");
     // What every read that names the phone says: never which websites, nor how many.
@@ -448,10 +450,23 @@ describe("AI apps and the private websites", () => {
       expect(res.isError, `${name}: ${res.text.slice(0, 200)}`).toBe(false);
       expect(res.text, name).not.toMatch(/(?<!belay\.)example\.(org|net)|2 private websites|private_domains/);
     }
-    // There's no proposal for them either.
+    // propose_change has no kind for them.
     const proposed = await call("propose_change", { device: "Alex's phone", change: { kind: "private_websites" }, reason: "The parent asked." });
     expect(proposed.isError).toBe(true);
     expect(t.deps.server.prepare("SELECT COUNT(*) AS n FROM proposals WHERE device_id = ?").get(phone.deviceId)).toEqual({ n: 0 });
+    // change_web_filter proposes one, never applies it, and says the same whether the phone has it:
+    // a site that's private already, one that isn't, one that's private taken off, one that isn't.
+    const answers = [];
+    for (const change of [{ add: ["example.org"] }, { add: ["example.com"] }, { remove: ["example.net"] }, { remove: ["example.info"] }]) {
+      const res = await call("change_web_filter", { device: "Alex's phone", change: { private_websites: change }, reason: "The parent asked." });
+      expect(res.isError, JSON.stringify(change)).toBe(false);
+      expect(JSON.parse(res.text), JSON.stringify(change)).toMatchObject({ status: "proposed: waiting for a parent to approve or reject it", changes: [{ untrusted: { change: "A change to the private websites" } }] });
+      answers.push(res.text);
+    }
+    expect(new Set(answers).size).toBe(1);
+    expect(answers[0]).not.toMatch(/(?<!belay\.)example\.(org|com|net|info)/);
     expect(policy().network_log.private_domains).toEqual(["example.net", "example.org"]);
+    // The reads still name none of them, nor the proposals' sites.
+    expect((await call("get_policy", { device: "Alex's phone" })).text).not.toMatch(/(?<!belay\.)example\.(org|com|net|info)/);
   });
 });

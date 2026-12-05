@@ -149,17 +149,23 @@ describe("network activity over MCP", () => {
     expect((await call("get_network_activity", { device: "Nobody's phone" })).text).toContain('No phone is called "Nobody\'s phone"');
   });
 
-  it("says when logging is off or paused, and no tool turns it on or off", async () => {
+  it("says when logging is off or paused, and that only a parent turns it on or off: change_web_filter only proposes it", async () => {
     const { t, ctx, sam, phone, call, client } = await family();
     updateSettings(t.db, { aiScopes: { network: true } });
-    expect((await call("get_network_activity", { device: "CI phone" })).json.network_logging).toBe("off: the phone notes nothing now, so newer days aren't here. Only a parent turns it on.");
+    expect((await call("get_network_activity", { device: "CI phone" })).json.network_logging).toBe("off: the phone notes nothing now, so newer days aren't here. Only a parent turns it on; change_web_filter can propose it.");
+    const on = await call("change_web_filter", { device: "CI phone", change: { network_logging: true }, reason: "The parent asked." });
+    expect(on.json).toMatchObject({ status: "proposed: waiting for a parent to approve or reject it", why: "Part of it has Belay collect more about the kid, so a parent decides." });
     setNetworkLog(ctx(), phone.deviceId, true, sam);
     await deviceCall(t, phone.token, "checkin", { status: device({ enforcement: { policy_version: 1, network_log: { enabled: true, paused: true } } }) });
     expect((await call("get_network_activity", { device: "CI phone" })).json.network_logging).toContain("on, but Android paused it");
     const tools = (await client.listTools()).tools.map((x) => x.name);
     expect(tools).toContain("get_network_activity");
     expect(tools.filter((x) => /network/.test(x))).toEqual(["get_network_activity"]);
-    expect(client.getInstructions() ?? "").toContain("Only a parent turns network logging on or off: you can't, and can't propose it, either way.");
+    expect(client.getInstructions() ?? "").toContain("change_web_filter proposes network logging on or off, and private websites.");
+    // Off is a proposal too: what Belay collects is the parent's choice, either way (on, above).
+    const off = await call("change_web_filter", { device: "CI phone", change: { network_logging: false }, reason: "The parent asked." });
+    expect(off.json.status).toBe("proposed: waiting for a parent to approve or reject it");
+    expect(Policy.parse(buildPolicy(t.db, phone.deviceId, t.now())).network_log.enabled).toBe(true);
   });
 });
 

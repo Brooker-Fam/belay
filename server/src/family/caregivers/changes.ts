@@ -2,10 +2,12 @@
  * Phase 12: what parents change about caregivers, and what caregivers do
  * (docs/design/phase12-caregivers.md).
  *
- * A parent adds, changes, renews, ends and removes a caregiver on the parent page; never an AI app,
- * not even as a proposal: giving someone access to the kid's phone is a parent's decision. The
- * server's command line (admin.ts) adds, renews and ends one too, through the same functions,
- * logged as the server's, like its other changes. Each change gives the phones it touches a new
+ * A parent adds, changes, renews, ends and removes a caregiver on the parent page. An AI app (the
+ * chat too) only proposes adding, changing, renewing or removing one, for a parent to approve
+ * (family/parts/caregivers.ts): giving someone access to the kid's phone is a parent's decision.
+ * It ends one's access itself, when a parent asks: that only takes access away. The server's
+ * command line (admin.ts) adds, renews and ends one too, through the same functions, logged as the
+ * server's, like its other changes. Each change gives the phones it touches a new
  * policy (the kid's screen lists who has access, with what and until when), and is in the activity
  * log. The hourly clean-up ends access whose time came.
  *
@@ -22,7 +24,7 @@ import type { Deps } from "../../deps.js";
 import { CARE_PER_HOUR } from "../../ratelimit.js";
 import { nameLine } from "../../text.js";
 import { locateNow } from "../location/changes.js";
-import { type CaregiverActor, type Changed, type Person, type PolicyContext, RuleRefused, changePolicies, lockPhone, pausePhone } from "../policy.js";
+import { type CaregiverActor, type Changed, type Changer, type Person, type PolicyContext, RuleRefused, changePolicies, lockPhone, pausePhone } from "../policy.js";
 import {
   CAREGIVER_CAN,
   type Caregiver,
@@ -39,8 +41,8 @@ import {
 
 type Parent = { kind: "parent"; parentId: string };
 
-/** The parent who did it, as a caregiver's row and link keep them; null for the server's command line. */
-const parentOf = (who: Person): string | null => (who.kind === "parent" ? who.parentId : null);
+/** The parent who did it (or the one an AI app acted for, ending access), as a caregiver's row and link keep them; null for the server's command line. */
+const parentOf = (who: Changer): string | null => (who.kind === "server" ? null : who.parentId);
 
 /** How long a caregiver may pause the phone for, in minutes: 15 minutes to 4 hours. */
 export const CARE_PAUSE_MINUTES = [15, 30, 60, 120, 240] as const;
@@ -201,12 +203,13 @@ function forgetAccess(db: DB, id: string): void {
 }
 
 /**
- * Ends a caregiver's access: a parent's "End access now" (or the command line's `caregiver-end`),
- * or, `atItsEnd`, the hourly clean-up once its time came (the server's, recorded as ended at its
- * end time). Their sessions, browsers and unused link go at once, and their phones' policies stop
+ * Ends a caregiver's access: a parent's "End access now" (or the command line's `caregiver-end`,
+ * or an AI app's change_caregivers for a parent: ending access only takes it away), or,
+ * `atItsEnd`, the hourly clean-up once its time came (the server's, recorded as ended at its end
+ * time). Their sessions, browsers and unused link go at once, and their phones' policies stop
  * listing them. False when it had ended already.
  */
-export function endCaregiver(ctx: PolicyContext, id: string, who: Person, opts: { atItsEnd?: boolean } = {}): boolean {
+export function endCaregiver(ctx: PolicyContext, id: string, who: Changer, opts: { atItsEnd?: boolean } = {}): boolean {
   const { db, now } = ctx;
   const before = mustGet(db, id);
   if (before.endedAt !== null) return false;
