@@ -1,20 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Belay's mark, the rope B, in one colour for the status bar. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="54"
-    android:viewportHeight="54">
+    android:viewportWidth="24"
+    android:viewportHeight="24">
     <group
-        android:pivotX="27"
-        android:pivotY="27"
-        android:rotation="18">
+        android:translateX="0.15"
+        android:translateY="-0.05"
+        android:scaleX="0.37"
+        android:scaleY="0.37">
         <group
-            android:translateX="-27"
-            android:translateY="-29">
+            android:pivotX="32"
+            android:pivotY="31"
+            android:rotation="-6">
             <path
-                android:pathData="M46,32 H58 A12,12 0 0 1 70,44 L67,70 A12,12 0 0 1 55,80 H51 A11,11 0 0 1 40,69 L38,41 A9,9 0 0 1 46,32 Z"
-                android:strokeWidth="5"
+                android:pathData="M27.5 46.4V15.5a5 5 0 0 1 5-5h2.5a9 9 0 0 1 0 18c-5 0-5 3.5 0 3.5a10 10 0 0 1 0 20"
                 android:strokeColor="#FFFFFFFF"
+                android:strokeWidth="7.4"
+                android:strokeLineCap="butt"
+                android:strokeLineJoin="round" />
+            <path
+                android:pathData="M35 52H21.5c-2.5 0-4.5 0.3-6 1.3"
+                android:strokeColor="#FFFFFFFF"
+                android:strokeWidth="7.4"
                 android:strokeLineCap="round"
                 android:strokeLineJoin="round" />
         </group>
