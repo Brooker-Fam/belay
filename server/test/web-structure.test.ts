@@ -596,6 +596,14 @@ describe("the stylesheet", () => {
     expect(msg?.body).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/);
   });
 
+  it("on a wide screen, puts the page beside the sidebar, and keeps lines of words and a form's fields to a width that reads", () => {
+    const rules = styleRules(css);
+    const main = rules.filter((r) => r.media.includes("min-width: 60em") && r.selector.split(",").map((s) => s.trim()).includes("body.shell > main"));
+    expect(main.map((r) => r.body).join(";")).toMatch(/margin-inline:\s*0(;|\s|$)/);
+    expect(rules.find((r) => r.selector === "form.stack > *" && r.media === "")?.body).toMatch(/max-width:\s*\d+(\.\d+)?rem/);
+    expect(rules.find((r) => r.selector.startsWith("main p,") && r.media === "")?.body).toMatch(/max-width:\s*\d+(\.\d+)?rem/);
+  });
+
   it("keeps a list's rows inside their card on a 320px phone: a row's column doesn't grow to fit its form", () => {
     // A caller's "Their name" and "Add as contact", in a `1fr` column, pushed past the card's edge.
     const rules = styleRules(css);

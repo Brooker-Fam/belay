@@ -150,7 +150,8 @@ header.top form { margin: 0; }
   .more-sheet .menu-signout button { width: 100%; justify-content: flex-start; gap: 12px; padding: 8px 12px; border-radius: 12px; color: var(--muted); font-weight: 500; text-align: left; }
   .more-sheet .menu-signout button:hover { background: var(--chip); color: var(--text); }
   .more-sheet .menu-signout .icon { width: 22px; height: 22px; }
-  body.shell > main, body.shell > footer { padding-inline: 32px; }
+  /* The page beside the sidebar, not centred in what's left of the screen with a gap before it. */
+  body.shell > main, body.shell > footer { padding-inline: 32px; margin-inline: 0; }
 }
 main { max-width: 52rem; margin: 0 auto; padding: 20px 16px 32px; }
 main.narrow { max-width: 30rem; padding-top: 40px; }
@@ -206,6 +207,10 @@ dl.facts dd { margin: 0; }
 dl.facts.pairs { margin-bottom: 16px; }
 /* Fields one under another. A stack as tall as the card beside it keeps its rows at the top. */
 .stack { display: grid; gap: 10px; align-content: start; }
+/* On a wide screen, lines of words that read (about 80 characters at most), and a form's fields
+   no wider than what goes in them, though the card around them is wider. */
+main p, main blockquote, main :is(ul, ol):not([role="list"]) > li { max-width: 40rem; }
+form.stack > * { max-width: 36rem; }
 label { font-weight: 600; font-size: 0.9375rem; }
 /* A checkbox or radio with its words: the whole row is the target, 44px at least, and the words wrap beside the box. */
 label.check { font-weight: 400; display: block; position: relative; min-height: var(--tap); padding: 10px 0 10px calc(1.25em + 10px); }
@@ -323,6 +328,8 @@ ul.reviews > li:first-child { padding-top: 0; }
 .kind.removed { color: var(--bad); }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
 .filters input[type=search] { width: auto; flex: 1; min-width: 160px; }
+/* Beside the search where there's room, as wide as its choices. */
+@media (min-width: 40em) { .filters select { width: auto; flex: 0 1 15rem; min-width: 0; } }
 .danger-zone { border-color: var(--bad); }
 .steps li { margin-bottom: 8px; }
 form.inline { display: inline; margin: 0; }
