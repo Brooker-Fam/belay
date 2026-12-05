@@ -63,11 +63,13 @@ of it. [privacy.md](privacy.md) has every detail.
 
 - **A service.** No company runs it, and there's no account or fee. You run it and keep it
   running, for years.
-- **A way to read your kid's life.** Belay never collects messages, what's said on calls,
-  photos, or what's on the screen, and it never tracks the phone continuously.
-- **Finished.** Phase 5's texts aren't built: texting isn't managed, and the texting app
-  works with anyone. Phase 9 isn't built either: each family's own package name, which
-  matters for Google's developer verification (section 2).
+- **A way to read your kid's life.** Belay never collects conversations, what's said on calls,
+  photos, or what's on the screen, and it never tracks the phone continuously. With texts on, it
+  reads new texts on the phone and sends you only what you chose (section 7): at most, the one
+  message where its rules found a possible danger.
+- **Finished.** Phase 9 isn't built: each family's own package name, which matters for Google's
+  developer verification (section 2). And Belay doesn't decide who your kid texts: Google
+  Messages stays the texting app, and works with anyone you haven't blocked.
 - **Checked on a real phone.** Every Pixel checklist is still to do. The biggest open
   question is the first step: if a real Pixel 8 refuses Belay as its device owner over USB,
   the plan changes ([phase0-checklist.md](phase0-checklist.md)). And the hardening locks
@@ -95,7 +97,10 @@ list. In short, a kid can:
 - unlock the screen right after "Lock now" (they know their PIN; the apps stay paused);
 - with calls on, restart the phone and leave it locked: until it's unlocked, calls ring in the
   phone's own app without your call rules. Belay records those calls afterwards, and the Calls
-  tab says how long the phone stayed locked.
+  tab says how long the phone stayed locked;
+- with texts on, chat in another app (one you approved), or write what Belay's simple English
+  word rules don't catch: other words, another language, a picture. Belay reads texts, and only
+  their words.
 
 **What it takes:**
 
@@ -497,11 +502,13 @@ Belay gives Claude goes to its provider, Anthropic, under its terms
 | Stage and agreement | on | the kid's stage, the family agreement, and their answers to it |
 | Location | **off** | where the phone is |
 | Calls | **off** | who calls whom, and other people's numbers |
+| Text alerts | **off** | the possible dangers Belay found in texts: the kind, with whom and when, and with the top tier the one message; never the counts |
 | Network | **off** | which websites and services the apps look up |
 
-Location, Calls and Network start off for every family: they're about where your kid is, about
-other people who never agreed to Belay (their friends' numbers), and about which websites and
-services your kid's apps use. Turn one on only if you want Claude's help with it. A category a
+Location, Calls, Text alerts and Network start off for every family: they're about where your
+kid is, about other people who never agreed to Belay (their friends' numbers and words), about
+your kid's texts, and about which websites and services your kid's apps use. Turn one on only if
+you want Claude's help with it. A category a
 new version of Belay adds starts off if you had turned any off, marked "new" until you save. The
 kid's phone shows which ones are on: "Your parent's AI app can read this.", and, with every
 category off too, what Claude can always read: the phone's name, how it's doing and its problems,
@@ -513,7 +520,7 @@ otherwise, only with the Apps category on). **Anything that loosens**
 (allowing an app, resuming the phone, a higher limit, another stage) **is only a proposal:** it
 waits on the **Proposals** page until a parent approves it. Claude never answers the kid's
 requests, and can't change measuring screen time, location's settings, turning calls on or
-off, network logging, factory reset, debugging, reset protection, maintenance mode, updates,
+off, texts, network logging, factory reset, debugging, reset protection, maintenance mode, updates,
 the recovery key, or Off belay's steps (section 9), not even as a proposal. Through one
 connection, it may check where the phone is at most 6 times an hour, and pause or lock it at
 most 6 times an hour; the kid sees every check. Times in its answers are in the family's
@@ -628,7 +635,8 @@ you can see, every rule and every answer. Say so, and show them. Some things wor
 - Why there are rules now, and that they're meant to loosen as they show they can handle it
   (section 9).
 - How to ask: a new app waits, "Why I want it" goes to you, and you'll answer every request.
-- What you can see, and what you can't: no messages, no screen, no photos.
+- What you can see, and what you can't: no conversations, no screen, no photos. If you turn
+  texts on, show them what Belay sends you, on their phone under "What your parent can see".
 - "I need help" reaches you at once, and 911 and 988 always work, call or text, even while the
   phone is paused. Belay never records a call with 911 or 988.
 - That a phone that goes quiet, or a setting that changes, shows up for you: silence is a
@@ -754,12 +762,66 @@ people; a counselor calls back from their own number, which those 2 hours let th
 caller whose caller ID may be fake is a stranger, whatever number it shows (one showing a
 parent's number goes to voicemail, so a parent on a line that fails the check can leave a
 message).
-Texting isn't managed yet: the texting app works with anyone, and a contact's "Can text" does
-nothing for now.
+Belay doesn't decide who your kid texts: Google Messages stays the texting app and works with
+anyone you haven't blocked, so a contact's **Can text** does nothing. With texts on, every contact
+counts as known (next section).
 
 **Not yet checked on a Pixel:** real calls, the lock screen, Bluetooth, and what happens when
 Belay's phone app breaks ([phase5-checklist.md](phase5-checklist.md)). Never call or text 911
 or 988 to test.
+
+### Texts, off by default
+
+Off until you turn texts on, on the phone's **Texts** tab ([server.md](server.md#texts-phase-5)).
+Google Messages stays your kid's texting app, with its chats, group texts and spam protection:
+Belay doesn't change who your kid can text, and can't stop a text from arriving (block a number
+on the Calls tab for that). With texts on, Belay names itself Google Messages' archival app and
+reads new texts on the phone with simple word rules: no cloud service, no AI, and nothing from
+before you turned texts on. Texts sent as SMS or MMS are read on any phone. Chats (RCS) reach
+Belay only if Google Messages takes its archival setting, which hasn't been checked on a real
+phone yet. You choose what Belay sends you:
+
+- **Who and when:** how many texts your kid sends and gets each day with each contact (or
+  number), and when a number that isn't a contact texts them for the first time. Belay doesn't
+  read what texts say.
+- **Alerts**, the default: who and when, and, when Belay's rules find a possible danger in a
+  text, what kind it was, with whom and when, never the words. The rules look for a stranger
+  asking to meet or where your kid lives, someone asking for photos or to keep a secret, what
+  scams ask for, insults and threats, your kid sending their address or school to someone who
+  isn't a contact, and words about hurting themselves in a text your kid sent.
+- **Alerts with the message:** also the one message where the rules found it, at most 280
+  characters. Never the rest of the conversation, and never a self-harm alert's.
+
+**Self-harm alerts**, on unless you untick them: when a text your kid sends talks about hurting
+themselves, you hear at once that Belay found that, without the message. Either way, your kid
+sees 988's number on the phone at once, and their phone says which you chose.
+
+**Add your kid's friends as contacts**, on the Calls tab, or with **Add as contact** beside a new
+number on the Texts tab. Contacts count as known: a friend's texts bring no "new number" alert,
+and the rules that look for strangers (asking to meet, a scam, your kid's address sent to someone
+who isn't a contact) stay quiet for them, so the alerts you get are about people you don't know.
+Simple rules get it wrong both ways: they miss things, and they find what isn't there. Every alert
+is a possible danger, never a fact about your kid; **This was a mistake** marks one, and deletes
+its message if Belay kept one.
+
+**Never read**, whatever you choose, decided by Belay's code on the phone before a text is read:
+texts with 911 and other emergency numbers, 988 (and its older number), short numbers (like a
+crisis text line's), names or email addresses, or the numbers you made private on the Calls tab,
+and a group text with any of them in it.
+
+Your kid sees it all: the notice that the phone is managed says Belay reads their texts (or only
+counts them), "What your parent can see" says exactly what Belay sends you, and "What Belay told
+your parent" lists every alert, by kind. Google Messages may tell them that their messages are
+archived: that's Belay, which keeps no copy of the conversations, on the phone or on your server.
+Alerts are kept a year, counts 90 days. The urgent ones (a request for photos, self-harm) reach
+your browser at once, if you turned notices on; the rest are in the daily summary. Claude sees
+alerts only with its Text alerts category on, which starts off, and never the counts; it can't
+turn texts on or change what Belay sends, not even as a proposal. If Belay can't read texts, the
+Texts tab says so, and why (section 8).
+
+**Not yet checked on a Pixel:** whether Google Messages takes its archival setting from Belay,
+so that chats (RCS) reach it; what Google Messages shows your kid; and texts with a release build
+([phase5-checklist.md](phase5-checklist.md), sections 12 and 14). Never text 911 or 988 to test.
 
 ### Network logging, off by default
 
@@ -1042,6 +1104,30 @@ Chrome ignores it, but other apps' browsing through it skips the web filter. Rem
 the kid joining any new network. **Wireless debugging** is in Developer options: with it, another
 phone, or an app on this one, can change settings around Belay. Turn it off, or lock developer
 options under Hardening ([threat-model.md](threat-model.md#getting-around-belay-the-phase-2-audit)).
+
+### Texts don't reach Belay
+
+With texts on, the phone's page and its **Texts** tab quote Belay on the phone whenever something
+is in the way, and say **Belay can't read texts on the phone** when it can't read any (in the
+daily summary too). Texting still works: only what Belay sends you stops, or misses chats. What
+the phone says, and what to do:
+
+- **"Belay doesn't have permission to read texts."** Belay gives itself that permission while
+  texts are on, as the phone's manager. Android allows that only for an app whose install allowed
+  it, which an install from a computer does, and so does each of Belay's own updates
+  ([platform notes](platform-notes.md#i4-restricted-permissions-what-an-install-allowlists)). If
+  the phone says so anyway, update Belay over USB: run the setup kit or `provision.sh` again, in
+  maintenance mode if debugging is locked (Updating, above).
+- **"Google Messages isn't installed…"** or **"Google Messages isn't the texting app…":** Belay
+  still reads texts sent as SMS or MMS, but chats can't reach it. A Pixel comes with Google
+  Messages. To make it the texting app again, untick **Changing default apps** under **Locked on
+  the phone** on the phone's page, choose Google Messages in the phone's Settings > Apps > Default
+  apps > SMS app, and lock it again.
+- **"Belay isn't the device owner…":** Belay isn't the phone's manager any more, which the phone's
+  page says first, and much else stops working with it (section 4 sets the phone up again).
+- **"Android refused Google Messages' configuration…"** or **"Belay couldn't read the phone's
+  texts…":** Belay tries again at each step, the hourly check included. Until then it reads texts
+  sent as SMS or MMS, or, for the second, none.
 
 ## 9. Loosening over time, and off belay
 

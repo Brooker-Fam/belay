@@ -8,13 +8,16 @@ Open-source, AI-first parental controls for a kid's first Android phone.
 **Status: built, and run end to end on the Android 17 emulator in CI; not yet checked on a
 real Pixel.** Phases 1 to 8 and 10 to 13 are built: the phone reports its apps to the family's
 own server, new apps wait until a parent approves them, the web is filtered, and the settings
-that undo Belay are locked when a parent turns protection on; screen time, location, calls,
-the kid's help button, self-updates and the recovery key, backups, Android's own Parental
+that undo Belay are locked when a parent turns protection on; screen time, location, calls and
+texts, the kid's help button, self-updates and the recovery key, backups, Android's own Parental
 Controls reported and removed, the setup kit, the hand-over at the end, caregivers, and
 Wi-Fi-only apps with mobile data use are there too, and one server can host more than one
-family, each walled off, when whoever runs it turns that on. Phase 5's texts aren't built (they
-wait on one Pixel test, which debug builds carry), nor is the rest of Phase 9 (each family's own
-build of Belay). A parent manages it by asking Claude or on the parent page. Locking factory
+family, each walled off, when whoever runs it turns that on. With texts on, Google Messages stays
+the texting app, and Belay reads new texts on the phone for possible dangers and sends the
+parents alerts, never conversations. Texts sent as SMS or MMS are read on any phone. Chats (RCS)
+reach Belay only if Google Messages takes its archival setting, which hasn't been checked on a
+real phone yet. The rest of Phase 9 (each family's own build of Belay) isn't built. A parent
+manages it by asking Claude or on the parent page. Locking factory
 reset and USB debugging, and setting reset protection, is a separate step a parent takes when
 ready. What a determined kid can still do is in [docs/threat-model.md](docs/threat-model.md);
 the phase checklists, from
@@ -38,7 +41,7 @@ no monthly fee and no company that can change or disappear. A parent mostly mana
 asking Claude (or any MCP client) things like "what did they install this week, and is it
 OK?", with a web page as the fallback.
 
-## What exists today (Phases 1 to 8 and 10 to 13, except Phase 5's texts)
+## What exists today (Phases 1 to 8 and 10 to 13)
 
 All of it is built, and runs end to end on the Android 17 emulator in CI; none of it has been
 checked on a real Pixel yet. Of Phase 9 (more families), only the server's part is built.
@@ -114,8 +117,23 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   phone's own app, unfiltered, and the parents are told. So they do after a restart, until the
   phone is first unlocked: then Belay records those calls from Android's call log, by the same
   rules, and the parents see how long the phone stayed locked.
-  Texts aren't built; debug builds carry their one Pixel test (T8), an adb switch that for an hour
-  counts Google Messages' updates and never reads a text (the
+  **Phase 5 (the phone's side): texts.** While a parent has texts on, Google Messages stays the
+  texting app, and Belay names itself Google Messages' archival app (in its managed configuration,
+  as device owner), holds `READ_SMS` by policy (only then), and reads new texts from Android's own
+  message store on the phone, with simple word rules: no cloud service, no AI, and nothing from
+  before texts went on. Texts sent as SMS or MMS are read on any phone. Chats (RCS) reach Belay
+  only if Google Messages takes its archival setting, which hasn't been checked on a real phone
+  yet. As the family chooses, it counts texts each day with each contact or number and notes a
+  new number's first text, sends the kind of possible danger its rules find (a stranger asking to
+  meet, secrecy, a request for photos, personal information sent to a stranger, a scam, bullying,
+  self-harm in a text the kid sent), and at the top tier the one message. Belay's code never reads
+  texts with 911, emergency numbers, 988, short numbers, names, email addresses or the family's
+  private numbers, nor a group text with any of them, and decides that before a text is read.
+  When a text the kid sends talks about hurting themselves, the kid sees 988's number at once,
+  whatever the parents hear. The kid sees that Belay reads their texts, what it sends, and each
+  alert in "What Belay told your parent"; texts off takes `READ_SMS` back and deletes what the
+  phone kept about them. Debug builds also carry the Pixel test of the archival hook (T8), an adb
+  switch that for an hour counts Google Messages' updates and never reads a text (the
   [Phase 5 checklist](docs/phase5-checklist.md)'s section 12).
 - **`server/`: the family's server.** Node and SQLite in one Docker image. The device API,
   the parent pages (phones and their health, a Getting started card that ticks off a new
@@ -189,6 +207,15 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   calls and other people's numbers only if a parent turns that on (it starts off), may tighten
   the rules, and proposes anything else; it never turns calls on, records them or answers a
   request.
+- **Phase 5 on the server: texts.** Texts are off until a parent turns them on, on the phone's
+  Texts tab, choosing what Belay sends: who and when (counts with each contact or number), alerts
+  (the kind of possible danger, with whom and when, never the words; the default), or alerts with
+  the one message (at most 280 characters, never a self-harm alert's), and whether self-harm
+  alerts come at all (the kid sees 988's number either way). Each alert has "This was a mistake",
+  and a number that isn't a contact has "Add as contact"; urgent ones reach the parents' browsers
+  at once, the rest the daily summary. Alerts are kept a year, counts 90 days. Over MCP, an AI
+  client reads text alerts only if a parent turns that on (it starts off), never the counts, and
+  never turns texts on or changes what Belay sends.
 - **Phase 6: backups that are proven to restore, and health monitoring.** The server
   backs itself up every day (the newest 14 kept, encrypted with the family's passphrase if
   they set one); `verify-backup` proves a backup restores, `restore` puts one back, and the
