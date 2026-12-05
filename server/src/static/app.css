@@ -429,6 +429,8 @@ legend { float: left; width: 100%; padding: 0; margin: 0 0 2px; font-weight: 650
    reads as one, in a column of boxes. */
 .num { display: grid; grid-template-columns: minmax(0, 1fr) 5.75rem; align-items: center; gap: 12px; }
 .num label { font-weight: 500; }
+/* A number's longer words, under its label and its box, read with the box (aria-describedby). */
+.num > .hint { grid-column: 1 / -1; margin: -8px 0 4px; }
 fieldset > .num + .num, .stack > .num + .num { margin-top: 2px; }
 /* The emergency card's numbers: each name beside its number. */
 form.numbers > .number-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; }

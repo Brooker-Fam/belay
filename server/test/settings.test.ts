@@ -154,7 +154,8 @@ describe("the activity log", () => {
     const t = testServer();
     const sam = await signIn(t);
     const html = await (await get(t, "/settings", sam.cookie)).text();
-    expect(html).toContain("Keep the activity log for this many days, then delete older entries (30 at least)");
+    expect(html).toContain('<label for="activity-days">Activity log, in days</label>');
+    expect(html).toContain('<p class="hint small muted" id="activity-days-hint">Older entries are deleted. 30 days at least.</p>');
     expect(html).toContain('name="activity_days" min="30" max="3650" required="" value="400"');
     const save = (days: string) => postForm(t, "/settings", { _csrf: sam.csrf, timezone: "UTC", silent_hours: "12", activity_days: days, ai_scope: ["apps"] }, { cookie: sam.cookie });
     expect((await save("731")).status).toBe(302);
