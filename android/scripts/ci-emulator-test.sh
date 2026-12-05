@@ -922,7 +922,9 @@ elif [ -n "$E2E_CLI" ]; then
   wait_applied
   held=1
   for _ in $(seq 1 60); do
-    if ! ash dumpsys package "$PKG" | grep -q 'android.permission.CALL_PHONE: granted=true'; then held=0; break; fi
+    # contains reads it all: grep -q stops at the line, and the rest of the dump then kills tr
+    # (SIGPIPE), so with pipefail a permission still held would read as given up.
+    if ! ash dumpsys package "$PKG" | contains 'android.permission.CALL_PHONE: granted=true'; then held=0; break; fi
     sleep 1
   done
   [ "$held" = 0 ] || { diagnose; die "Belay still held CALL_PHONE 60 s after calls went off"; }
