@@ -166,8 +166,10 @@ server's view, and `BELAY_E2E_CLI` (the server's CLI) sets the rules. Then, in t
   with 988 reaches the server. A stranger's scam reaches the server as a scam alert and as their
   first text, by number and without its words; a contact's texts are counted by contact id; the
   kid's text to them about hurting themselves is an urgent self-harm alert and shows 988's card.
-  `texts --off` takes `READ_SMS` back (Android restarts Belay, which comes back), and the phone
-  keeps nothing about texts.
+  Where Google Messages wrote the modem's texts, the log says whether it also sent Belay archival
+  updates, by service or broadcast, with its version and which app wrote each text in the store
+  (platform notes T8; never a failure). `texts --off` takes `READ_SMS` back (Android restarts
+  Belay, which comes back), and the phone keeps nothing about texts.
 - **Phase 3's network logging:** `network --on` turns Android's network logging on (its admin dump
   says so), and the phone reports it; the fixture app looks up a made-up name under `example.com`,
   `dpm force-network-logs` hands Belay the batch at once, and the server's network activity lists

@@ -9,6 +9,7 @@ import family.brooker.belay.DebugTools
 import family.brooker.belay.calls.AndroidCalls
 import family.brooker.belay.core.WirePolicy
 import family.brooker.belay.core.calls.CallContacts
+import family.brooker.belay.core.texts.ArchivalCheck
 import family.brooker.belay.core.texts.TextsState
 import family.brooker.belay.core.texts.TextsWork
 import family.brooker.belay.core.texts.WireTextsStatus
@@ -23,12 +24,14 @@ import java.util.UUID
  *
  * - Texts on (the policy's `texts`): Belay's archival service enabled, then, as device owner with
  *   Google Messages installed, Google Messages' configuration naming Belay its archival app
- *   (TextsArchival), so the chats it handles reach Android's message store too. READ_SMS is granted by
+ *   (TextsArchival), so that the chats it handles reach Android's message store too, if Google
+ *   Messages takes the setting (untested on a real phone: platform notes T8). READ_SMS is granted by
  *   policy (DeviceOwnerSetup). Then Belay reads the store past where it got to (TextsReader), starting
  *   after the newest message the first time, so nothing from before texts went on is read; TextsWork
  *   says what's counted, what the parents hear, the kid's lines of "What Belay told your parent", and
  *   whether the kid sees 988's card. Without Google Messages, or with another texting app, Belay still
- *   reads the texts sent as SMS or MMS, and says so in `enforcement.texts`.
+ *   reads the texts sent as SMS or MMS, and says so in `enforcement.texts`; and core's ArchivalCheck
+ *   says so when Google Messages writes texts Belay counts but sends no update for them.
  * - Texts off: Google Messages' configuration no longer names Belay, the archival service is disabled,
  *   and what Belay kept about texts (where it got to, the week's counts) goes with every unsent count
  *   and alert; READ_SMS is denied by policy last (the agent step: Android then restarts Belay).
@@ -48,6 +51,8 @@ class TextsStep(context: Context, private val store: AgentStore) {
         val card988: Boolean,
         /** More messages wait than one step takes: another step soon. */
         val more: Boolean,
+        /** When a step should look again for ArchivalCheck (the policy timer), or null. */
+        val checkAt: Long? = null,
     )
 
     fun run(policy: WirePolicy, owner: Boolean, now: Long): Done {
@@ -63,12 +68,15 @@ class TextsStep(context: Context, private val store: AgentStore) {
         val named = if (owner && googleMessages) TextsArchival.name(app, on = true) else null
         val problems = mutableListOf<String>()
         if (texts.via == WireTextsVia.SMS_APP) problems += SMS_APP_NOT_BUILT
-        when {
-            !googleMessages -> problems += "Google Messages isn't installed, so Belay reads only texts sent as SMS or MMS, not chats."
-            !owner -> problems += "Belay isn't the device owner, so it can't be Google Messages' archival app: it reads only texts sent as SMS or MMS, not chats."
-            named != null -> problems += "$named, so Belay isn't Google Messages' archival app: it reads only texts sent as SMS or MMS, not chats."
-            !TextsArchival.isTextingApp(app) -> problems += "Google Messages isn't the texting app, so Belay reads only texts sent as SMS or MMS, not chats."
+        // What keeps chats from reaching Belay through Google Messages' archival, if anything.
+        val notArchival = when {
+            !googleMessages -> "Google Messages isn't installed, so Belay reads only texts sent as SMS or MMS, not chats."
+            !owner -> "Belay isn't the device owner, so it can't be Google Messages' archival app: it reads only texts sent as SMS or MMS, not chats."
+            named != null -> "$named, so Belay isn't Google Messages' archival app: it reads only texts sent as SMS or MMS, not chats."
+            !TextsArchival.isTextingApp(app) -> "Google Messages isn't the texting app, so Belay reads only texts sent as SMS or MMS, not chats."
+            else -> null
         }
+        notArchival?.let { problems += it }
 
         var state = stored ?: TextsState()
         var outcome: TextsWork.Outcome? = null
@@ -111,6 +119,21 @@ class TextsStep(context: Context, private val store: AgentStore) {
                 false
             }
         }
+        // Silence is a signal: Google Messages, the texting app and told to name Belay, wrote texts Belay
+        // counted and sent no update for them (core's ArchivalCheck). Not while a debug build's archival
+        // test has the updates.
+        val waited = state.archivalWaitingSince
+        state = ArchivalCheck.next(
+            state = state,
+            watching = reading && notArchival == null && !testing,
+            wrote = outcome?.creators?.contains(TextsArchival.GOOGLE_MESSAGES) == true,
+            heardAt = TextsWatcher.heardAt,
+            now = now,
+        )
+        if (state.archivalWaitingSince != waited) {
+            Log.i(Agent.TAG, if (state.archivalWaitingSince != null) "texts: Google Messages wrote a text: waiting for its archival update" else "texts: no longer waiting for an archival update")
+        }
+        ArchivalCheck.problem(state, now)?.let { problems += it }
         val report = WireTextsStatus(reading = reading, via = WireTextsVia.ARCHIVAL, problem = problems.takeIf { it.isNotEmpty() }?.joinToString(" "))
         val next = state.copy(report = report)
         val stats = outcome?.stats.orEmpty()
@@ -122,7 +145,7 @@ class TextsStep(context: Context, private val store: AgentStore) {
         }
         // Another step only when this one got somewhere, so a store that lists what TextsWork can't take never loops.
         val more = outcome?.more == true && outcome.state != stored
-        return Done(write, next, report, card988 = outcome?.card988 == true, more = more)
+        return Done(write, next, report, card988 = outcome?.card988 == true, more = more, checkAt = ArchivalCheck.dueAt(state, now))
     }
 
     /**

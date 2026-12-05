@@ -123,19 +123,21 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   message store on the phone, with simple word rules: no cloud service, no AI, and nothing from
   before texts went on. Texts sent as SMS or MMS are read on any phone. Chats (RCS) reach Belay
   only if Google Messages takes its archival setting, which hasn't been checked on a real phone
-  yet. As the family chooses, it counts texts each day with each contact or number and notes a
-  new number's first text, sends the kind of possible danger its rules find (a stranger asking to
-  meet, secrecy, a request for photos, personal information sent to a stranger, a scam, bullying,
-  self-harm in a text the kid sent), and at the top tier the one message. Belay's code never reads
-  texts with 911, emergency numbers, 988, short numbers, names, email addresses or the family's
-  private numbers, nor a group text with any of them, and decides that before a text is read.
-  Unless the family chose counts alone, when a text the kid sends talks about hurting themselves,
-  the kid sees 988's number at once, whatever the parents hear. The kid sees that Belay reads
-  their texts, what it sends, and each alert in "What Belay told your parent"; texts off takes
-  `READ_SMS` back and deletes what the phone kept about them. CI runs texts end to end on both
-  emulator images, with Google Messages the texting app on one. Debug builds also carry the Pixel
-  test of the archival hook (T8), an adb switch that for an hour counts Google Messages' updates
-  and never reads a text (the [Phase 5 checklist](docs/phase5-checklist.md)'s section 12).
+  yet. When Google Messages writes texts and sends Belay no archival update within 5 minutes, the
+  phone says so (silence is a signal). As the family chooses, it counts texts each day with each
+  contact or number and notes a new number's first text, sends the kind of possible danger its
+  rules find (a stranger asking to meet, secrecy, a request for photos, personal information sent
+  to a stranger, a scam, bullying, self-harm in a text the kid sent), and at the top tier the one
+  message. Belay's code never reads texts with 911, emergency numbers, 988, short numbers, names,
+  email addresses or the family's private numbers, nor a group text with any of them, and decides
+  that before a text is read. Unless the family chose counts alone, when a text the kid sends
+  talks about hurting themselves, the kid sees 988's number at once, whatever the parents hear.
+  The kid sees that Belay reads their texts, what it sends, and each alert in "What Belay told
+  your parent"; texts off takes `READ_SMS` back and deletes what the phone kept about them. CI runs
+  texts end to end on both emulator images, with Google Messages the texting app on one. Debug
+  builds also carry the Pixel test of the archival hook (T8), an adb switch that for an hour
+  counts Google Messages' updates and never reads a text (the
+  [Phase 5 checklist](docs/phase5-checklist.md)'s section 12).
 - **`server/`: the family's server.** Node and SQLite in one Docker image. The device API,
   the parent pages (phones and their health, a Getting started card that ticks off a new
   family's setup steps from what the server sees, apps with "new" badges and reviews, the

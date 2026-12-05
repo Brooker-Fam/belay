@@ -674,7 +674,13 @@ arriving, and doesn't decide who may text (blocking a number, with calls on, sto
 - **`enforcement.texts`:** null while `texts` is null; `reading: false` when Belay can't read the
   phone's texts (no `READ_SMS`, say), with Belay's own words in `problem` for anything in the way
   (Google Messages missing, or not the texting app). Without Google Messages, Belay still reads
-  the texts in Android's store (SMS and MMS), and says so.
+  the texts in Android's store (SMS and MMS), and says so. Silence is a signal too (`:core`'s
+  ArchivalCheck): when Google Messages, the texting app with Belay named its archival app, writes
+  a text Belay counts (by the row's `creator`; never one Belay never reads, like 988's) and no
+  archival update comes within 5 minutes, `problem` says "Google Messages hasn't told Belay about
+  a new text, so chats (RCS) may not reach Belay. Texts sent as SMS or MMS are still read." until
+  the next update. Any app can send an update (T8), so an app could keep that quiet, never raise
+  it.
 
 What the server does with them:
 

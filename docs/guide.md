@@ -1131,6 +1131,14 @@ the phone says, and what to do:
 - **"Android refused Google Messages' configuration…"** or **"Belay couldn't read the phone's
   texts…":** Belay tries again at each step, the hourly check included. Until then it reads texts
   sent as SMS or MMS, or, for the second, none.
+- **"Google Messages hasn't told Belay about a new text, so chats (RCS) may not reach Belay…":**
+  Google Messages wrote a text to the phone's message store, and 5 minutes later still hadn't sent
+  Belay the update its documentation promises the archival app. Belay still gets every text sent
+  as SMS or MMS, as it got this one; chats may not reach it. The message goes at Google
+  Messages' next update. If it stays, Google Messages on this phone likely doesn't take its
+  archival setting from Belay, which hasn't been checked on a real phone yet (the Phase 5
+  checklist, sections 12 and 14). Its absence proves less: any app on the phone could send Belay such an
+  update, so an app you allowed could keep this message from showing.
 
 ## 9. Loosening over time, and off belay
 

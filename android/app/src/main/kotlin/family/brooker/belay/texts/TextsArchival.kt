@@ -13,9 +13,11 @@ import family.brooker.belay.DeviceOwnerSetup
 /**
  * Phase 5's texts, Option A: Belay as Google Messages' archival app (docs/platform-notes.md T8;
  * developer.android.com/work/dpc/rcs-messages-archival). While the policy has texts on, Google
- * Messages' managed configuration names Belay (`messages_archival`, keeping any other key), so Google
- * Messages writes the messages it handles, chats (RCS) too, to Android's message store, where Belay
- * reads them; and Belay's archival service and receiver are enabled for its updates. With texts off,
+ * Messages' managed configuration names Belay (`messages_archival`, keeping any other key), so that
+ * Google Messages writes the messages it handles, chats (RCS) too, to Android's message store, where
+ * Belay reads them, as its docs say; whether it does for a device owner set up over adb is untested
+ * on a real phone (T8), and core's ArchivalCheck reports it when Google Messages writes texts and
+ * sends no update. Belay's archival service and receiver are enabled for its updates. With texts off,
  * the configuration no longer names Belay (through setApplicationRestrictions, so Android's archival
  * tracker hears of it), and they're disabled. Each call changes something only when it differs.
  *

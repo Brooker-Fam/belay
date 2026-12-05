@@ -22,9 +22,11 @@ import family.brooker.belay.service.ManagedNotice
  *
  * WRITE_SMS keeps no app out (any app that asks for it holds it, T8), and a start can't show who sent
  * it, so a start is only a hint: Belay reads nothing it's given (not the extras, not the message's
- * URI) and only runs a step soon (TextsWatcher.changed), which reads Android's message store past
+ * URI) and only runs a step soon (TextsWatcher.heard), which reads Android's message store past
  * where Belay got to, as it would anyway. Any app starting it again and again only brings steps,
- * at most one every few seconds.
+ * at most one every few seconds. That an update came at all is kept, as a time: core's ArchivalCheck
+ * reports Google Messages writing texts and sending none (so an app sending them could keep that
+ * quiet: the threat model).
  */
 class TextsArchivalService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
@@ -47,7 +49,7 @@ class TextsArchivalService : Service() {
         } catch (e: RuntimeException) {
             Log.w(Agent.TAG, "texts: the archival service didn't start in the foreground", e)
         }
-        TextsWatcher.changed(this)
+        TextsWatcher.heard(this, TextsWatcher.How.SERVICE)
         stopSelf(startId)
         return START_NOT_STICKY
     }
@@ -69,6 +71,6 @@ class TextsArchivalService : Service() {
  */
 class TextsArchivalReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        TextsWatcher.changed(context)
+        TextsWatcher.heard(context, TextsWatcher.How.BROADCAST)
     }
 }

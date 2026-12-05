@@ -371,7 +371,11 @@ down no phone numbers. Never text 911 or 988, not even to see that nothing is re
 2. **A stranger's SMS.** With RCS off on the third phone, so it goes as SMS, text the Pixel the scam
    words. Within a minute the Texts tab has "A new number" and "A possible scam" from that number,
    with the message; the kid's What Belay told your parent lists both; and the counts show one
-   received.
+   received. Then wait 6 minutes and look again: if the Texts tab quotes "Google Messages hasn't
+   told Belay about a new text, so chats (RCS) may not reach Belay…", Google Messages wrote the
+   text but sent Belay no archival update (Belay's silence check), so chats likely don't reach
+   Belay either; if it doesn't, an update came. That's T8's answer with a release build, next to
+   section 12's: write down which.
 3. **A contact's.** **Add as contact** on the new number's alert, then text the same words again: no
    new alert (the rules for strangers are quiet for contacts), and the counts are the contact's.
 4. **Chats (RCS).** Turn RCS on for the parent's phone and the Pixel, and wait until the
@@ -457,7 +461,7 @@ down no phone numbers. Never text 911 or 988, not even to see that nothing is re
 | 13.5 | Show Gemini button back on: anything stops the kid? | pending | |
 | 13.6 | Google Messages' version | pending | |
 | 14.1 | Texts on: the notice, What your parent can see, `READ_SMS` and its flags; what Google Messages shows | pending | |
-| 14.2 | A stranger's SMS: "A new number" and "A possible scam" with the message; What Belay told your parent; the count | pending | |
+| 14.2 | A stranger's SMS: "A new number" and "A possible scam" with the message; What Belay told your parent; the count; 6 minutes on, "Google Messages hasn't told Belay about a new text" or not | pending | |
 | 14.3 | Added as a contact: no alert for the same words; counted as the contact's | pending | |
 | 14.4 | RCS each way: a secrecy alert for the one received or not; what the Texts tab quotes | pending | |
 | 14.5 | MMS with words: counted once, an alert; the rows' `m_type` | pending | |

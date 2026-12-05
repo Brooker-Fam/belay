@@ -20,7 +20,8 @@ import family.brooker.belay.core.texts.WireTextDirection
  * or received only (no drafts, nothing still sending, no MMS download notices), and a restricted (chat)
  * message only while Android allows Belay's restricted-messages app-op, which it does for Google
  * Messages' archival app. Each query asks for the columns it needs, by id, and writes nothing. Throws
- * what the provider throws (SecurityException without READ_SMS): the step reports it.
+ * what the provider throws (SecurityException without READ_SMS): the step reports it. A row's
+ * `creator` (the app that wrote it, which the provider sets) is for core's ArchivalCheck.
  */
 class TextsReader(context: Context) {
     private val resolver = context.applicationContext.contentResolver
@@ -86,6 +87,7 @@ class TextsReader(context: Context) {
             direction = direction,
             sender = address.takeIf { direction == WireTextDirection.IN },
             recipients = if (direction == WireTextDirection.OUT) listOfNotNull(address) else emptyList(),
+            creator = c.getString(4),
         )
     }
 
@@ -96,7 +98,7 @@ class TextsReader(context: Context) {
             Telephony.Mms.MESSAGE_BOX_SENT -> WireTextDirection.OUT
             else -> null
         }
-        return TextRow(TextStoreKind.MMS, id = c.getLong(0), at = c.getLong(1) * 1000, direction = direction)
+        return TextRow(TextStoreKind.MMS, id = c.getLong(0), at = c.getLong(1) * 1000, direction = direction, creator = c.getString(3))
     }
 
     /**
@@ -124,8 +126,8 @@ class TextsReader(context: Context) {
     }
 
     private companion object {
-        val SMS_COLUMNS = arrayOf(BaseColumns._ID, Telephony.Sms.DATE, Telephony.Sms.TYPE, Telephony.Sms.ADDRESS)
-        val MMS_COLUMNS = arrayOf(BaseColumns._ID, Telephony.Mms.DATE, Telephony.Mms.MESSAGE_BOX)
+        val SMS_COLUMNS = arrayOf(BaseColumns._ID, Telephony.Sms.DATE, Telephony.Sms.TYPE, Telephony.Sms.ADDRESS, Telephony.Sms.CREATOR)
+        val MMS_COLUMNS = arrayOf(BaseColumns._ID, Telephony.Mms.DATE, Telephony.Mms.MESSAGE_BOX, Telephony.Mms.CREATOR)
         val ADDR_COLUMNS = arrayOf(Telephony.Mms.Addr.ADDRESS, Telephony.Mms.Addr.TYPE)
         val PART_COLUMNS = arrayOf(Telephony.Mms.Part.CONTENT_TYPE, Telephony.Mms.Part.TEXT)
 

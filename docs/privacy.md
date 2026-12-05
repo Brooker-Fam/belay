@@ -362,8 +362,10 @@ allows it, and only while that screen is open. Camera frames are never stored or
   how long a call lasted, though not which call it was (the sixth review's I7). Phase 5's texts
   keep where Belay got to in Android's message store (message ids, and ones it couldn't see yet,
   for a day), the week's counts, the numbers that aren't contacts' and texted before (at most
-  1,000, so a new one is noticed), how many alerts today, when the kid last saw 988's card, and the
-  counts and alerts not sent yet: never a text's words. All of it goes when texts are turned off.
+  1,000, so a new one is noticed), how many alerts today, when the kid last saw 988's card, when
+  Google Messages' last archival update came and since when Belay has waited for one (times only,
+  for the check that Google Messages tells Belay about texts), and the counts and alerts not sent
+  yet: never a text's words. All of it goes when texts are turned off.
   Network logging (Phase 3) keeps the
   counts of today and the two days before (which app looked up which name, how many times), and
   where Android's batches stand; all of it goes, with the days not sent yet, when a parent turns

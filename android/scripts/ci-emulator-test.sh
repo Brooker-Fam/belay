@@ -6,8 +6,8 @@
 #
 # 1. provision.sh (debug build), including its restart
 # 2. device owner, foreground service, the managed notice (and that it can't be dismissed),
-#    the standby bucket, uninstall blocked; and, with no Google Messages on the image, that the
-#    debug-only archival test's switch (T8, a Pixel test) says so and sets nothing
+#    the standby bucket, uninstall blocked; and, with no Google Messages on the image (ATD), that
+#    the debug-only archival test's switch (T8, a Pixel test) says so and sets nothing
 # 3. installing, updating and removing a package are detected (by any layer)
 # 4. the instrumented tests; with the two fixture APKs (./gradlew :fixture:assembleV1Debug
 #    :fixture:assembleV2Debug), they also install, update and remove the fixture app and
@@ -76,7 +76,9 @@
 # never read: nothing with 988 is counted or reaches the server. A stranger's scam text reaches the
 # server as a scam alert and as the stranger's first text, by number, without its words (tier 2); the
 # contact's texts are counted by contact id, and the kid's text to them about hurting themselves is a
-# self-harm alert, by contact id, and shows 988's card (its notification). `texts --off` takes
+# self-harm alert, by contact id, and shows 988's card (its notification). Where Google Messages is
+# the texting app and wrote the modem's texts, the log says whether it also sent Belay archival
+# updates, and its version (platform notes T8), never failing either way. `texts --off` takes
 # READ_SMS away (Android restarts Belay, which comes back), the card goes, and the phone keeps
 # nothing about texts. Made-up 555-01xx numbers, and 988 itself.
 #
@@ -349,9 +351,10 @@ printf '%s\n' "$out"
 if grep -q '^Success' <<<"$out"; then die "Belay could be uninstalled"; fi
 
 # Phase 5's archival test (T8) is for the Pixel, with Google Messages (docs/phase5-checklist.md).
-# Neither CI image is expected to have Google Messages: there, the debug-only switch must say so and
-# set nothing. If an image has it, the switch isn't tried (its test changes the phone for an hour).
-step "The archival test's switch: no Google Messages here, so it sets nothing"
+# Where an image has no Google Messages (ATD), the debug-only switch must say so and set nothing.
+# Where it has (Google APIs), the switch isn't tried: its test changes the phone for an hour. Texts'
+# own check below logs whether Google Messages sends Belay archival updates there.
+step "The archival test's switch: with no Google Messages, it sets nothing"
 archival() { ash am broadcast -a "$PKG.DEBUG_ARCHIVAL" -n "$PKG/.DebugArchivalReceiver" --es command "$1"; }
 if ash pm path com.google.android.apps.messaging | contains 'package:'; then
   echo "Google Messages is on this image: the archival test is the Pixel's (T8), so its switch isn't tried here"
@@ -975,6 +978,7 @@ text_in() {
     for _ in $(seq 1 20); do
       if [ "$(texts_with "$1")" -gt "$before" ]; then
         echo "the texting app ($SMS_APP) wrote the text from $1 that came over the modem"
+        MODEM_TEXTS=$((MODEM_TEXTS + 1))
         return 0
       fi
       sleep 1
@@ -1012,6 +1016,9 @@ elif [ -n "$E2E_CLI" ]; then
   SMS_APP="$(ash cmd role get-role-holders android.app.role.SMS 2>/dev/null | tr -d '[:space:]' || true)"
   [[ "$SMS_APP" =~ ^[A-Za-z0-9_.]+$ ]] || SMS_APP=""
   echo "the texting app: ${SMS_APP:-none, so the shell writes the texts}"
+  # The texting app as it was (text_in forgets it once it writes nothing), and how many texts it wrote.
+  TEXTING_APP="$SMS_APP"
+  MODEM_TEXTS=0
 
   step "Phase 5: texts on (tier 2): Belay holds READ_SMS by policy, reads texts from then on, and says so"
   server_cli texts "$phone" --on --tier 2 --self-harm-alerts on
@@ -1062,6 +1069,24 @@ elif [ -n "$E2E_CLI" ]; then
   [ -n "$notice" ] || { diagnose; die "no 988 notice (notification id 11) after the kid's text about hurting themselves"; }
   echo "988's notice: ${notice%%$'\n'*}"
   server_status | jq -c '.phones[0] | {text_alerts: [.text_alerts[]? | {category, severity, direction, contact_id, number, line}], text_stats}'
+
+  # T8 on the emulator (docs/platform-notes.md): where Google Messages is the texting app and wrote the
+  # texts that came over the modem, whether it also sent Belay archival updates, as its docs say it
+  # does once a device owner names an archival app. Logged, never a failure: the Pixel's test decides
+  # (Phase 5 checklist, sections 12 and 14). Belay counts the updates by how they came, and its
+  # silence check (core's ArchivalCheck) waits for one after a text Google Messages wrote; the
+  # store's rows say which app wrote each.
+  if [ "$TEXTING_APP" = com.google.android.apps.messaging ] && [ "$MODEM_TEXTS" -gt 0 ]; then
+    step "T8 on the emulator: does Google Messages send Belay archival updates? (logged, never a failure)"
+    ash dumpsys package com.google.android.apps.messaging | awk '/versionName=/ && !seen { sub(/^ */, ""); print "Google Messages here: " $0; seen = 1 }' || true
+    echo "texts in the store, by the app that wrote them: $(ash content query --uri content://sms --projection creator | awk -F'creator=' 'NF > 1 { n[$2]++ } END { for (c in n) printf "%s %d; ", c, n[c] }')"
+    if wait_texts_state '(.archival_updates.service + .archival_updates.broadcast) > 0' 30; then
+      echo "T8 on the emulator: archival updates came after the texts Google Messages wrote"
+    else
+      echo "T8 on the emulator: no archival update came within 30 s of the texts Google Messages wrote"
+    fi
+    echo "Belay's archival updates and silence check: $(texts_state | jq -c '{archival_updates, archival_at, archival_waiting_since, problem: .report.problem}')"
+  fi
 
   step "Phase 5: texts off: Belay gives READ_SMS up (Android restarts it, and it comes back) and keeps nothing about texts"
   server_cli contact "$phone" --remove "$friend_id" >/dev/null
