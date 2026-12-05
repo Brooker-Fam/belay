@@ -7,7 +7,7 @@ package family.brooker.belay.core.texts
  * chats (RCS), and tells that app with an update. Texts sent as SMS or MMS are in the store whatever
  * Google Messages does, so Belay reads them anyway; chats reach the store only through archival. So
  * when Google Messages writes texts Belay counts, and no update comes within [WAIT_MS] of the first,
- * Google Messages hasn't taken the setting, and Belay says so ([PROBLEM], in
+ * Google Messages likely hasn't taken the setting, and Belay says so ([PROBLEM], in
  * `enforcement.texts.problem`) until the next update.
  *
  * What counts as a text Google Messages wrote: one TextsWork looked at (never one with 988, a private
@@ -16,7 +16,7 @@ package family.brooker.belay.core.texts
  * sets that to whichever app wrote the row: platform notes T8). An update is anything that started
  * Belay's archival service or reached its receiver: any app can send one, and Android doesn't say
  * which did (T8), so an app the parents allowed could keep this problem quiet. It can't make the
- * problem appear: only Google Messages writes rows as Google Messages.
+ * problem appear: no other app can write a row as Google Messages (only Android itself could).
  *
  * Pure, and idempotent: a step with nothing new heard or written changes nothing.
  */

@@ -123,11 +123,12 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   message store on the phone, with simple word rules: no cloud service, no AI, and nothing from
   before texts went on. Texts sent as SMS or MMS are read on any phone. Chats (RCS) reach Belay
   only if Google Messages takes its archival setting, which hasn't been checked on a real phone
-  yet. When Google Messages writes texts and sends Belay no archival update within 5 minutes, the
-  phone says so (silence is a signal). As the family chooses, it counts texts each day with each
-  contact or number and notes a new number's first text, sends the kind of possible danger its
-  rules find (a stranger asking to meet, secrecy, a request for photos, personal information sent
-  to a stranger, a scam, bullying, self-harm in a text the kid sent), and at the top tier the one
+  yet. On CI's emulator it takes it, and starts Belay's archival service as its docs say. When
+  Google Messages writes texts and sends Belay no archival update within 5 minutes, the phone says
+  so (silence is a signal). As the family chooses, it counts texts each day with each contact or
+  number and notes a new number's first text, sends the kind of possible danger its rules find (a
+  stranger asking to meet, secrecy, a request for photos, personal information sent to a
+  stranger, a scam, bullying, self-harm in a text the kid sent), and at the top tier the one
   message. Belay's code never reads texts with 911, emergency numbers, 988, short numbers, names,
   email addresses or the family's private numbers, nor a group text with any of them, and decides
   that before a text is read. Unless the family chose counts alone, when a text the kid sends

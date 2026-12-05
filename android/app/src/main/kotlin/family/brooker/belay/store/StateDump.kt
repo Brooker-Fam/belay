@@ -238,12 +238,14 @@ object StateDump {
             put("card_988_at", texts?.card988At)
             put("unsent", store.pendingTextsCount())
             // Core's ArchivalCheck: the latest archival update kept, and since when Belay has waited for one;
-            // and the updates since Belay's process started, by how they came (platform notes T8).
+            // and the updates since Belay's process started, by how they came, and when the latest few
+            // came (platform notes T8).
             put("archival_at", texts?.archivalAt)
             put("archival_waiting_since", texts?.archivalWaitingSince)
             putJsonObject("archival_updates") {
                 TextsWatcher.updates().forEach { (how, count) -> put(how.name.lowercase(), count) }
                 put("last_at", TextsWatcher.heardAt)
+                put("recent", JsonArray(TextsWatcher.recent().map(::JsonPrimitive)))
             }
         }
         // Phase 12: the caregivers the kid's screens list now (core's kid.Caregivers, by this phone's own
