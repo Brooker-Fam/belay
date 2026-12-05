@@ -86,6 +86,8 @@ function what(e: AuditEntry, tz: string): string {
       return "turned this family's Belay off (from the command line): no one could sign in, and the phones waited, keeping their rules";
     case "family.enabled":
       return "turned this family's Belay back on (from the command line)";
+    case "family.exported":
+      return `downloaded the family's data${on}`;
     case "parent.invited":
       return "invited another parent";
     case "parent.joined":

@@ -252,7 +252,11 @@ export function browserName(userAgent: string | undefined, endpoint: string): st
 export interface Notice {
   title: string;
   body: string;
-  /** A tapped notice opens this page: one request's own card (`#request-<id>`) when it's about one; a caregiver's, their own page (Phase 12). */
+  /**
+   * A tapped notice opens this page: one request's own card (`#request-<id>`) when it's about one;
+   * a parent's signed-in browsers (`#browsers`), after they downloaded the family's data; a
+   * caregiver's, their own page (Phase 12).
+   */
   url:
     | "/"
     | "/requests"
@@ -260,6 +264,7 @@ export interface Notice {
     | `/requests#request-${string}`
     | "/proposals"
     | "/settings"
+    | "/settings#browsers"
     | `/settings#browser-${string}`
     | `/activity#entry-${number}`
     | `/devices/${string}`
