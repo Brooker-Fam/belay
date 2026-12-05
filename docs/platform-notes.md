@@ -2726,17 +2726,19 @@ Google Messages isn't installed; and texts' own test in `ci-emulator-test.sh`, w
 CI images on 2026-12-05: Belay holds `READ_SMS` by policy and reads made-up SMS rows, never 988's.
 On the Google APIs image Google Messages is the texting app: Belay's `messages_archival` reads back
 as set, and Google Messages wrote the texts that came over the modem to the store, where Belay read
-them. With Google Messages `messages.android_20260306_02_RC09.phone_dynamic` (Android run
-47476818444, at 0179bf7), the store's `creator` named Google Messages for those 3 texts and the
-shell for the 2 the kid sent, and Belay's archival service was started 6 times, with no broadcast,
-before the test looked: Android doesn't say who started it, but nothing else on the image has a
-reason to. So Google Messages took the setting from Belay, a device owner set up over adb with no
-managed Google Play, and told Belay through the service, as its docs say. Which start was for which
-text wasn't recorded: the last came about when the second text was in the store, and none in the 6 s
-between the third (a stranger's) and when the test looked; the silence check, which counts an update
-up to 5 minutes before a text as that text's, never waited. On the ATD image the texting app is a
-stand-in, `com.android.fakesystemapp`, which writes nothing, so the shell writes the texts); Pixel
-pending (Phase 5 checklist, sections 12 and 14).
+them. With Google Messages `messages.android_20260306_02_RC09.phone_dynamic` (Android runs
+47476818444 at 0179bf7, 47477684589 at 20e68f4 and 47479184523 at 8747970), the store's `creator`
+named Google Messages for those 3 texts and the shell for the 2 the kid sent, and in each run
+Belay's archival service was started 6 times, with no broadcast: Android doesn't say who started
+it, but nothing else on the image has a reason to. So Google Messages took the setting from Belay,
+a device owner set up over adb with no managed Google Play, and told Belay through the service, as
+its docs say. By the phone's clock (the last run logs each start's time and each row's `date`),
+each of the 3 texts brought two starts, the first 59 to 151 ms after the row's `date` and the
+second within 323 ms; the shell's texts brought none. So the silence check never waited. (A first
+reading that the third text brought none compared the emulator's clock with CI's log, which were
+about 3 s apart.) On the ATD image the texting app is a stand-in, `com.android.fakesystemapp`,
+which writes nothing, so the shell writes the texts); Pixel pending (Phase 5 checklist, sections 12
+and 14).
 
 - developer.android.com/work/dpc/rcs-messages-archival [2026-10-23]: "available only on fully
   managed devices", with Google Messages the default messaging app. Its managed configuration key
@@ -2851,7 +2853,8 @@ Untested on a real phone: whether Google Messages honors `messages_archival` fro
 up over adb with no managed Google Play (Android's side reads exactly what
 `setApplicationRestrictions` stores; on the emulator it does, for SMS); whether it starts the service
 or sends a broadcast (on the emulator, the service); whether each text it writes brings an update,
-and how soon (the silence check's 5 minutes rest on it); whether its updates carry a URI, RCS ones too;
+and how soon (the silence check's 5 minutes rest on it; on the emulator, two each, the first within
+151 ms); whether its updates carry a URI, RCS ones too;
 what it shows the kid; how the rows it writes for chats look in the store (marked restricted, and
 an MMS's `m_type`: Belay reads one sent, 128, received, 132, or with none, never a report); and,
 on a phone first set up before texts, `READ_SMS` allowlisted by Belay's own update (I4). The Phase
