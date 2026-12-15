@@ -13,11 +13,14 @@
  * app developer's: both are untrusted. They're stored as sent, less control and direction-changing
  * characters.
  */
+import { sha256 } from "../crypto.js";
 import type { DB } from "../db.js";
 import type { Request } from "../device/schemas.js";
 import { cleanText, oneLine } from "../text.js";
 import { type FixView, FIX_COLUMNS, FIX_TIME, type FixRow, insertFix, toFix } from "./location/store.js";
-import { REQUEST_WINDOW_MS } from "./policy.js";
+import type { AppState } from "./policy.js";
+
+export const REQUEST_WINDOW_MS = 30 * 86_400_000;
 
 export type RequestStatus = "pending" | "approved" | "declined" | "talk";
 /** As stored: "superseded" when a newer request took its place; "withdrawn" when the kid withdrew it. Lists leave superseded ones out. */
@@ -42,7 +45,13 @@ interface RequestBase {
   withdrawnAt: number | null;
 }
 
-export type AppRequestView = RequestBase & { kind: "app"; package: string; label: string };
+export type AppRequestView = RequestBase & {
+  kind: "app";
+  package: string;
+  label: string;
+  appRevision: string | null;
+  decision: AppState | null;
+};
 export type MoreTimeView = RequestBase & {
   kind: "more_time";
   /** The limit's id, or "*" for every limit. */
@@ -84,6 +93,9 @@ interface RequestRow {
   package: string | null;
   label: string | null;
   app_label: string | null;
+  decision_id: number | null;
+  decision_state: AppState | "undecided" | null;
+  open_app: number;
   reason: string | null;
   limit_id: string | null;
   minutes: number | null;
@@ -132,7 +144,14 @@ function toView(db: DB, r: RequestRow): RequestView {
     case "contact":
       return { ...base, kind: "contact", contactName: r.contact_name ?? "", contactNumber: r.contact_number ?? "", contactId: r.contact_id };
     case "app":
-      return { ...base, kind: "app", package: r.package ?? "", label: r.label ?? r.package ?? "" };
+      return {
+        ...base,
+        kind: "app",
+        package: r.package ?? "",
+        label: r.label ?? r.package ?? "",
+        decision: r.decision_state === "undecided" ? null : r.decision_state,
+        appRevision: r.open_app ? sha256(JSON.stringify([r.device_id, r.id, r.package, r.label, r.status, r.reason, r.note, r.updated_at, r.answered_at, r.decision_id])) : null,
+      };
   }
 }
 
@@ -451,11 +470,20 @@ function insertNew(db: DB, deviceId: string, r: Request, reason: string | null, 
   ).run(row);
 }
 
+// A new ask is a separate request on the phone after "let's talk". Keep that answer in its history.
+export const OPEN_APP_REQUEST = `r.kind = 'app' AND (r.status = 'pending' OR (r.status = 'talk' AND NOT EXISTS (
+  SELECT 1 FROM requests newer WHERE newer.family_id = r.family_id AND newer.device_id = r.device_id AND newer.package = r.package AND newer.kind = 'app' AND newer.rowid > r.rowid
+)))`;
+
 const SELECT = `SELECT r.device_id, d.name AS device_name, r.id, r.kind, r.package, r.label,
+    ad.id AS decision_id, ad.state AS decision_state, (${OPEN_APP_REQUEST}) AS open_app,
     COALESCE(r.label, (SELECT a.label FROM apps a WHERE a.family_id = r.family_id AND a.device_id = r.device_id AND a.package = r.package)) AS app_label,
     r.reason, r.limit_id, r.minutes, r.given_minutes, r.agreement_version, r.agreement_answer, r.contact_name, r.contact_number, r.contact_id, r.asked_at, r.received_at, r.updated_at,
     r.status, r.note, p.name AS answered_by_name, r.answered_at, r.withdrawn_at, r.seen_at, s.name AS seen_by_name
-  FROM requests r JOIN devices d ON d.family_id = r.family_id AND d.id = r.device_id LEFT JOIN parents p ON p.family_id = r.family_id AND p.id = r.answered_by LEFT JOIN parents s ON s.family_id = r.family_id AND s.id = r.seen_by`;
+  FROM requests r JOIN devices d ON d.family_id = r.family_id AND d.id = r.device_id LEFT JOIN parents p ON p.family_id = r.family_id AND p.id = r.answered_by LEFT JOIN parents s ON s.family_id = r.family_id AND s.id = r.seen_by
+  LEFT JOIN app_decisions ad ON ad.family_id = r.family_id AND ad.id = (
+    SELECT MAX(v.id) FROM app_decisions v WHERE r.kind = 'app' AND v.family_id = r.family_id AND v.device_id = r.device_id AND v.package = r.package
+  )`;
 
 export interface RequestFilter {
   deviceId?: string;

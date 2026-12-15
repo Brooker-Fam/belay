@@ -62,6 +62,36 @@ describe("the CLI's policy commands", () => {
     expect((await cli(t, "decide", "CI phone", "com.example.chat", "maybe")).code).toBe(1);
   });
 
+  it("refuses an obsolete app request ID without answering the newer request", async () => {
+    const { t, phone } = await family();
+    for (const id of ["request-0001", "request-0002"]) {
+      await deviceCall(t, phone.token, "requests", { requests: [{ id, kind: "app", package: "com.example.fixture", label: "Fixture", asked_at: T0 }] });
+    }
+    const before = policy(t, phone.deviceId);
+    const old = await cli(t, "answer", "CI phone", "request-0001", "approve");
+    expect(old.code).toBe(1);
+    expect(old.err).toContain("status --json");
+    expect(policy(t, phone.deviceId)).toEqual(before);
+    expect((await cli(t, "answer", "CI phone", "request-0002", "approve")).code).toBe(0);
+    expect((await cli(t, "answer", "CI phone", "request-0002", "decline")).code).toBe(1);
+    expect(policy(t, phone.deviceId).requests).toMatchObject([{ id: "request-0002", status: "approved" }]);
+  });
+
+  it("rejects an old contact ID without adding the replacement contact", async () => {
+    const { t, phone } = await family();
+    const contact = { kind: "contact", contact_number: "+15555550114", asked_at: T0 };
+    await deviceCall(t, phone.token, "requests", {
+      requests: [{ ...contact, id: "request-0001", contact_name: "Coach" }, { ...contact, id: "request-0002", contact_name: "Team office" }],
+    });
+    const before = policy(t, phone.deviceId);
+    const old = await cli(t, "answer", "CI phone", "request-0001", "approve");
+    expect(old.code).toBe(1);
+    expect(old.err).toContain("status --json");
+    expect(policy(t, phone.deviceId)).toEqual(before);
+    expect((await cli(t, "answer", "CI phone", "request-0002", "approve")).code).toBe(0);
+    expect(policy(t, phone.deviceId).contacts).toMatchObject([{ name: "Team office" }]);
+  });
+
   it("approves the kid's request when an app is allowed", async () => {
     const { t, phone } = await family();
     await cli(t, "protect", "CI phone");

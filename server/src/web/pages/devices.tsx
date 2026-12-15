@@ -40,6 +40,7 @@ export interface DeviceSummary {
 /** One app's rule on the phone, for the app list. */
 export interface AppRule {
   state: "allowed" | "blocked" | "waiting" | "runs";
+  revision: string;
   decision: Decision | null;
   /** False for the apps Belay never blocks (the phone app, texting, Belay...). */
   canBlock: boolean;
@@ -126,18 +127,18 @@ const RuleChip: FC<{ rule: AppRule }> = ({ rule }) =>
 const DecideButtons: FC<{ app: Pick<App, "package" | "system" | "label">; rule: AppRule }> = ({ app, rule }) => (
   <div class="row decide">
     {rule.state === "blocked" ? (
-      <button type="submit" form="decide" name="allow" value={app.package} class="quiet">
+      <button type="submit" form={`decide-${app.package}`} name="allow" value={app.package} class="quiet">
         Unblock<span class="sr-only"> {app.label}</span>
       </button>
     ) : (
       <>
         {rule.state !== "allowed" && !app.system && (
-          <button type="submit" form="decide" name="allow" value={app.package} class="quiet">
+          <button type="submit" form={`decide-${app.package}`} name="allow" value={app.package} class="quiet">
             Allow<span class="sr-only"> {app.label}</span>
           </button>
         )}
         {rule.canBlock && (
-          <button type="submit" form="decide" name="block" value={app.package} class="quiet">
+          <button type="submit" form={`decide-${app.package}`} name="block" value={app.package} class="quiet">
             Block<span class="sr-only"> {app.label}</span>
           </button>
         )}
@@ -499,9 +500,12 @@ export const DevicePage: FC<{
         </button>
       </form>
       {/* The app list sits in the review form, so its allow, block and answer buttons submit these forms instead. */}
-      <form id="decide" method="post" action={`/devices/${device.id}/decide`}>
-        <Csrf view={view} />
-      </form>
+      {apps.filter((app) => !requestFor.has(app.package)).map((app) => (
+        <form id={`decide-${app.package}`} method="post" action={`/devices/${device.id}/decide`}>
+          <Csrf view={view} />
+          <input type="hidden" name="decision_revision" value={phone.ruleOf(app).revision} />
+        </form>
+      ))}
       {phone.openRequests.map((r) => (
         <form id={`answer-${r.id}`} method="post" action={`/devices/${device.id}/requests/${r.id}/answer`}>
           <Csrf view={view} />
@@ -655,7 +659,7 @@ const AppRuleCard: FC<{ view: View; device: DeviceView; app: App; rule: AppRule;
   history,
   requests,
 }) => {
-  const open = requests.find((r) => r.status === "pending" || r.status === "talk");
+  const open = requests.find((r) => r.appRevision !== null);
   return (
     <>
       <h2>Rule</h2>
@@ -687,6 +691,7 @@ const AppRuleCard: FC<{ view: View; device: DeviceView; app: App; rule: AppRule;
         {!open && (
           <form class="stack" method="post" action={`/devices/${device.id}/decide`}>
             <Csrf view={view} />
+            <input type="hidden" name="decision_revision" value={rule.revision} />
             <input type="hidden" name="back" value="app" />
             <label for="decide-note">Note (optional): why</label>
             <textarea id="decide-note" name="note" maxlength={LIMITS.decisionNote}></textarea>

@@ -88,8 +88,10 @@ describe("the simulated phone", () => {
     expect(held).toBe(1);
 
     // The parent approves it on the Requests page; the phone holds the long-poll meanwhile.
+    const requests = await (await get(t, "/requests", cookie)).text();
+    const revision = /name="app_revision" value="([^"]+)"/.exec(requests)?.[1] ?? "";
     const started = Date.now();
-    const res = await form(`/devices/${deviceId()}/requests/${requestId ?? ""}/answer`, { answer: "approved", back: "requests", note: "OK, for the club." });
+    const res = await form(`/devices/${deviceId()}/requests/${requestId ?? ""}/answer`, { app_revision: revision, answer: "approved", back: "requests", note: "OK, for the club." });
     expect(res.headers.get("location")).toBe("/requests?saved=answer_approved");
     const version = policyVersion(t.db, deviceId());
     await until(() => reported()?.policy_version === version);

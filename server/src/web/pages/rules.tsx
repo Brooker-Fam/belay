@@ -525,6 +525,19 @@ export function decidedByWords(d: Decision): string {
   }
 }
 
+export const AppRequestRule: FC<{ request: RequestView; form?: string }> = ({ request, form }) => (
+  <>
+    <input type="hidden" form={form} name="app_revision" value={request.appRevision ?? ""} />
+    <p class="small muted">
+      {request.decision === "blocked"
+        ? "This app is blocked. Approving unblocks it."
+        : request.decision === "allowed"
+          ? "This app is already allowed. Declining won't block it."
+          : "Approving allows the app. Declining or saying “Let's talk” leaves the rule unchanged."}
+    </p>
+  </>
+);
+
 /** The kid's request in an app list: their words, labeled, and the answer buttons (for a form elsewhere on the page). */
 export const RequestAnswer: FC<{ view: View; request: RequestView }> = ({ view, request }) => {
   const form = `answer-${request.id}`;
@@ -535,6 +548,7 @@ export const RequestAnswer: FC<{ view: View; request: RequestView }> = ({ view, 
         {request.status === "talk" && " · you said let's talk"}. <span class="muted">In their words:</span>
       </p>
       {request.reason ? <blockquote class="kid">{request.reason}</blockquote> : <p class="muted small">They didn't say why.</p>}
+      <AppRequestRule request={request} form={form} />
       <label for={`note-${request.id}`} class="small">
         Your answer, shown on the phone (optional)
       </label>

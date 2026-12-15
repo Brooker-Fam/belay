@@ -91,7 +91,9 @@ describe("npm run demo", () => {
     expect(requests).toContain(BANNER);
     const csrf = /name="_csrf" value="([^"]+)"/.exec(requests)?.[1] ?? "";
     const forms = [...requests.matchAll(/<form[^>]*action="(\/devices\/[^"]+\/requests\/[^"]+\/answer)"[^>]*>([\s\S]*?)<\/form>/g)];
-    const approve = forms.find((f) => (f[2] ?? "").includes("Lantern Chat") && (f[2] ?? "").includes('value="approved"'))?.[1] ?? "";
+    const form = forms.find((f) => (f[2] ?? "").includes("Lantern Chat") && (f[2] ?? "").includes('value="approved"'));
+    const approve = form?.[1] ?? "";
+    const revision = /name="app_revision" value="([^"]+)"/.exec(form?.[2] ?? "")?.[1] ?? "";
     expect(approve).not.toBe("");
 
     // The waiting app, approved: the phone applies it within seconds.
@@ -99,7 +101,7 @@ describe("npm run demo", () => {
     const answered = await fetch(`${base}${approve}`, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded", origin: base, cookie },
-      body: new URLSearchParams({ _csrf: csrf, answer: "approved", back: "requests" }),
+      body: new URLSearchParams({ _csrf: csrf, app_revision: revision, answer: "approved", back: "requests" }),
       redirect: "manual",
     });
     expect(answered.headers.get("location")).toBe("/requests?saved=answer_approved");

@@ -16,6 +16,7 @@ import { keptFor } from "../src/family/collection.js";
 import { findDeviceByName } from "../src/family/devices.js";
 import { locationSettings } from "../src/family/location/store.js";
 import { setLocation } from "../src/family/location/changes.js";
+import { answerState } from "../src/family/parts/answer.js";
 import { type CaregiversPart, caregiverNamed } from "../src/family/parts/caregivers.js";
 import { type PartBase, parentReader } from "../src/family/parts/core.js";
 import { type PartsKind } from "../src/family/parts/index.js";
@@ -182,6 +183,24 @@ describe("a proposal in parts", () => {
 });
 
 describe("an answer to the kid, in parts", () => {
+  it("treats an answer proposed without an app revision as out of date", async () => {
+    const { t, phone, propose, approve, policy } = await family();
+    await deviceCall(t, phone.token, "requests", {
+      requests: [{ id: "request-0001", kind: "app", package: "com.example.maps", label: "Trail Maps", asked_at: t.now() }],
+    });
+    const old = propose("answer", [{
+      what: "answer",
+      request: "request-0001",
+      kind: "app",
+      about: "Trail Maps",
+      from: { status: "pending", answered_at: null },
+      to: { answer: "approved", note: null, minutes: null },
+    }]).proposal;
+    const before = policy();
+    expect(approve(old.id)).toMatchObject({ ok: false, outdated: true });
+    expect(policy()).toEqual(before);
+  });
+
   it("shows the words the kid reads, answers the request as the parent page does, and is out of date once it's answered", async () => {
     const { t, phone, ctx, parent, propose, approve, policy, page } = await family();
     await deviceCall(t, phone.token, "requests", {
@@ -190,23 +209,27 @@ describe("an answer to the kid, in parts", () => {
         { id: "request-0002", kind: "app", package: "com.example.game", label: "Block Party", reason: "Please", asked_at: t.now() },
       ],
     });
-    const answer = (request: string, about = "Trail Maps") => ({
-      what: "answer",
-      request,
-      kind: "app",
-      about,
-      from: { status: "pending", answered_at: null },
-      to: { answer: "approved", note: "Yes, for the hike.", minutes: null },
-    });
+    const answer = (request: string) => {
+      const r = getRequest(t.db, phone.deviceId, request);
+      if (r?.kind !== "app") throw new Error("Missing app request");
+      return {
+        what: "answer",
+        request,
+        kind: r.kind,
+        about: r.label,
+        from: answerState(r),
+        to: { answer: "approved", note: "Yes, for the hike.", minutes: null },
+      };
+    };
     const yes = propose("answer", [answer("request-0001")]).proposal;
     expect(plain(await page("/proposals"))).toContain('Answer the kid\'s request for Trail Maps: yes, with the words the kid reads: "Yes, for the hike." <span class="chip blocked">loosens</span>');
     expect(approve(yes.id)).toMatchObject({ ok: true });
     expect(getRequest(t.db, phone.deviceId, "request-0001")).toMatchObject({ status: "approved", note: "Yes, for the hike." });
     expect(policy().apps.decisions).toContainEqual({ package: "com.example.maps", state: "allowed" });
     // A parent answered the other one meanwhile: the proposal is out of date.
-    const stale = propose("answer", [answer("request-0002", "Block Party")]).proposal;
+    const stale = propose("answer", [answer("request-0002")]).proposal;
     answerRequest(ctx(), phone.deviceId, "request-0002", "talk", parent, "Let's talk at dinner");
-    expect(approve(stale.id)).toMatchObject({ ok: false, outdated: true, reason: "The kid's request changed after this was proposed." });
+    expect(approve(stale.id)).toMatchObject({ ok: false, outdated: true, reason: "The request or app rule changed after this was proposed." });
     expect(getRequest(t.db, phone.deviceId, "request-0002")).toMatchObject({ status: "talk", note: "Let's talk at dinner" });
   });
 });

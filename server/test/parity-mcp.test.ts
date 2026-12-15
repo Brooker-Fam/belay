@@ -20,7 +20,7 @@ import { listCaregivers } from "../src/family/caregivers/store.js";
 import { findDeviceByName } from "../src/family/devices.js";
 import { setLocation } from "../src/family/location/changes.js";
 import { locationSettings } from "../src/family/location/store.js";
-import { DNS_FILTERS, LIMITS, type PolicyContext, SAFE_CHROME, buildPolicy, setWeb } from "../src/family/policy.js";
+import { DNS_FILTERS, LIMITS, type PolicyContext, SAFE_CHROME, buildPolicy, decideApp, setWeb } from "../src/family/policy.js";
 import { approveProposal, listProposals } from "../src/family/proposals.js";
 import { getRequest } from "../src/family/requests.js";
 import { listStages } from "../src/family/screentime/rules.js";
@@ -204,6 +204,31 @@ describe("everything else is a proposal", () => {
 });
 
 describe("what a parent changed since", () => {
+  it("refuses to propose a new decline for a request that was already approved", async () => {
+    const { t, ctx, sam, phone, call, pending } = await family();
+    await deviceCall(t, phone.token, "requests", {
+      requests: [{ id: "request-0001", kind: "app", package: "com.example.maps", label: "Trail Maps", asked_at: t.now() }],
+    });
+    decideApp(ctx(), phone.deviceId, "com.example.maps", "allowed", sam);
+    const reply = await call("answer_request", { device: "Alex's phone", request: "request-0001", answer: "no", words: null, reason: "Changed plans" });
+    expect(reply.isError).toBe(true);
+    expect(reply.text).toContain("Apps");
+    expect(pending()).toHaveLength(0);
+  });
+
+  it("a proposed answer to an app request cannot undo a later block", async () => {
+    const { t, ctx, sam, phone, call, newest, approve, policy } = await family();
+    await deviceCall(t, phone.token, "requests", {
+      requests: [{ id: "request-0001", kind: "app", package: "com.example.maps", label: "Trail Maps", asked_at: t.now() }],
+    });
+    await call("answer_request", { device: "Alex's phone", request: "request-0001", answer: "yes", words: null, reason: "For the trip" });
+    const proposal = newest();
+    decideApp(ctx(), phone.deviceId, "com.example.maps", "blocked", sam);
+    const blocked = policy();
+    expect(approve(proposal.id)).toMatchObject({ ok: false, outdated: true, reason: "The request or app rule changed after this was proposed." });
+    expect(policy()).toEqual(blocked);
+  });
+
   it("makes the proposal out of date: nothing changes", async () => {
     const { ctx, sam, phone, call, newest, approve } = await family();
     // A new phone shares where it is periodically.

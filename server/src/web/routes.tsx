@@ -55,8 +55,10 @@ import {
   LOCK_RESTRICTIONS,
   MORE_TIME_CHOICES,
   RuleRefused,
+  StaleRequest,
   SAFE_RESTRICTIONS,
   answerRequest,
+  appDecisionRevisions,
   askAgainSummary,
   clearPreDecisions,
   currentDecisions,
@@ -744,14 +746,14 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   const phoneRules = (db: DB, deviceId: string): PhoneRules => {
     const rules = getRules(db, deviceId);
     const decisions = currentDecisions(db, deviceId);
+    const revisions = appDecisionRevisions(db, deviceId);
     const never = neverBlockedOn(db, deviceId);
     const ruleOf = (app: Pick<App, "package" | "system">): AppRule => {
       const decision = decisions.get(app.package) ?? null;
       const neverWhy = never(app.package);
       const canBlock = neverWhy === null;
-      if (decision) return { state: decision.state, decision, canBlock, neverWhy };
-      if (app.system || !canBlock) return { state: "runs", decision: null, canBlock, neverWhy };
-      return { state: rules.newApps === "ask" ? "waiting" : "runs", decision: null, canBlock, neverWhy };
+      const state = decision?.state ?? (app.system || !canBlock || rules.newApps !== "ask" ? "runs" : "waiting");
+      return { state, decision, canBlock, neverWhy, revision: revisions.get(app.package) ?? "" };
     };
     const present = new Set(
       db
@@ -762,7 +764,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     // The newest open request per app.
     const seen = new Set<string>();
     const openRequests = recentAppRequests(db, deps.now(), { deviceId }).filter((r) => {
-      if ((r.status !== "pending" && r.status !== "talk") || seen.has(r.package)) return false;
+      if (!r.appRevision || seen.has(r.package)) return false;
       seen.add(r.package);
       return true;
     });
@@ -999,7 +1001,12 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     const state = allow ? "allowed" : "blocked";
     const note = first(body, "note");
     if (note.length > LIMITS.decisionNote) return showDevice(c, device, { error: `Keep the note under ${LIMITS.decisionNote} characters.` }, 400);
-    decideApp(policyContext(c), device.id, pkg, state, asParent(c), { note: note || null });
+    try {
+      decideApp(policyContext(c), device.id, pkg, state, asParent(c), { note: note || null, decisionRevision: first(body, "decision_revision") });
+    } catch (error) {
+      if (error instanceof StaleRequest) return showDevice(c, device, { error: error.message }, 409);
+      throw error;
+    }
     if (first(body, "back") === "app") return c.redirect(`/devices/${device.id}/apps/${encodeURIComponent(pkg)}?saved=${state}`);
     return backTo(c, device, state, "apps");
   });
@@ -1154,8 +1161,13 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     const contact = first(body, "contact_form") === "1" ? { name: first(body, "contact_name"), calls: first(body, "contact_calls") === "1", texts: first(body, "contact_texts") === "1" } : undefined;
     let done: ReturnType<typeof answerRequest>;
     try {
-      done = answerRequest(policyContext(c), device.id, c.req.param("requestId"), answer, asParent(c), note || null, { ...(give ? { minutes: Number(give) } : {}), ...(contact ? { contact } : {}) });
+      done = answerRequest(policyContext(c), device.id, c.req.param("requestId"), answer, asParent(c), note || null, {
+        appRevision: first(body, "app_revision"),
+        ...(give ? { minutes: Number(give) } : {}),
+        ...(contact ? { contact } : {}),
+      });
     } catch (error) {
+      if (error instanceof StaleRequest) return requestsPage(c, { error: error.message }, 409);
       if (error instanceof RuleRefused && first(body, "back") === "requests") return requestsPage(c, { error: `Nothing changed. ${error.message}` }, 400);
       throw error;
     }

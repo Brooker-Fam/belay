@@ -693,6 +693,10 @@ an answer the phone shows them. An approved app opens on the phone within second
 online. At most six notices an hour come about one phone: past that, they wait on the page. A
 proposal from Claude arrives the same way, and waits on **Proposals**.
 
+If someone has already answered the request or changed access, open the latest request
+before replying. If the child asks again after **Let's talk**, the earlier answer stays in
+the history. To change an existing decision, open the phone's **Apps** page.
+
 ### Asking Claude
 
 Ask in your own words ([mcp.md](mcp.md#things-to-ask)). These work with Belay's tools:

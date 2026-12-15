@@ -13,7 +13,7 @@
  * with no note), and the kid's phone names them: the types keep them out of everything else.
  */
 import { type Actor, audit } from "../audit.js";
-import { newId } from "../crypto.js";
+import { newId, sha256 } from "../crypto.js";
 import type { DB } from "../db.js";
 import { Policy, googleAccount } from "../device/schemas.js";
 import { cleanText, nameLine, oneLine } from "../text.js";
@@ -26,6 +26,7 @@ import { locationFor } from "./location/store.js";
 import { networkLogFor } from "./network/store.js";
 import { mobileDataFor } from "./mobiledata/store.js";
 import { handoverFor, handoverOf, offBelayFor } from "./offbelay/store.js";
+import { getRequest, OPEN_APP_REQUEST, REQUEST_WINDOW_MS } from "./requests.js";
 import { agreementFor } from "./screentime/agreement.js";
 import { insertExtra, phoneDay, phoneRules, screenTimeFor, stageFor } from "./screentime/rules.js";
 import { textsFor } from "./texts/store.js";
@@ -200,6 +201,10 @@ export const LIMITS = {
  */
 export class RuleRefused extends Error {
   override name = "RuleRefused";
+}
+
+export class StaleRequest extends RuleRefused {
+  override name = "StaleRequest";
 }
 
 export const TOO_LARGE = `That change would make this phone's rules too large to send (over ${LIMITS.maxPolicyBytes / 1024} KB). Clear some apps under "Blocked before install" on the phone's page, or shorten Chrome's lists of sites, then try again.`;
@@ -448,6 +453,16 @@ export function currentDecision(db: DB, deviceId: string, pkg: string): (Decisio
   return row && row.state !== "undecided" ? { ...toDecision(row), state: row.state } : null;
 }
 
+export function appDecisionRevisions(db: DB, deviceId: string, pkg?: string): Map<string, string> {
+  const rows = db.prepare<string[], { package: string; install_seen_at: number; present: number; decision: number | null; request: string | null }>(
+    `SELECT a.package, a.install_seen_at, a.present,
+      (SELECT MAX(d.id) FROM app_decisions d WHERE d.family_id = a.family_id AND d.device_id = a.device_id AND d.package = a.package) AS decision,
+      (SELECT r.id FROM requests r WHERE r.family_id = a.family_id AND r.device_id = a.device_id AND r.package = a.package AND r.kind = 'app' ORDER BY r.rowid DESC LIMIT 1) AS request
+     FROM apps a WHERE a.family_id = @family AND a.device_id = ?${pkg ? " AND a.package = ?" : ""}`,
+  ).all(deviceId, ...(pkg ? [pkg] : []));
+  return new Map(rows.map((row) => [row.package, sha256(JSON.stringify([deviceId, row]))]));
+}
+
 /** Every decision about one app, newest first. */
 export function decisionHistory(db: DB, deviceId: string, pkg: string): Decision[] {
   return db
@@ -518,7 +533,6 @@ function checkPreDecisionLimits(db: DB, deviceId: string, pkg: string, who: Chan
 
 // ── The policy the phone gets ────────────────────────────────────────────
 
-export const REQUEST_WINDOW_MS = 30 * 86_400_000;
 const MAX_POLICY_REQUESTS = 100;
 
 /**
@@ -901,8 +915,8 @@ function turnAskOn(ctx: PolicyContext, deviceId: string, rules: Rules, who: Chan
 function approveOpenRequests(db: DB, now: number, deviceId: string, pkg: string, who: Person, note: string | null): number {
   return db
     .prepare(
-      `UPDATE requests SET status = 'approved', note = ?, answered_by = ?, answered_at = ?
-       WHERE requests.family_id = @family AND device_id = ? AND package = ? AND kind = 'app' AND status IN ('pending', 'talk')`,
+      `UPDATE requests AS r SET status = 'approved', note = ?, answered_by = ?, answered_at = ?
+       WHERE r.family_id = @family AND r.device_id = ? AND r.package = ? AND ${OPEN_APP_REQUEST}`,
     )
     .run(note, parentOf(who), now, deviceId, pkg).changes;
 }
@@ -977,7 +991,7 @@ export function decideApp(
   pkg: string,
   state: AppState | "undecided",
   who: Changer,
-  opts: { note?: string | null; proposalId?: string | null } = {},
+  opts: { note?: string | null; proposalId?: string | null; decisionRevision?: string } = {},
 ): DecideResult {
   if (who.kind === "ai" && state !== "blocked") throw new Error("An AI app can only block apps; anything else is a proposal");
   const never = state === "blocked" ? neverBlockedReason(ctx.db, deviceId, pkg) : null;
@@ -985,6 +999,9 @@ export function decideApp(
   return mutate(ctx, deviceId, who, (_rules, log) => {
     const { db, now } = ctx;
     if (state !== "undecided") checkPreDecisionLimits(db, deviceId, pkg, who);
+    if (opts.decisionRevision !== undefined && appDecisionRevisions(db, deviceId, pkg).get(pkg) !== opts.decisionRevision) {
+      throw new StaleRequest("Your change wasn’t saved. Review the latest rule and any requests in Apps before trying again.");
+    }
     const before = currentDecision(db, deviceId, pkg);
     const note = clean(opts.note, LIMITS.decisionNote);
     insertDecision(db, now, {
@@ -1355,20 +1372,18 @@ export function answerRequest(
   answer: Answer,
   who: Person,
   noteText: string | null,
-  opts: { minutes?: number; contact?: ContactAnswer } = {},
+  opts: { minutes?: number; contact?: ContactAnswer; appRevision?: string } = {},
 ): Changed<Answered | null> {
   onlyPeople(who);
   return mutate(ctx, deviceId, who, (_rules, log) => {
     const { db, now } = ctx;
-    const find = db.prepare<
+    const found = db.prepare<
       [string, string],
       {
-        id: string;
         kind: Answered["kind"] | "help";
         package: string | null;
         label: string | null;
         status: string;
-        superseded_by: string | null;
         limit_id: string | null;
         extra_id: string | null;
         agreement_version: number | null;
@@ -1376,15 +1391,18 @@ export function answerRequest(
         contact_number: string | null;
         contact_id: string | null;
       }
-    >("SELECT id, kind, package, label, status, superseded_by, limit_id, extra_id, agreement_version, contact_name, contact_number, contact_id FROM requests WHERE requests.family_id = @family AND device_id = ? AND id = ?");
-    let found = find.get(deviceId, requestId);
-    // Asked again since (a page from before): the answer goes to the request that took its place.
-    for (let hops = 0; found?.status === "superseded" && found.superseded_by !== null && hops < 50; hops++) found = find.get(deviceId, found.superseded_by);
-    if (!found || found.status === "superseded") return null;
+    >("SELECT kind, package, label, status, limit_id, extra_id, agreement_version, contact_name, contact_number, contact_id FROM requests WHERE requests.family_id = @family AND device_id = ? AND id = ?").get(deviceId, requestId);
+    if (!found) return null;
+    if (found.status === "superseded") throw new StaleRequest("Your answer wasn’t saved. Review the latest request before answering.");
+    if (found.kind === "app") {
+      const current = getRequest(db, deviceId, requestId);
+      if (current?.kind !== "app" || !current.appRevision || (opts.appRevision !== undefined && current.appRevision !== opts.appRevision)) {
+        throw new StaleRequest("Your answer wasn’t saved. The request or app rule may have changed. Review it here, or open Apps on the phone’s page to change access.");
+      }
+    }
     if (found.kind === "help") throw new RuleRefused("A help request isn't answered: mark it seen instead, with \"I've seen it\".");
     if (found.status === "withdrawn") throw new RuleRefused("The kid withdrew that request, so there's nothing to answer.");
     const row = { ...found, kind: found.kind };
-    requestId = row.id;
     const note = clean(noteText, LIMITS.answerNote);
     let minutes: number | null = null;
     let day: string | null = null;

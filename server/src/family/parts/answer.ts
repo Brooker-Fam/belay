@@ -8,10 +8,15 @@
 import { z } from "zod";
 import { LIMITS, answerRequest } from "../policy.js";
 import { markHelpSeen } from "../kidside-changes.js";
-import { getRequest } from "../requests.js";
+import { getRequest, type RequestView } from "../requests.js";
 import { type Area, type Line, type Reader, sees } from "./core.js";
 
-const state = z.strictObject({ status: z.string().max(20), answered_at: z.number().nullable() });
+const state = z.strictObject({ status: z.string().max(20), answered_at: z.number().nullable(), app_revision: z.string().length(64).optional() });
+
+export function answerState(r: RequestView): z.infer<typeof state> {
+  return { status: r.status, answered_at: r.answeredAt, ...(r.kind === "app" && r.appRevision ? { app_revision: r.appRevision } : {}) };
+}
+
 const ANSWERS = ["approved", "declined", "talk"] as const;
 const KINDS = ["app", "more_time", "agreement", "talk", "contact", "help"] as const;
 
@@ -62,12 +67,12 @@ export const answerArea: Area<AnswerPart> = {
   family: false,
   part: AnswerPart,
   lines: (_db, _deviceId, p, reader) => [line(p, reader)],
-  subject: () => "the kid's request",
+  subject: (_db, _deviceId, p) => p.what === "answer" && p.kind === "app" ? "the request or app rule" : "the kid's request",
   now(db, deviceId, p) {
     const r = getRequest(db, deviceId ?? "", p.request);
-    if (!r) return null;
+    if (!r || (r.kind === "app" && !r.appRevision)) return null;
     if (p.what === "seen") return r.kind === "help" ? r.seenAt !== null : null;
-    return { status: r.status, answered_at: r.answeredAt };
+    return answerState(r);
   },
   done: (db, deviceId, p) => p.what === "seen" && getRequest(db, deviceId ?? "", p.request)?.kind === "help" && (getRequest(db, deviceId ?? "", p.request) as { seenAt: number | null }).seenAt !== null,
   apply(ctx, deviceId, parts, who) {
@@ -75,7 +80,10 @@ export const answerArea: Area<AnswerPart> = {
     if (who.kind === "ai") throw new Error("An AI app only proposes an answer to the kid");
     for (const p of parts) {
       if (p.what === "seen") markHelpSeen(ctx, id, p.request, who, p.note);
-      else answerRequest(ctx, id, p.request, p.to.answer, who, p.to.note, p.to.minutes ? { minutes: p.to.minutes } : {});
+      else answerRequest(ctx, id, p.request, p.to.answer, who, p.to.note, {
+        appRevision: p.from.app_revision ?? "",
+        ...(p.to.minutes ? { minutes: p.to.minutes } : {}),
+      });
     }
     return {};
   },

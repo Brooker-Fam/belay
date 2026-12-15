@@ -99,7 +99,7 @@ import { type RecoveryState, makePhoneRecoveryKey, recoveryState, usableKey } fr
 import { issueCommand, listCommands } from "./family/commands.js";
 import { appCounts, listChanges } from "./family/apps.js";
 import { type DeviceRow, findDeviceByName, listDevices, nameTaken } from "./family/devices.js";
-import { LIMITS, RuleRefused, answerRequest, askAgainSummary, decideApp, pausePhone, protect, resumePhone, setNewApps, type PolicyContext } from "./family/policy.js";
+import { LIMITS, RuleRefused, StaleRequest, answerRequest, askAgainSummary, decideApp, pausePhone, protect, resumePhone, setNewApps, type PolicyContext } from "./family/policy.js";
 import { recentRequests, unseenHelp } from "./family/requests.js";
 import { helpSeenFor, parentNumbersFor } from "./family/kidside.js";
 import { markHelpSeen, putPhoneParentNumber, removePhoneParentNumber, setKidNumber } from "./family/kidside-changes.js";
@@ -366,7 +366,7 @@ export async function runCommand(argv: string[], io: CliIO): Promise<number> {
   } catch (error) {
     // A change the server refuses (rules too large, an app the phone never blocks…) says why.
     if (error instanceof CliError || error instanceof RuleRefused) {
-      io.err(error.message);
+      io.err(error instanceof StaleRequest ? "That request is no longer open. Run status --json to see the latest requests." : error.message);
       return 1;
     }
     throw error;

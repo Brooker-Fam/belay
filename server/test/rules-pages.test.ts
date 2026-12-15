@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { listAudit } from "../src/audit.js";
 import { Policy } from "../src/device/schemas.js";
-import { buildPolicy, getRules, setHardening, type PolicyContext } from "../src/family/policy.js";
+import { buildPolicy, decideApp, getRules, setHardening, type PolicyContext } from "../src/family/policy.js";
 import { createProposal, listProposals } from "../src/family/proposals.js";
 import { getRequest } from "../src/family/requests.js";
 import { updateSettings } from "../src/settings.js";
@@ -35,6 +35,8 @@ async function newApp(t: TestServer, token: string, name: string, label: string,
 }
 
 const parentCtx = (t: TestServer): PolicyContext => ({ db: t.db, now: t.now() });
+const appRevision = (html: string) => /name="app_revision" value="([^"]+)"/.exec(html)?.[1] ?? "";
+const decisionRevision = (html: string) => /name="decision_revision" value="([^"]+)"/.exec(html)?.[1] ?? "";
 
 describe("the phone's Rules section", () => {
   it("shows the protection switch with a summary of what it does, and the hardening warning", async () => {
@@ -86,11 +88,11 @@ describe("the phone's Rules section", () => {
 
   it("allows and blocks apps, but never the ones 911 and 988 need", async () => {
     const { page, send, policy, at } = await family();
-    const res = await send(at("/decide"), { block: "com.example.chat" });
+    const res = await send(at("/decide"), { block: "com.example.chat", decision_revision: decisionRevision(await page(at("?q=Chatter"))) });
     expect(res.headers.get("location")).toBe(`${at("")}?saved=blocked#apps`);
     expect(policy().apps.decisions).toEqual([{ package: "com.example.chat", state: "blocked" }]);
     expect(await page()).toContain('<span class="chip blocked">Blocked</span>');
-    await send(at("/decide"), { allow: "com.example.chat" });
+    await send(at("/decide"), { allow: "com.example.chat", decision_revision: decisionRevision(await page(at("?q=Chatter"))) });
     expect(policy().apps.decisions).toEqual([{ package: "com.example.chat", state: "allowed" }]);
     const belay = await send(at("/decide"), { block: "family.brooker.belay" });
     expect(belay.status).toBe(400);
@@ -288,11 +290,84 @@ describe("the phone's Rules section", () => {
 });
 
 describe("answering the kid's requests", () => {
+  it("keeps the approval and note when an old request is submitted again or declined by another parent", async () => {
+    const { t, phone, send, page, policy, at } = await family();
+    const alex = await signIn(t, "alex", "Alex");
+    await send(at("/protect"));
+    await newApp(t, phone.token, "com.example.game", "Block Party", null);
+    const endpoint = at("/requests/request-0001/answer");
+    const old = appRevision(await (await get(t, "/requests", alex.cookie)).text());
+    const allow = { answer: "approved", app_revision: appRevision(await page()), note: "Yes, on weekends" };
+    expect((await send(endpoint, allow)).status).toBe(302);
+    const approved = policy();
+    const res = await postForm(t, endpoint, { _csrf: alex.csrf, app_revision: old, answer: "declined", back: "requests" }, { cookie: alex.cookie });
+    expect(res.status).toBe(409);
+    const html = await res.text();
+    expect(html).toContain("open Apps on the phone");
+    expect(html).toContain("Yes, on weekends");
+    expect(html).toContain("The app rule is set to allowed.");
+    expect((await send(endpoint, allow)).status).toBe(409);
+    expect(policy()).toEqual(approved);
+    expect(listAudit(t.db, { limit: 10, includeReads: false }).filter((e) => e.action === "request.answered")).toHaveLength(1);
+  });
+
+  it("rejects an older approval after an app block, then lets the parent approve from the updated card", async () => {
+    const { t, phone, send, page, policy, at } = await family();
+    await send(at("/protect"));
+    await newApp(t, phone.token, "com.example.game", "Block Party", null);
+    const old = appRevision(await page(at("/apps/com.example.game")));
+    const endpoint = at("/requests/request-0001/answer");
+    decideApp(parentCtx(t), phone.deviceId, "com.example.game", "blocked", { kind: "server" });
+    const blocked = policy();
+    expect((await send(endpoint, { app_revision: old, answer: "approved", back: "app" })).status).toBe(409);
+    expect((await send(endpoint, { answer: "approved" })).status).toBe(409);
+    expect(policy()).toEqual(blocked);
+    const fresh = await page("/requests");
+    expect(old).not.toBe("");
+    expect(appRevision(fresh)).not.toBe(old);
+    expect(fresh).toContain("Approving unblocks it");
+    expect((await send(endpoint, { app_revision: appRevision(fresh), answer: "approved" })).status).toBe(302);
+    expect(policy().apps.decisions).toContainEqual({ package: "com.example.game", state: "allowed" });
+  });
+
+  it("asks for a fresh decision when the kid edits the request or asks again", async () => {
+    const { t, phone, send, page, policy, at } = await family();
+    const app = { kind: "app", package: "com.example.game", label: "Block Party", asked_at: t.now() };
+    await newApp(t, phone.token, app.package, app.label, "After school");
+    for (const id of ["request-0001", "request-0002"]) {
+      const old = appRevision(await page("/requests"));
+      await deviceCall(t, phone.token, "requests", { requests: [{ ...app, id, reason: "For my homework" }] });
+      const previous = policy();
+      expect((await send(at("/requests/request-0001/answer"), { answer: "approved", app_revision: old })).status).toBe(409);
+      expect(policy()).toEqual(previous);
+    }
+  });
+
+  it("doesn't let an old let's talk card approve the kid's newer request for the same app", async () => {
+    const { t, phone, page, send, policy, at } = await family();
+    await newApp(t, phone.token, "com.example.game", "Block Party", "After school");
+    const endpoint = at("/requests/request-0001/answer");
+    await send(endpoint, { app_revision: appRevision(await page()), answer: "talk" });
+    const old = appRevision(await page("/requests"));
+    await deviceCall(t, phone.token, "requests", {
+      requests: [{ id: "request-0002", kind: "app", package: "com.example.game", label: "Block Party", reason: "For the team", asked_at: t.now() }],
+    });
+    const before = policy();
+    expect((await send(endpoint, { app_revision: old, answer: "approved" })).status).toBe(409);
+    expect(policy()).toEqual(before);
+    const refreshed = await page("/requests");
+    expect(refreshed).not.toContain(`action="${endpoint}"`);
+    expect((await send(at("/requests/request-0002/answer"), { app_revision: appRevision(refreshed), answer: "approved" })).status).toBe(302);
+    expect(policy().requests.map((r) => [r.id, r.status])).toEqual([["request-0002", "approved"], ["request-0001", "talk"]]);
+    expect(await page(at("/apps/com.example.game"))).not.toContain(`action="${endpoint}"`);
+    expect(await page()).not.toContain(`action="${endpoint}"`);
+  });
+
   it("approving allows the app, bumps the version, and the answer reaches the phone", async () => {
-    const { t, phone, send, policy, at } = await family();
+    const { t, phone, page, send, policy, at } = await family();
     await send(at("/protect"));
     await newApp(t, phone.token, "com.example.game", "Block Party", "My friends play it");
-    const res = await send(at("/requests/request-0001/answer"), { answer: "approved", note: "OK, on weekends", back: "requests" });
+    const res = await send(at("/requests/request-0001/answer"), { app_revision: appRevision(await page("/requests")), answer: "approved", note: "OK, on weekends", back: "requests" });
     expect(res.headers.get("location")).toBe("/requests?saved=answer_approved");
     const p = policy();
     expect(p.version).toBe(2);
@@ -302,13 +377,13 @@ describe("answering the kid's requests", () => {
   });
 
   it("declining or 'let's talk' answers without allowing", async () => {
-    const { t, phone, send, policy, at } = await family();
+    const { t, phone, page, send, policy, at } = await family();
     await send(at("/protect"));
     await newApp(t, phone.token, "com.example.game", "Block Party", null);
-    await send(at("/requests/request-0001/answer"), { answer: "talk", note: "Let's talk at dinner" });
+    await send(at("/requests/request-0001/answer"), { app_revision: appRevision(await page("/requests")), answer: "talk", note: "Let's talk at dinner" });
     expect(policy()).toMatchObject({ version: 2, requests: [{ status: "talk", note: "Let's talk at dinner" }] });
     expect(policy().apps.decisions.some((d) => d.package === "com.example.game")).toBe(false);
-    await send(at("/requests/request-0001/answer"), { answer: "declined" });
+    await send(at("/requests/request-0001/answer"), { app_revision: appRevision(await page("/requests")), answer: "declined" });
     expect(policy().requests[0]?.status).toBe("declined");
     expect((await send(at("/requests/request-0001/answer"), { answer: "maybe" })).status).toBe(400);
     expect((await send(at("/requests/request-9999/answer"), { answer: "approved" })).status).toBe(404);
@@ -324,7 +399,7 @@ describe("answering the kid's requests", () => {
     expect(html).toContain("Everyone in my class plays it");
     expect(html).toContain("They didn&#39;t say why.");
     expect(html).toContain("Alex&#39;s phone · ");
-    await send(at("/requests/request-0001/answer"), { answer: "declined", note: "Not yet" });
+    await send(at("/requests/request-0001/answer"), { app_revision: appRevision(await page()), answer: "declined", note: "Not yet" });
     html = await page("/requests");
     expect(html).toContain('Requests<span class="badge" aria-label="1 waiting">1</span>');
     expect(html.indexOf("Sketchbook")).toBeLessThan(html.indexOf("Answered in the last 30 days"));
@@ -336,7 +411,7 @@ describe("answering the kid's requests", () => {
 describe("the Proposals page", () => {
   it("lists what AI apps proposed; approving applies it, rejecting doesn't", async () => {
     const { t, sam, phone, page, send, policy, at } = await family();
-    await send(at("/decide"), { block: "com.example.chat" });
+    await send(at("/decide"), { block: "com.example.chat", decision_revision: decisionRevision(await page(at("?q=Chatter"))) });
     const by = { parentId: sam.parent.id, clientName: "Claude" };
     const allow = createProposal(t.db, t.now(), phone.deviceId, { kind: "allow_app", package: "com.example.chat" }, "It's the <i>class</i> chat", by).proposal;
     const lift = createProposal(t.db, t.now(), phone.deviceId, { kind: "lift_restriction", restriction: "config_vpn" }, "For a school VPN", by).proposal;
@@ -364,16 +439,59 @@ describe("the Proposals page", () => {
 });
 
 describe("an app's page", () => {
+  it("rejects an old Allow button after a new request and another parent's block", async () => {
+    const { t, phone, page, send, at, policy } = await family();
+    const alex = await signIn(t, "alex", "Alex");
+    const pkg = "com.example.chat";
+    const old = decisionRevision(await page(at(`/apps/${pkg}`)));
+    await deviceCall(t, phone.token, "requests", { requests: [{ id: "request-0001", kind: "app", package: pkg, label: "Chat", asked_at: t.now() }] });
+    decideApp(parentCtx(t), phone.deviceId, pkg, "blocked", { kind: "parent", parentId: alex.parent.id });
+    const blocked = policy();
+    const res = await send(at("/decide"), { allow: pkg, decision_revision: old, back: "app" });
+    expect(res.status).toBe(409);
+    expect(await res.text()).toContain("Review the latest rule");
+    expect(policy()).toEqual(blocked);
+    expect((await send(at("/decide"), { allow: pkg, back: "app" })).status).toBe(409);
+    expect(policy().requests[0]?.status).toBe("pending");
+    expect(listAudit(t.db, { limit: 20, includeReads: false }).some((e) => e.action === "app.allowed")).toBe(false);
+  });
+
+  it("rejects an old app list decision after a new request alone, even at the same policy version", async () => {
+    const { t, phone, page, send, at, policy } = await family();
+    const pkg = "com.example.chat";
+    const old = decisionRevision(await page(at("?q=Chatter")));
+    const version = policy().version;
+    await deviceCall(t, phone.token, "requests", { requests: [{ id: "request-0001", kind: "app", package: pkg, label: "Chat", asked_at: t.now() }] });
+    const pending = policy();
+    expect(pending.version).toBe(version);
+    expect((await send(at("/decide"), { allow: pkg, decision_revision: old })).status).toBe(409);
+    expect(policy()).toEqual(pending);
+    expect(old).not.toBe("");
+  });
+
+  it("rejects a stale Block and permits a fresh one on the app list", async () => {
+    const { page, send, at, policy } = await family();
+    const pkg = "com.example.chat";
+    const old = decisionRevision(await page(at("?q=Chatter")));
+    expect((await send(at("/decide"), { allow: pkg, decision_revision: old })).status).toBe(302);
+    expect((await send(at("/decide"), { block: pkg, decision_revision: old })).status).toBe(409);
+    expect(policy().apps.decisions).toContainEqual({ package: pkg, state: "allowed" });
+    const fresh = decisionRevision(await page(at("?q=Chatter")));
+    expect((await send(at("/decide"), { block: pkg, decision_revision: fresh })).status).toBe(302);
+    expect(policy().apps.decisions).toContainEqual({ package: pkg, state: "blocked" });
+  });
+
   it("shows its rule and history, and allows or blocks with a note", async () => {
     const { t, phone, page, send, at } = await family();
-    const res = await send(at("/decide"), { block: "com.example.chat", note: "Strangers can message", back: "app" });
+    const revision = decisionRevision(await page(at("/apps/com.example.chat")));
+    const res = await send(at("/decide"), { block: "com.example.chat", decision_revision: revision, note: "Strangers can message", back: "app" });
     expect(res.headers.get("location")).toBe(`${at("/apps/com.example.chat")}?saved=blocked`);
     let html = await page(at("/apps/com.example.chat"));
     expect(html).toContain("Blocked: hidden and suspended on the phone");
     expect(html).toContain("by Sam");
     expect(html).toContain("<blockquote>Strangers can message</blockquote>");
     t.advance(60_000);
-    await send(at("/decide"), { allow: "com.example.chat", back: "app" });
+    await send(at("/decide"), { allow: "com.example.chat", decision_revision: decisionRevision(html), back: "app" });
     html = await page(at("/apps/com.example.chat"));
     expect(html).toContain("<h3>Earlier</h3>");
     expect(html).toContain("blocked by Sam");
@@ -385,9 +503,9 @@ describe("the activity log", () => {
   it("says what changed, and who did it", async () => {
     const { t, phone, page, send, at } = await family();
     await send(at("/protect"));
-    await send(at("/decide"), { block: "com.example.chat", note: "Strangers" });
+    await send(at("/decide"), { block: "com.example.chat", decision_revision: decisionRevision(await page(at("?q=Chatter"))), note: "Strangers" });
     await newApp(t, phone.token, "com.example.game", "Block Party", null);
-    await send(at("/requests/request-0001/answer"), { answer: "approved" });
+    await send(at("/requests/request-0001/answer"), { app_revision: appRevision(await page()), answer: "approved" });
     const html = await page("/activity");
     expect(html).toContain("turned protection on (Sam&#39;s phone)");
     expect(html).toContain("blocked Chatter Box (Sam&#39;s phone), noting: &quot;Strangers&quot;");

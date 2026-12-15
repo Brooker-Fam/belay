@@ -8,7 +8,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { Deps } from "../deps.js";
-import type { AnswerPart } from "../family/parts/answer.js";
+import { type AnswerPart, answerState } from "../family/parts/answer.js";
 import { LIMITS, MORE_TIME_CHOICES } from "../family/policy.js";
 import { getRequest } from "../family/requests.js";
 import { phoneRules } from "../family/screentime/rules.js";
@@ -48,6 +48,9 @@ export function registerRequestTools(server: McpServer, deps: Deps, caller: Call
         return refusal(`Nothing changed: ${row.name} has no request with the id ${request} waiting. list_requests lists them.`);
       }
       if (r.status === "withdrawn" && answer !== "seen") return refusal("Nothing changed: the kid withdrew that request, so there's nothing to answer.");
+      if (r.kind === "app" && !r.appRevision) {
+        return refusal("That request has already been answered. To change access, open Apps on the phone's page.");
+      }
       const note = words === null ? null : oneLine(words, LIMITS.answerNote) || null;
       let part: AnswerPart;
       if (answer === "seen") {
@@ -76,7 +79,7 @@ export function registerRequestTools(server: McpServer, deps: Deps, caller: Call
           request: r.id,
           kind: r.kind,
           about: oneLine(about, 200),
-          from: { status: r.status, answered_at: r.answeredAt },
+          from: answerState(r),
           to: { answer: ANSWERS[answer], note, minutes: given },
         };
       }

@@ -7,6 +7,7 @@ import { STATUS_WORDS, type AgreementAnswerView, type AppRequestView, type Conta
 import { Icon, type IconName } from "../icons.js";
 import { Csrf, Empty, Layout, Notice, Time, type View } from "../ui.js";
 import { FixLine, HelpCard, type Where } from "./help.js";
+import { AppRequestRule } from "./rules.js";
 
 const appLink = (r: { deviceId: string; package: string }) => `/devices/${r.deviceId}/apps/${encodeURIComponent(r.package)}`;
 
@@ -270,6 +271,7 @@ const OpenRequest: FC<{ view: View; request: AppRequestView; showDevice: boolean
     <form class="stack" method="post" action={`/devices/${request.deviceId}/requests/${request.id}/answer`}>
       <Csrf view={view} />
       <input type="hidden" name="back" value="requests" />
+      <AppRequestRule request={request} />
       <label for={`note-${request.id}`}>Your answer, shown on the phone (optional)</label>
       <textarea id={`note-${request.id}`} name="note" maxlength={LIMITS.answerNote}>
         {request.note ?? ""}
@@ -285,7 +287,6 @@ const OpenRequest: FC<{ view: View; request: AppRequestView; showDevice: boolean
           Decline<span class="sr-only"> {request.label}</span>
         </button>
       </div>
-      <p class="muted small">Approving also allows the app. Declining or "let's talk" leaves it as it is.</p>
     </form>
   </div>
 );
@@ -307,8 +308,8 @@ export const RequestsPage: FC<{
   error?: string;
 }> = ({ view, requests, phones, known, limitName, kidNumber, where, contacts, message, error }) => {
   const help = requests.filter(needsHelp);
-  const open = requests.filter((r) => r.kind !== "help" && (r.status === "pending" || r.status === "talk"));
-  const answered = requests.filter((r) => !needsHelp(r) && (r.status === "approved" || r.status === "declined" || r.status === "withdrawn"));
+  const open = requests.filter((r) => r.kind === "app" ? r.appRevision !== null : r.kind !== "help" && (r.status === "pending" || r.status === "talk"));
+  const answered = requests.filter((r) => r.kind === "app" ? r.appRevision === null : !needsHelp(r) && (r.status === "approved" || r.status === "declined" || r.status === "withdrawn"));
   // A help request a parent saw is "approved" as it's stored; in words, it was seen.
   const answerWord = (r: RequestView) =>
     r.kind === "help" ? (r.seenAt !== null ? "Seen" : STATUS_WORDS[r.status]) : r.kind === "agreement" && r.answer === "agree" && r.answeredBy === null ? "Agreed" : STATUS_WORDS[r.status];
@@ -361,6 +362,7 @@ export const RequestsPage: FC<{
                 <div>
                   {r.kind === "app" ? <AppName request={r} known={known} /> : <span class="name">{subject(r, limitName)}</span>}{" "}
                   <span class="small muted">{r.deviceName}</span>
+                  {r.kind === "app" && r.decision && <div class="small">The app rule is set to {r.decision}.</div>}
                   <div class="small muted">
                     {r.status === "withdrawn" ? "withdrawn by the kid, " : r.kind === "help" && r.seenBy ? `seen by ${r.seenBy}, ` : r.answeredBy ? `by ${r.answeredBy}, ` : ""}
                     <Time ms={answeredAt(r)} tz={view.tz} />

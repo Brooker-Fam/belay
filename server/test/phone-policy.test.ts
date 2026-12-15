@@ -4,7 +4,7 @@ import { listAudit } from "../src/audit.js";
 import { createWaiters } from "../src/device/waiters.js";
 import { Policy } from "../src/device/schemas.js";
 import { getDevice, revokeDevice } from "../src/family/devices.js";
-import { answerRequest, protect, setSupportMessage, type PolicyContext } from "../src/family/policy.js";
+import { answerRequest, protect, setSupportMessage, StaleRequest, type PolicyContext } from "../src/family/policy.js";
 import { getRequest, listRequests } from "../src/family/requests.js";
 import { getSettings } from "../src/settings.js";
 import { device, deviceCall, enrollPhone, pkg, snapshot, testServer, T0, type TestServer } from "./helpers.js";
@@ -257,13 +257,12 @@ describe("POST /api/v1/requests", () => {
     expect(policy.requests.map((r) => r.id).sort()).toEqual(["reinstall-0249", "request-other-1"]);
   });
 
-  it("an answer to a request asked again since goes to the one that took its place", async () => {
+  it("an app answer cannot be forwarded to a replacement request", async () => {
     const { t, phone, ctx, sam } = await setup();
     await deviceCall(t, phone.token, "requests", { requests: [request("request-0001")] });
     await deviceCall(t, phone.token, "requests", { requests: [request("request-0002")] });
-    const done = answerRequest(ctx(), phone.deviceId, "request-0001", "declined", sam, "Not yet");
-    expect(done.result).toMatchObject({ package: "com.example.chat" });
-    expect(getRequest(t.db, phone.deviceId, "request-0002")).toMatchObject({ status: "declined", note: "Not yet" });
+    expect(() => answerRequest(ctx(), phone.deviceId, "request-0001", "declined", sam, "Not yet")).toThrow(StaleRequest);
+    expect(getRequest(t.db, phone.deviceId, "request-0002")).toMatchObject({ status: "pending", note: null });
     expect(getRequest(t.db, phone.deviceId, "request-0001")?.status).toBe("superseded");
   });
 });

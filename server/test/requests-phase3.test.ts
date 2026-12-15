@@ -172,6 +172,33 @@ describe("the family agreement's answers", () => {
 });
 
 describe("the Requests page", () => {
+  it("rejects extra time from an old request while allowing edits to the current one", async () => {
+    const { t, sam, phone, policy } = await family();
+    await moreTime(t, phone.token, "request-0001");
+    await moreTime(t, phone.token, "request-0002", { minutes: 30 });
+    const before = policy();
+    const give = (id: string, minutes: string) =>
+      postForm(t, `/devices/${phone.deviceId}/requests/${id}/answer`, { _csrf: sam.csrf, give: minutes, back: "requests" }, { cookie: sam.cookie });
+    const stale = await give("request-0001", "15");
+    expect(stale.status).toBe(409);
+    expect(await stale.text()).toContain("Review the latest request");
+    expect(policy()).toEqual(before);
+    expect((await give("request-0002", "30")).status).toBe(302);
+    expect((await give("request-0002", "15")).status).toBe(302);
+    expect(policy().screen_time?.extra).toMatchObject([{ request_id: "request-0002", minutes: 15 }]);
+  });
+
+  it("rejects an old agreement reply after the kid agrees", async () => {
+    const { t, sam, phone, ctx, parent, policy } = await family();
+    saveAgreement(ctx(), phone.deviceId, [{ title: "Dinner", text: "Leave phones upstairs." }], parent);
+    await agreement(t, phone.token, "request-0001", "talk");
+    await agreement(t, phone.token, "request-0002", "agree");
+    const before = policy();
+    const res = await postForm(t, `/devices/${phone.deviceId}/requests/request-0001/answer`, { _csrf: sam.csrf, answer: "talk" }, { cookie: sam.cookie });
+    expect(res.status).toBe(409);
+    expect(policy()).toEqual(before);
+  });
+
   it("offers 15, 30 or 60 minutes, let's talk or no, with a note, and approving gives the time for today", async () => {
     const { t, sam, phone, policy } = await family();
     await moreTime(t, phone.token, "request-0001", { reason: "One more level" });
