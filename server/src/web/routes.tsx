@@ -101,6 +101,7 @@ import {
   ACTIVITY_DAYS,
   AI_SCOPES,
   type AiScope,
+  aiScopeRevision,
   CALL_DAYS,
   LOCATION_DAYS,
   type LocationRetention,
@@ -188,7 +189,8 @@ const VERSION_SAVED: Record<string, string> = {
 };
 
 const SAVED: Record<string, string> = {
-  settings: "Settings saved.",
+  settings: "Family settings saved. AI permissions are unchanged.",
+  ai_scopes: "AI permissions saved.",
   password: "Password changed. You were signed out on your other browsers.",
   signed_out: "Signed out. That browser has to sign in again, with your password.",
   revoked: "Disconnected. Its tokens stopped working.",
@@ -1463,15 +1465,12 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     if (activityDays !== undefined && (!Number.isInteger(activityDays) || activityDays < ACTIVITY_DAYS.min || activityDays > ACTIVITY_DAYS.max)) {
       return settingsPage(c, { error: `Keep the activity log ${ACTIVITY_DAYS.min} to ${ACTIVITY_DAYS.max} days.` }, 400);
     }
-    const chosen = new Set(all(body, "ai_scope"));
-    const aiScopes = Object.fromEntries(Object.keys(AI_SCOPES).map((k) => [k, chosen.has(k)])) as Record<AiScope, boolean>;
-    // What AI apps may read is the policy's ai_reads, for the kid's screen: each phone's policy follows.
+    if ("ai_scope" in body) return settingsPage(c, { error: "This form has changed. Review family settings and AI permissions separately." }, 409);
     changeFamilySettings(
       policyContext(c),
       {
         timezone,
         silentHours,
-        aiScopes,
         locationDays,
         ...(usageMonths !== undefined ? { usageMonths } : {}),
         ...(site !== "" ? { mapSite: site as MapSite } : {}),
@@ -1483,6 +1482,21 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
       asParent(c),
     );
     return c.redirect("/settings?saved=settings");
+  });
+
+  app.post("/settings/ai-scopes", async (c) => {
+    const body = await form(c);
+    const chosen = new Set(all(body, "ai_scope"));
+    if ([...chosen].some((key) => !Object.hasOwn(AI_SCOPES, key))) return settingsPage(c, { error: "Choose a listed AI permission." }, 400);
+    const aiScopes = Object.fromEntries(Object.keys(AI_SCOPES).map((key) => [key, chosen.has(key)])) as Record<AiScope, boolean>;
+    const db = fam(c);
+    const saved = db.transaction(() => {
+      if (first(body, "ai_revision") !== aiScopeRevision(getSettings(db))) return false;
+      changeFamilySettings(policyContext(c), { aiScopes }, asParent(c));
+      return true;
+    }).immediate();
+    if (!saved) return settingsPage(c, { error: "AI permissions changed since you opened this page. Nothing was saved. Review the current choices and try again." }, 409);
+    return c.redirect("/settings?saved=ai_scopes#ai-reads");
   });
 
   /** Phase 7: the family's numbers for the emergency card, on every phone that doesn't have its own. */

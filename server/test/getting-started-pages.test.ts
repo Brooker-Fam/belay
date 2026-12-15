@@ -54,7 +54,7 @@ describe("Getting started on the Phones page", () => {
     const steps = stepsOn(html);
     expect(steps.map((s) => [s.title, s.state])).toEqual([
       ["Add the kid's phone", "Not yet"],
-      ["The phone applies its first rules", "Not yet"],
+      ["The phone confirms the latest protection rules", "Not yet"],
       ["Look over the phone's rules and its stage", "Up to you"],
       ["Turn on notifications", "Not yet"],
       ["Decide what AI apps may read", "Not yet"],

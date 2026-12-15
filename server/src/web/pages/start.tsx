@@ -87,12 +87,20 @@ const Step: FC<PropsWithChildren<{ id: StartStep["id"]; title: string; state: St
   </li>
 );
 
-const rulesWords = (p: Extract<StartStep, { id: "rules" }>["phones"][number]): string =>
-  p.rules === "applied"
-    ? `${p.name} applied its rules.${p.protectedOn ? "" : " Protection is off, so new apps run without asking."}`
-    : p.rules === "waiting"
-      ? `${p.name} hasn't applied its rules yet. It does within a minute when it's online.`
-      : `${p.name} has no rules yet: Belay reports what happens on it, and blocks nothing.`;
+function rulesWords(p: Extract<StartStep, { id: "rules" }>["phones"][number]): string {
+  switch (p.rules) {
+    case "none":
+      return `${p.name} has no rules yet: Belay reports what happens on it, and blocks nothing.`;
+    case "off":
+      return `Protection is off on ${p.name}. Turn it on to finish this step.`;
+    case "waiting":
+      return `Waiting for ${p.name} to confirm the latest rules.`;
+    case "problem":
+      return `${p.name} reported a problem applying protection. Check the phone’s status.`;
+    case "applied":
+      return `${p.name} applied its rules.`;
+  }
+}
 
 /** The link for a phone's rules: turning protection on while it's off, else the rules. */
 const RulesLink: FC<{ phone: StartPhone & { protectedOn: boolean } }> = ({ phone }) => (
@@ -135,7 +143,7 @@ const StepItem: FC<{ view: View; step: StartStep }> = ({ view, step }) => {
       return (
         <Step
           id="rules"
-          title="The phone applies its first rules"
+          title="The phone confirms the latest protection rules"
           state={step.state}
           why="The phone enforces its rules by itself, offline too. Turning protection on, in one step, makes new apps wait for you, filters the web and locks the settings that would undo Belay."
           links={
@@ -186,7 +194,7 @@ const StepItem: FC<{ view: View; step: StartStep }> = ({ view, step }) => {
           why="So you hear at once when your kid asks for an app or needs help, an AI app proposes a change, or anyone signs in to Belay. Each parent turns them on in their own browsers; on an iPhone, add Belay to the Home Screen first."
           links={<a href="/settings#notifications">Notifications, in Settings</a>}
         >
-          <p class="small">{step.state === "done" ? `On for you in ${some(step.browsers)}.` : "Not on in any of your browsers yet."}</p>
+          <p class="small">{step.state === "done" ? `On for you in ${some(step.browsers)}. Send a test from Settings to check delivery.` : "Not on in any of your browsers yet."}</p>
         </Step>
       );
     case "ai_reads": {

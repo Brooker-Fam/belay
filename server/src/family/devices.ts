@@ -153,6 +153,16 @@ export interface DeviceView {
   networkLog: boolean;
 }
 
+const PROTECTION_PROBLEMS = new Set<Problem["code"]>([
+  "not_device_owner", "uninstall_allowed", "service_stopped", "other_users", "signing_changed",
+  "tampering", "phone_reported", "screen_time_unmeasured", "calls_not_dialer",
+]);
+
+export function protectionState(device: DeviceView): "waiting" | "problem" | "applied" {
+  if (!device.policyVersion || device.enforcement?.policy_version !== device.policyVersion) return "waiting";
+  return device.problems.some((p) => PROTECTION_PROBLEMS.has(p.code)) ? "problem" : "applied";
+}
+
 function updateOf(row: DeviceRow): UpdateView | null {
   if (row.update_version_code === null || row.update_offered_at === null) return null;
   return {

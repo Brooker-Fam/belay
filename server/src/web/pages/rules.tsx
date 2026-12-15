@@ -1,6 +1,6 @@
 /** The Rules section of a phone's page: what the phone enforces, and the forms that change it. */
 import type { FC } from "hono/jsx";
-import type { DeviceView } from "../../family/devices.js";
+import { protectionState, type DeviceView } from "../../family/devices.js";
 import {
   DNS_FILTERS,
   LIMITS,
@@ -32,13 +32,18 @@ export const MAINTENANCE_HOURS: ReadonlySet<string> = new Set(["1", "4", "24"]);
 /** The rules' version, and whether the phone has them yet. */
 export const RulesStatus: FC<{ view: View; device: DeviceView }> = ({ view, device }) => {
   if (device.policyVersion === 0) return <p class="muted">No rules yet: Belay reports what happens on this phone, and enforces nothing.</p>;
-  const applied = device.enforcement;
+  const state = protectionState(device);
+  const appliedAt = device.enforcement?.applied_at;
   return (
     <p class="small">
       Rules version {device.policyVersion}
       {device.policyChangedAt !== null && <>, changed {formatAgo(device.policyChangedAt, view.now)}</>}.{" "}
-      {applied?.policy_version === device.policyVersion ? (
-        <span class="status-line ok">The phone applied them{applied.applied_at != null && <> {formatAgo(applied.applied_at, view.now)}</>}.</span>
+      {state === "problem" ? (
+        <span class="status-line attention">
+          The phone reported a problem with protection. <a href={`/devices/${device.id}`}>Check the phone’s status</a>.
+        </span>
+      ) : state === "applied" ? (
+        <span class="status-line ok">The phone applied them{appliedAt != null && <> {formatAgo(appliedAt, view.now)}</>}.</span>
       ) : device.policyHave === device.policyVersion ? (
         <span>The phone has them, and reports applying them at its next check-in.</span>
       ) : (

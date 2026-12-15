@@ -7,12 +7,65 @@
 import { describe, expect, it } from "vitest";
 import { createEnrollmentCode } from "../src/device/enroll.js";
 import { revokeDevice } from "../src/family/devices.js";
+import { changeFamilySettings } from "../src/family/kidside-changes.js";
 import { createPersonalToken } from "../src/oauth/store.js";
 import { setOpsOptions } from "../src/ops/options.js";
-import { browserFor, enrollPhone } from "./helpers.js";
-import { MCP, PASSPHRASE, SETTINGS, family } from "./start-helpers.js";
+import { saveAi } from "./ai-settings.js";
+import { browserFor, device, deviceCall, enrollPhone } from "./helpers.js";
+import { DEFAULT_AI_SCOPES, MCP, PASSPHRASE, family } from "./start-helpers.js";
 
 describe("Getting started's steps", () => {
+  it("keeps setup visible when a phone has only applied a privacy preference", async () => {
+    const f = await family();
+    browserFor(f.t, f.sam.parent.id, () => []);
+    setOpsOptions(f.t.deps, { env: { BELAY_BACKUP_PASSPHRASE: PASSPHRASE } });
+    const phone = await enrollPhone(f.t, "Demo handset");
+    changeFamilySettings({ db: f.t.db, now: f.t.now() }, { aiScopes: { apps: false } }, { kind: "server" });
+    expect((await f.applied(phone)).status).toBe(200);
+    expect(f.start()).toMatchObject({ essential: { done: 3, of: 4 }, shown: true });
+    expect(f.step("rules").state).toBe("todo");
+    expect((await f.page()).html).toContain("Protection is off");
+    await f.form(`/devices/${phone.deviceId}/protect`);
+    expect(f.step("rules").state).toBe("waiting");
+    await f.applied(phone);
+    expect(f.start().shown).toBe(false);
+  });
+
+  it("requires a clean report for the latest protected policy", async () => {
+    const f = await family();
+    const phone = await enrollPhone(f.t, "Test device");
+    await f.form(`/devices/${phone.deviceId}/protect`);
+    await f.applied(phone);
+    expect(f.step("rules").state).toBe("done");
+    changeFamilySettings({ db: f.t.db, now: f.t.now() }, { aiScopes: { apps: false } }, { kind: "server" });
+    expect(f.step("rules").state).toBe("waiting");
+    const status = device({ enforcement: { policy_version: 2, problems: ["A rule could not be applied"] } });
+    expect((await deviceCall(f.t, phone.token, "checkin", { status })).status).toBe(200);
+    expect(f.step("rules").state).toBe("todo");
+    await f.applied(phone);
+    expect(f.step("rules").state).toBe("done");
+  });
+
+  it.each([
+    ["uninstall is allowed", { uninstall_blocked: false }, []],
+    ["another profile exists", { other_users: 1 }, []],
+    ["enforcement failed", {}, ["Cannot pause an app"]],
+  ] as const)("shows a warning instead of a successful rule report when %s", async (_, health, problems) => {
+    const f = await family();
+    const phone = await enrollPhone(f.t, "Test device");
+    const path = `/devices/${phone.deviceId}`;
+    await f.form(`${path}/protect`);
+    const status = device({ enforcement: { policy_version: 1, problems: [...problems] } }, health);
+    expect((await deviceCall(f.t, phone.token, "checkin", { status })).status).toBe(200);
+    const { html } = await f.page(path);
+    expect(html).not.toContain("The phone applied them");
+    expect(html).toContain("Check the phone’s status");
+    expect(f.step("rules").state).toBe("todo");
+    await f.applied(phone);
+    expect((await f.page(path)).html).toContain("The phone applied them");
+    expect(f.step("rules").state).toBe("done");
+  });
+
   it("each comes from the server's own state, as a new family sets Belay up", async () => {
     const f = await family();
     expect(f.states()).toEqual({ phone: "todo", rules: "todo", look: "open", notifications: "todo", ai_reads: "todo", claude: "todo", backups: "todo" });
@@ -48,14 +101,16 @@ describe("Getting started's steps", () => {
 
     // What AI apps may read: the family's, saved at least once in Settings.
     expect(f.step("ai_reads")).toMatchObject({ state: "todo", saved: false, on: ["apps", "device_status", "requests", "screen_time", "agreement", "mobile_data"] });
-    expect((await f.form("/settings", { ...SETTINGS, ai_scope: ["apps", "requests"] }, f.alex)).status).toBe(302);
+    expect((await saveAi(f.t, f.alex, ["apps", "requests"])).status).toBe(302);
     expect(f.step("ai_reads")).toMatchObject({ state: "done", saved: true, on: ["apps", "requests"], added: [] });
     // A category a newer Belay adds is a decision to make again (stored choices without it, as an older server left them).
     f.t.db
       .prepare("UPDATE family_settings SET value = ? WHERE family_id = @family AND key = 'ai_scopes'")
       .run(JSON.stringify({ apps: true, device_status: false, requests: true, screen_time: false, agreement: false, location: false, calls: false, network: false }));
     expect(f.step("ai_reads")).toMatchObject({ state: "todo", saved: true, added: ["text_alerts", "mobile_data"] });
-    await f.form("/settings", SETTINGS);
+    await saveAi(f.t, f.sam, DEFAULT_AI_SCOPES);
+    expect(f.step("rules").state).toBe("waiting");
+    await f.applied(phone);
     expect(f.step("ai_reads").state).toBe("done");
 
     // Connecting Claude: each parent's own grant or token.

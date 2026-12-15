@@ -1,3 +1,4 @@
+import { sha256 } from "./crypto.js";
 import type { DB, ServerDb } from "./db.js";
 import { e164 } from "./device/schemas.js";
 import { isValidTimeZone } from "./time.js";
@@ -243,7 +244,10 @@ export function aiChoicesSaved(db: DB): boolean {
   return read(db, "ai_scopes") !== undefined;
 }
 
-/** The ids of the AI scopes that are on, in Settings' order: the policy's `ai_reads`. */
+export function aiScopeRevision(settings: Settings): string {
+  return sha256(JSON.stringify([settings.aiScopes, settings.newAiScopes]));
+}
+
 export function aiReads(settings: Pick<Settings, "aiScopes">): string[] {
   return SCOPE_KEYS.filter((key) => settings.aiScopes[key]);
 }

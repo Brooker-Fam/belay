@@ -487,7 +487,7 @@ lists every tool.
 | `/caregivers/:id/end` | End a caregiver's access now | `change_caregivers` `end` (direct) |
 | `/caregivers/:id/link` | A new one-time link for a caregiver | Parent page only: a secret, shown once (`open_parent_page` `caregivers`) |
 | `/settings` | The family's timezone, when a phone counts as silent, how long data is kept, the map site | `change_family` (proposal) |
-| `/settings` (its AI categories) | Which data AI apps and the chat may read | Parent page only: the AI must never widen its own access (`open_parent_page` `ai_categories`) |
+| `/settings/ai-scopes` | Which data AI apps and the chat may read | Parent page only: the AI must never widen its own access (`open_parent_page` `ai_categories`) |
 | `/settings/parent-numbers` | The family's emergency card | `change_family` `parent_numbers` (proposal: they always ring; Calls category) |
 | `/proposals/:id/approve`, `/proposals/:id/reject` | Approve or reject a proposal | Parent page only: the tap is the person out of band (the chat's cards post here) |
 | `/devices/:id/hardening`, `/devices/:id/recovery-key` | Factory reset and debugging locks, reset protection, the recovery key | Parent page only (`open_parent_page` `hardening`) |

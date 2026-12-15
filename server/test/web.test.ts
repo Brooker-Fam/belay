@@ -104,7 +104,7 @@ describe("CSRF", () => {
   it("refuses a form without the session's token", async () => {
     const t = testServer();
     const a = await signIn(t);
-    const fields = { timezone: "America/New_York", silent_hours: "6", ai_scope: "apps" };
+    const fields = { timezone: "America/New_York", silent_hours: "6" };
     expect((await postForm(t, "/settings", fields, { cookie: a.cookie })).status).toBe(403);
     expect((await postForm(t, "/settings", { ...fields, _csrf: "x".repeat(43) }, { cookie: a.cookie })).status).toBe(403);
     expect((await postForm(t, "/settings", { ...fields, _csrf: a.csrf }, { cookie: a.cookie })).status).toBe(302);

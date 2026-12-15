@@ -10,6 +10,7 @@ import { Policy } from "../src/device/schemas.js";
 import { setNetworkLog } from "../src/family/network/changes.js";
 import { buildPolicy } from "../src/family/policy.js";
 import { getSettings, updateSettings } from "../src/settings.js";
+import { saveAi } from "./ai-settings.js";
 import { device, deviceCall, enrollPhone, get, pkg, postForm, signIn, snapshot, testServer, T0 } from "./helpers.js";
 
 async function family() {
@@ -141,8 +142,9 @@ describe("network logging on the parent pages", () => {
   });
 
   it("Settings keeps network activity 1 to 90 days, and Off belay can stop collecting it", async () => {
-    const { t, phone, ctx, parent, base, form, page, send } = await family();
-    const saved = await form("/settings", { timezone: "America/New_York", silent_hours: "12", network_days: "14", ai_scope: ["apps", "network"] });
+    const { t, sam, phone, ctx, parent, base, form, page, send } = await family();
+    const saved = await form("/settings", { timezone: "America/New_York", silent_hours: "12", network_days: "14" });
+    expect((await saveAi(t, sam, ["apps", "network"])).status).toBe(302);
     expect(saved.status).toBe(302);
     expect(getSettings(t.db)).toMatchObject({ networkDays: 14, aiScopes: { network: true } });
     expect((await form("/settings", { timezone: "America/New_York", silent_hours: "12", network_days: "91" })).status).toBe(400);

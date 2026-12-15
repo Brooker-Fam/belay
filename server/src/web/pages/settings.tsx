@@ -3,7 +3,7 @@ import type { GoogleAccount } from "../../auth/google.js";
 import type { Parent, SignedInBrowser } from "../../auth/parents.js";
 import type { Grant } from "../../oauth/store.js";
 import type { PushSubscription } from "../../push.js";
-import { ACTIVITY_DAYS, AI_SCOPES, CALL_DAYS, LOCATION_DAYS, MAP_SITES, MAX_PARENT_NUMBERS, MOBILE_DATA_DAYS, NETWORK_DAYS, OFF_BY_DEFAULT, type Settings, USAGE_MONTHS } from "../../settings.js";
+import { ACTIVITY_DAYS, AI_SCOPES, aiScopeRevision, CALL_DAYS, LOCATION_DAYS, MAP_SITES, MAX_PARENT_NUMBERS, MOBILE_DATA_DAYS, NETWORK_DAYS, OFF_BY_DEFAULT, type Settings, USAGE_MONTHS } from "../../settings.js";
 import { formatAgo, timeZones } from "../../time.js";
 import { ChangePasswordForm, ChoosePasswordForm } from "./auth.js";
 import { DownloadCard } from "./export.js";
@@ -332,11 +332,21 @@ export const SettingsPage: FC<{
             </select>
             <p class="muted small">Only your browser follows that link, when you click it. Belay's server never asks a map site anything, and shows no map.</p>
           </fieldset>
+          <div>
+            <button type="submit">Save family settings</button>
+          </div>
+        </form>
+        <form class="stack card" method="post" action="/settings/ai-scopes">
+          <Csrf view={view} />
+          <input type="hidden" name="ai_revision" value={aiScopeRevision(settings)} />
           <fieldset id="ai-reads">
             <legend>
               <strong>What AI apps may read</strong>
             </legend>
             <p class="muted small">Connected AI apps (like Claude) send what they read to their provider. Turn off what they shouldn't see. The kid's phone shows which ones are on.</p>
+            <p class="muted small">
+              Turn off a category and Belay’s chat starts fresh for every parent. You can still read your earlier messages. Other AI apps keep their own history.
+            </p>
             {settings.newAiScopes.length > 0 && (
               <p class="small">
                 <span class="chip new">new</span> marks what Belay added since you last saved these.{" "}
@@ -358,7 +368,7 @@ export const SettingsPage: FC<{
             ))}
           </fieldset>
           <div>
-            <button type="submit">Save</button>
+            <button type="submit">Save AI permissions</button>
           </div>
         </form>
       </Fold>

@@ -311,7 +311,7 @@ carry on from step 6. There, the commands below run as `railway ssh -- belay set
 
    Belay then opens the **Phones** page, with a **Getting started** card: the steps in this
    guide that the server can see, each ticked off once it sees them done (the phone enrolled,
-   its first rules applied, notifications on in one of your browsers, what AI apps may read
+   protection on and the latest rules confirmed by each phone, a browser registered for notifications, what AI apps may read
    saved once, Claude connected, the backup passphrase set), with why each matters and a link
    to where it's done. Looking over the phone's rules has no tick, since Belay can't tell when
    you have. Below them, **When you're ready** links to settings for calls, location, network
@@ -333,7 +333,8 @@ Then, in **Settings**:
 - **Notifications:** on each browser where a parent wants them, **Turn on notifications on this
   browser**. On an iPhone or iPad, first open the parent page in Safari, choose Share, then Add
   to Home Screen, and open it from there (iOS 16.4 or later) ([server.md](server.md#notifications)).
-  This is how you hear at once about a new app, a proposal from Claude, or "I need help".
+  Choose **Send a test notice** and check that it arrives. The setup tick confirms browser
+  registration. Delivery also depends on the browser and the phone’s notification settings.
 - **The emergency card:** up to 4 names and numbers, in international form like
   `+15555550100`, for the kid's emergency card next to 911 and 988. **Save numbers.**
 - The rest can wait: how long Belay keeps each kind of data, after how many hours a quiet phone

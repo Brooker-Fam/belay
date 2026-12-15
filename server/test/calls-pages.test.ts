@@ -12,6 +12,7 @@ import { patchOf, sideOf } from "../src/family/calls/patch.js";
 import { buildPolicy } from "../src/family/policy.js";
 import { createProposal } from "../src/family/proposals.js";
 import { updateSettings } from "../src/settings.js";
+import { saveAi } from "./ai-settings.js";
 import { device, deviceCall, enrollPhone, get, postForm, signIn, testServer, T0 } from "./helpers.js";
 
 const MOM = "+15555550100";
@@ -262,12 +263,13 @@ describe("a calls proposal, Settings and the activity log", () => {
   });
 
   it("Settings: how long call records are kept, and the Calls category, off until a parent ticks it", async () => {
-    const { form, page } = await family();
+    const { t, sam, form, page } = await family();
     let { html } = await page("/settings");
     expect(html).toContain('name="call_days" min="1" max="365" required="" value="90"');
     expect(html).toContain('value="calls"/> Calls: who the kid calls and who calls them');
     expect(html).not.toContain('value="calls" checked');
-    const res = await form("/settings", { timezone: "America/New_York", silent_hours: "12", call_days: "30", ai_scope: ["apps", "calls"] });
+    const res = await form("/settings", { timezone: "America/New_York", silent_hours: "12", call_days: "30" });
+    expect((await saveAi(t, sam, ["apps", "calls"])).status).toBe(302);
     expect(res.status).toBe(302);
     expect((await form("/settings", { timezone: "America/New_York", silent_hours: "12", call_days: "0" })).status).toBe(400);
     ({ html } = await page("/settings"));

@@ -5,7 +5,7 @@
  * parent's own (notifications in their browsers, their AI connections). The one thing kept is a
  * parent's choice to hide the card (parents.start_hidden_at, migration 016), which only their own
  * Phones page follows. It shows until that parent hides it, or until every essential step is done:
- * the phone, its first rules, notifications and encrypted backups, without which Belay doesn't
+ * the phone, its latest protection rules, notifications and encrypted backups, without which Belay doesn't
  * protect the kid or the family's data. Looking over the rules has no tick, since Belay can't tell
  * when a parent has; deciding what AI apps read and connecting Claude are worth doing, and optional.
  *
@@ -21,7 +21,7 @@ import { backupPassphrase } from "../ops/backups.js";
 import { opsOptions } from "../ops/options.js";
 import { listSubscriptions } from "../push.js";
 import { type AiScope, aiChoicesSaved, getSettings } from "../settings.js";
-import { listDevices } from "./devices.js";
+import { listDevices, protectionState } from "./devices.js";
 import { getRules } from "./policy.js";
 import { getFamily } from "../tenancy.js";
 
@@ -37,8 +37,7 @@ export interface StartPhone {
   name: string;
 }
 
-/** Where a phone's rules stand: none set yet, set and not applied yet, or applied (the phone's report). */
-export type PhoneRulesState = "none" | "waiting" | "applied";
+export type PhoneRulesState = "none" | "off" | "waiting" | "problem" | "applied";
 
 export type StartStep =
   | { id: "phone"; state: StepState; essential: true; phones: StartPhone[]; codes: { deviceName: string; expiresAt: number }[] }
@@ -94,12 +93,12 @@ export function gettingStarted(deps: Deps, db: DB, parentId: string): GettingSta
   const first = phones[0] ? { id: phones[0].id, name: phones[0].name } : null;
 
   const rules = phones.map((d) => {
-    const applied = d.enforcement?.policy_version ?? 0;
-    const state: PhoneRulesState = applied >= 1 ? "applied" : d.policyVersion === 0 ? "none" : "waiting";
-    return { id: d.id, name: d.name, rules: state, protectedOn: getRules(db, d.id).protectedAt !== null };
+    const protectedOn = getRules(db, d.id).protectedAt !== null;
+    const state: PhoneRulesState = protectedOn ? protectionState(d) : d.policyVersion === 0 ? "none" : "off";
+    return { id: d.id, name: d.name, rules: state, protectedOn };
   });
-  const rulesState: StepState =
-    rules.length === 0 || rules.some((p) => p.rules === "none") ? "todo" : rules.some((p) => p.rules === "waiting") ? "waiting" : "done";
+  const needsAction = rules.some((p) => p.rules !== "applied" && p.rules !== "waiting");
+  const rulesState: StepState = rules.length === 0 || needsAction ? "todo" : rules.some((p) => p.rules === "waiting") ? "waiting" : "done";
 
   const browsers = listSubscriptions(db, parentId).map((s) => s.name);
   const saved = aiChoicesSaved(db);

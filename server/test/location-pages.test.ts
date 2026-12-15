@@ -13,6 +13,7 @@ import { buildPolicy } from "../src/family/policy.js";
 import { getRequest } from "../src/family/requests.js";
 import { getSettings, updateSettings } from "../src/settings.js";
 import { createFamily } from "../src/tenancy.js";
+import { saveAi } from "./ai-settings.js";
 import { device, deviceCall, enrollPhone, fix, get, north, postForm, signIn, SPOT, testServer } from "./helpers.js";
 
 async function family(opts: { locateWaitMs?: number } = {}) {
@@ -292,12 +293,13 @@ describe("help on the parent pages", () => {
 
 describe("Settings", () => {
   it("keeps where the phone was as long as the family says, picks the map site, and holds the family's emergency-card numbers", async () => {
-    const { t, form, page, policy } = await family();
+    const { t, sam, form, page, policy } = await family();
     let { html } = await page("/settings");
     expect(html).toContain('name="days_periodic" min="1" max="30" required="" value="7"');
     expect(html).toContain("(off until you turn it on)");
-    const fields = { timezone: "America/New_York", silent_hours: "12", ai_scope: ["apps", "location"], days_periodic: "3", days_checks: "60", days_placeEvents: "30", days_lostAfter: "14", map_site: "google" };
+    const fields = { timezone: "America/New_York", silent_hours: "12", days_periodic: "3", days_checks: "60", days_placeEvents: "30", days_lostAfter: "14", map_site: "google" };
     const res = await form("/settings", fields);
+    expect((await saveAi(t, sam, ["apps", "location"])).status).toBe(302);
     expect(res.status).toBe(302);
     expect(getSettings(t.db)).toMatchObject({ locationDays: { periodic: 3, checks: 60, placeEvents: 30, lostAfter: 14 }, mapSite: "google", aiScopes: { apps: true, location: true, requests: false } });
     // What AI apps may read reached the phone at once, for the kid's screen.

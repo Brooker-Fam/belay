@@ -7,8 +7,7 @@ import { device, deviceCall, get, postForm, signIn, testServer } from "./helpers
 
 export const MCP = "https://belay.example.org/mcp";
 export const PASSPHRASE = "four made-up words for the backups";
-/** Settings' Family form, with what AI apps may read as the defaults have it. */
-export const SETTINGS = { timezone: "America/New_York", silent_hours: "12", ai_scope: ["apps", "device_status", "requests", "screen_time", "agreement", "mobile_data"] };
+export const DEFAULT_AI_SCOPES = ["apps", "device_status", "requests", "screen_time", "agreement", "mobile_data"];
 
 export async function family() {
   const t = testServer();

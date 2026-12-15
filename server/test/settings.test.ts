@@ -7,7 +7,9 @@ import { describe, expect, it } from "vitest";
 import { audit, listAudit } from "../src/audit.js";
 import { cleanUp } from "../src/maintenance.js";
 import { ACTIVITY_DAYS, getSettings, updateSettings } from "../src/settings.js";
+import { saveAi } from "./ai-settings.js";
 import { get, postForm, signIn, testServer, type TestServer } from "./helpers.js";
+import { closest, elements, parseHtml } from "./html.js";
 
 const DAY = 86_400_000;
 
@@ -123,6 +125,39 @@ describe("AI scopes after an upgrade", () => {
     expect(getSettings(t.db).usageMonths).toBe(13);
   });
 
+  it("saving a stale silence threshold cannot re-enable AI location access", async () => {
+    const t = testServer();
+    const a = await signIn(t);
+    const b = await signIn(t, "riley", "Riley");
+    updateSettings(t.db, { aiScopes: { location: true } });
+    const page = await (await get(t, "/settings", b.cookie)).text();
+    const silent = elements(parseHtml(page)).find((e) => e.attrs.get("name") === "silent_hours")!;
+    const form = closest(silent, "form")!;
+    const checked = elements(form).filter((e) => e.attrs.get("name") === "ai_scope" && e.attrs.has("checked"));
+    const scopes = checked.map((e) => e.attrs.get("value")!);
+    const changed = await saveAi(t, a, ["apps"]);
+    expect(changed.status).toBe(302);
+    expect(getSettings(t.db).aiScopes.location).toBe(false);
+    const saved = await postForm(t, form.attrs.get("action")!, { _csrf: b.csrf, timezone: "UTC", silent_hours: "4", ai_scope: scopes }, { cookie: b.cookie });
+    expect(saved.status).toBe(302);
+    expect(getSettings(t.db)).toMatchObject({ silentHours: 4, aiScopes: { location: false } });
+    expect(scopes).toEqual([]);
+  });
+
+  it("refuses an old AI permission form after another parent revokes access", async () => {
+    const t = testServer();
+    const a = await signIn(t);
+    const b = await signIn(t, "riley", "Riley");
+    updateSettings(t.db, { aiScopes: { location: true } });
+    const stale = await (await get(t, "/settings", b.cookie)).text();
+    expect((await saveAi(t, a, [])).status).toBe(302);
+    const conflict = await saveAi(t, b, ["location", "apps"], stale);
+    expect(conflict.status).toBe(409);
+    expect(getSettings(t.db).aiScopes).toMatchObject({ location: false, apps: false });
+    expect((await saveAi(t, b, ["apps"])).status).toBe(302);
+    expect(getSettings(t.db).aiScopes).toMatchObject({ location: false, apps: true });
+  });
+
   it("the Settings page marks the new one until the family saves", async () => {
     const t = testServer();
     const sam = await signIn(t);
@@ -130,7 +165,7 @@ describe("AI scopes after an upgrade", () => {
     let html = await (await get(t, "/settings", sam.cookie)).text();
     expect(html).toContain("Because you turned something off before, it starts off: tick it to let AI apps read it.");
     expect(html).toContain('<input type="checkbox" name="ai_scope" value="requests"/> Requests: what the kid asks for, and why, in their words, including &quot;I need help&quot; and &quot;Talk to my parent&quot;<span class="chip new">new</span>');
-    const res = await postForm(t, "/settings", { _csrf: sam.csrf, timezone: "UTC", silent_hours: "12", ai_scope: ["device_status", "requests"] }, { cookie: sam.cookie });
+    const res = await saveAi(t, sam, ["device_status", "requests"]);
     expect(res.status).toBe(302);
     expect(getSettings(t.db)).toMatchObject({ aiScopes: { apps: false, device_status: true, requests: true }, newAiScopes: [] });
     html = await (await get(t, "/settings", sam.cookie)).text();
@@ -172,7 +207,7 @@ describe("the activity log", () => {
     expect(html).toContain('<label for="activity-days">Activity log, in days</label>');
     expect(html).toContain('<p class="hint small muted" id="activity-days-hint">Older entries are deleted. 30 days at least.</p>');
     expect(html).toContain('name="activity_days" min="30" max="3650" required="" value="400"');
-    const save = (days: string) => postForm(t, "/settings", { _csrf: sam.csrf, timezone: "UTC", silent_hours: "12", activity_days: days, ai_scope: ["apps"] }, { cookie: sam.cookie });
+    const save = (days: string) => postForm(t, "/settings", { _csrf: sam.csrf, timezone: "UTC", silent_hours: "12", activity_days: days }, { cookie: sam.cookie });
     expect((await save("731")).status).toBe(302);
     expect(getSettings(t.db).activityDays).toBe(731);
     const refused = await save("7");

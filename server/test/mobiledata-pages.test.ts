@@ -170,7 +170,7 @@ describe("the Mobile data tab", () => {
     const { html } = await page("/settings");
     expect(html).toContain('name="mobile_data_days" min="1" max="400" required="" value="90"');
     expect(html).toContain('value="mobile_data" checked=""/> Mobile data: how much mobile data each app uses each day');
-    const save = (days: string) => postForm(t, "/settings", { _csrf: sam.csrf, timezone: "UTC", silent_hours: "12", mobile_data_days: days, ai_scope: ["apps", "mobile_data"] }, { cookie: sam.cookie });
+    const save = (days: string) => postForm(t, "/settings", { _csrf: sam.csrf, timezone: "UTC", silent_hours: "12", mobile_data_days: days }, { cookie: sam.cookie });
     expect((await save("31")).status).toBe(302);
     expect(getSettings(t.db).mobileDataDays).toBe(31);
     const refused = await save("401");
