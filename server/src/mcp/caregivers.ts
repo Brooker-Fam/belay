@@ -49,6 +49,7 @@ export function registerCaregiverTools(server: McpServer, deps: Deps, caller: Ca
         // At once, as a parent's tap would: the answer is the same whether there was such a caregiver.
         const c = caregiverNamed(db, name);
         if (c && !c.ended) endCaregiver(policyContext(deps, db), c.id, ai(caller));
+        caller.receipt?.({ tool: "change_caregivers", device: null, outcome: "recorded" });
         return result({
           status: "done: ending access only tightens, so it applies at once",
           untrusted: { caregiver: name },

@@ -111,6 +111,7 @@ export function applyOrPropose(deps: Deps, caller: Caller, ask: PartsAsk): CallT
       if (error instanceof RuleRefused) return refusedBy(deps, caller, ask.tool, id, "other", `Nothing changed. ${error.message}`);
       throw error;
     }
+    if (ask.tool === "change_web_filter" || ask.tool === "change_phone") caller.receipt?.({ tool: ask.tool, device: id, outcome: "recorded" });
     return result({
       ...about,
       status: "done: it only tightens, so it applies at once",

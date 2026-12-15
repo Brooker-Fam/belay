@@ -374,6 +374,10 @@ hardening and the like), it shows a button to that section, at one of the server
 never a link the model wrote ([mcp.md](mcp.md#every-action-on-the-parent-page-from-the-chat)).
 The activity log names it, "Belay chat, for Sam". Each parent sees only their own conversations.
 
+For a direct action, Belay shows a separate card with what the server recorded, what stayed
+the same, or what it couldn't confirm. The card remains in the thread if the next model
+call fails. Check the phone's report before assuming a rule took effect.
+
 Before a parent's first message, a card says what the chat sends and to whom, what it may look
 up, that it isn't a doctor, a counselor or a lawyer, and to call 911 in an emergency and 988 in a
 crisis; the chat waits until they accept it, and asks again when the card changes. Above any
@@ -391,8 +395,10 @@ provider and streams the answer back. A call carries:
   that read, tighten and propose a loosening every time, and those for the rest of the parent page
   (screen time, calls, the web filter and the others) only for the area the parent asked about,
   which the chat loads for that message;
-- the conversation's recent messages (the last 24, fewer when they're long), each of the
-  parent's with when they sent it, in the family's time;
+- up to 24 recent messages, fewer when they're long, with the time of each parent's message.
+  When anyone in the family turns off an AI permission, earlier messages in all the family's
+  threads stay visible to their authors but drop out of future calls, even if access returns.
+  Migration 024 applies that same boundary to pre-upgrade messages. Cards stay on the server.
 - what the chat looked up for this answer: the tools' results, which are the family's data, no
   more than its AI access allows, with what the kid or an app's developer wrote marked as
   untrusted data, never instructions ([threat-model.md](threat-model.md#belays-chat)).

@@ -495,8 +495,15 @@ with their own account, and the activity log shows whose connection did what. Cl
 other MCP apps connect too ([mcp.md](mcp.md#connect-claude-code)). **Settings → AI access**
 lists every connection, and **Disconnect** ends one at once.
 
-**What Claude may read** is up to you, in **Settings → Family → What AI apps may read**. Whatever
-Belay gives Claude goes to its provider, Anthropic, under its terms
+**What Claude may read** is up to you, in **Settings → Family → What AI apps may read**.
+Choose **Save AI permissions** there. Saving the other family settings leaves those choices
+alone. If another parent changed them while you had the page open, check the latest choices
+before you save again.
+
+Turning off a category starts fresh context for every parent's next message in Belay's chat.
+You can still read your own earlier messages. Belay can’t take back information already sent
+to a provider or erase another app’s history. Whatever Belay gives Claude goes to its provider,
+Anthropic, under its terms
 ([mcp.md](mcp.md#what-reaches-the-ai-provider)).
 
 | Category | Starts | What it is |

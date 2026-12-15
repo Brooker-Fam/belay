@@ -55,6 +55,7 @@ import {
 import { LIFTABLE, MAX_PENDING_PROPOSALS, PROPOSAL_KINDS, changeWords, createProposal, listProposals, nothingToLoosen, type Proposal, type ProposalChange } from "../family/proposals.js";
 import { recoveryState, usableKey } from "../family/recovery.js";
 import { pendingRequestCount, recentRequests, type StoredRequestStatus, unseenHelp } from "../family/requests.js";
+import type { ActionReceipt } from "./actions.js";
 import { registerScreenTimeTools } from "./screentime.js";
 import { registerCallsTools } from "./calls.js";
 import { registerNetworkTools } from "./network.js";
@@ -114,6 +115,7 @@ export interface Caller {
   operatorFamily: boolean;
   /** Belay's chat (chat/tools.ts) hears of each proposal a tool makes, or finds already waiting, to show its Approve card. */
   proposed?: (proposal: Proposal) => void;
+  receipt?: (receipt: ActionReceipt) => void;
   /** Belay's chat hears of each part of the parent page open_parent_page sends the parent to, to show its button. */
   page?: (page: ParentPageKey, deviceId: string | null) => void;
 }
@@ -635,6 +637,7 @@ export function buildMcpServer(deps: Deps, caller: Caller): McpServer {
           detail: { apps: done.marked.map((a) => a.label), note: note?.trim() || undefined },
         });
       }
+      caller.receipt?.({ tool: "mark_apps_reviewed", device: row.id, outcome: done.marked.length ? "recorded" : "unchanged" });
       return result({
         phone: row.name,
         marked_reviewed: done.marked.map((a) => ({ untrusted: { label: a.label, package: a.package } })),
@@ -927,11 +930,14 @@ export function buildMcpServer(deps: Deps, caller: Caller): McpServer {
       if (never) return refusal(`Not blocked. ${never}`);
       const app = getApp(db, row.id, pkg);
       const label = app?.label ?? pkg;
+      const target = { package: pkg, beforeInstall: !app };
       if (currentDecision(db, row.id, pkg)?.state === "blocked") {
+        caller.receipt?.({ tool: "block_app", device: row.id, outcome: "unchanged", app: target });
         return result({ phone: row.name, already_blocked: { untrusted: { label, package: pkg } }, reminder: "Nothing changed: it was already blocked." });
       }
       const done = refusedOr(() => decideApp(policyContext(), row.id, pkg, "blocked", ai, { note: note ?? null }));
       if ("content" in done) return done;
+      caller.receipt?.({ tool: "block_app", device: row.id, outcome: "recorded", app: target, version: done.version });
       return result({
         phone: row.name,
         blocked: { untrusted: { label, package: pkg } },
@@ -966,6 +972,7 @@ export function buildMcpServer(deps: Deps, caller: Caller): McpServer {
       if (limited) return limited;
       const done = refusedOr(() => pausePhone(policyContext(), row.id, { minutes: minutes ?? null }, ai));
       if ("content" in done) return done;
+      caller.receipt?.({ tool: "pause_phone", device: row.id, outcome: done.changed ? "recorded" : "unchanged", version: done.version });
       // A pause that changed nothing (one at least as long was running) didn't reach the kid.
       if (done.changed) aiCounted(deps, caller, "pause_phone", row.id);
       return result({

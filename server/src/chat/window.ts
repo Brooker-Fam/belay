@@ -15,7 +15,8 @@ export const HISTORY_LOAD = 60;
 
 const tokensOf = (m: ChatMessage) => Math.ceil(m.text.length / 3);
 
-export function modelWindow(messages: readonly ChatMessage[], tz: string): ModelMessage[] {
+export function modelWindow(history: readonly ChatMessage[], tz: string): ModelMessage[] {
+  const messages = history.filter((m) => m.inContext);
   if (messages.length === 0) return [];
   let start = messages.length - 1;
   while (start > 0 && messages[start]?.role !== "parent") start--;

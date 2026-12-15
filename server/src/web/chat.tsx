@@ -34,13 +34,15 @@ import {
 import { type TurnEvent, runTurn } from "../chat/turn.js";
 import type { DB } from "../db.js";
 import type { Deps } from "../deps.js";
+import { getApp } from "../family/apps.js";
 import { listDevices } from "../family/devices.js";
+import { currentDecision } from "../family/policy.js";
 import { approveFields, getProposal, outdatedBecause, parentWords } from "../family/proposals.js";
 import { RateLimiter, hitTogether } from "../ratelimit.js";
 import { AI_SCOPES, type AiScope, getSettings } from "../settings.js";
 import { getFamily } from "../tenancy.js";
 import { formatDateTime } from "../time.js";
-import { type ChatProposal, ChatHelpCard, ChatPage, ChatPageCard, ChatProposalCard, ChatSettingsCard, phoneFor } from "./pages/chat.js";
+import { type ChatPhone, type ChatProposal, ChatActionCard, ChatHelpCard, ChatPage, ChatPageCard, ChatProposalCard, ChatSettingsCard, phoneFor } from "./pages/chat.js";
 import { fam, first, render, type WebEnv } from "./routes.js";
 import type { View } from "./ui.js";
 
@@ -81,8 +83,20 @@ function proposalOf(db: DB, id: string, now: number): ChatProposal | null {
   return { p, shown: { title: words.title, ...(words.details ? { details: words.details } : {}), ...(fields ? { fields } : {}) }, ...(stale ? { stale } : {}) };
 }
 
-/** The family's phones, id to name, for the buttons to a phone's page. */
-const phonesOf = (db: DB, now: number): Map<string, string> => new Map(listDevices(db, getSettings(db), now).map((d) => [d.id, d.name]));
+function phonesOf(db: DB, now: number): Map<string, ChatPhone> {
+  const phones = new Map<string, ChatPhone>();
+  for (const { id, name } of listDevices(db, getSettings(db), now)) {
+    phones.set(id, {
+      id,
+      name,
+      preinstallTarget(pkg) {
+        if (getApp(db, id, pkg)) return "app";
+        return currentDecision(db, id, pkg) ? "before-install" : "apps";
+      },
+    });
+  }
+  return phones;
+}
 
 /** Settings' card for the chat: when the server has the chat, or the parent still has conversations from when it did. */
 export function chatSettingsCard(deps: Deps, db: DB, view: View, parentId: string) {
@@ -279,6 +293,8 @@ export function chatWebRoutes(deps: Deps, h: ChatWebHelpers): Hono<WebEnv> {
       else if (event.t === "proposal") {
         const proposal = proposalOf(db, event.id, deps.now());
         if (proposal) send(html(<ChatProposalCard view={view} proposal={proposal} back={back} />).then((card) => ({ t: "card", place: "below", html: card })));
+      } else if (event.t === "action") {
+        send(html(<ChatActionCard receipt={event.receipt} phones={phonesOf(db, deps.now())} />).then((card) => (card ? { t: "card", place: "below", html: card } : null)));
       } else if (event.t === "page") {
         const phone = phoneFor(phonesOf(db, deps.now()), event.device);
         send(html(<ChatPageCard page={event.page} phone={phone} />).then((card) => (card ? { t: "card", place: "below", html: card } : null)));

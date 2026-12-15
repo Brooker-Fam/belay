@@ -156,7 +156,9 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   shows a button to the right section for what only a parent does on the parent page, puts 911
   and 988 above an answer about harm, asks for zero data retention and no
   training on every call, and keeps to budgets that fail closed
-  ([Belay's chat](docs/server.md#belays-chat)). **Hosting families** (Phase 9's server part, off unless whoever runs the
+  ([Belay's chat](docs/server.md#belays-chat)). Direct actions have their own result cards.
+  Turning off an AI permission keeps earlier messages out of future model calls.
+  **Hosting families** (Phase 9's server part, off unless whoever runs the
   server turns it on): one server for many families, each walled off from the others in the
   code and the database, sign-up by invitation or open to anyone, with limits and a cap, and
   who runs the server and holds the data said first; a parent can delete their family's Belay

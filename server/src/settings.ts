@@ -308,7 +308,16 @@ export function updateSettings(db: DB, change: SettingsChange): Settings {
     if (problem) throw new Error(problem);
     write(db, "parent_numbers", change.parentNumbers.map((p) => ({ name: p.name.trim(), number: p.number })));
   }
-  if (change.aiScopes !== undefined) write(db, "ai_scopes", { ...getSettings(db).aiScopes, ...change.aiScopes });
+  if (change.aiScopes !== undefined) {
+    db.transaction(() => {
+      const before = getSettings(db).aiScopes;
+      const after = { ...before, ...change.aiScopes };
+      if (SCOPE_KEYS.some((key) => before[key] && !after[key])) {
+        db.prepare("UPDATE chat_messages SET in_context = 0 WHERE family_id = @family AND in_context = 1").run();
+      }
+      write(db, "ai_scopes", after);
+    }).immediate();
+  }
   return getSettings(db);
 }
 

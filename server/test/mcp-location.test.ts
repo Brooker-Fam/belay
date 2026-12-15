@@ -176,6 +176,24 @@ describe("location over MCP", () => {
     expect(log[0]).toMatchObject({ actor: "ai", action: "ai.read", detail: { what: "where the phone is (a check)" } });
   });
 
+  it("withholds the pending location check when a parent turns off AI access before the phone replies", async () => {
+    const { t, phone, ctx, sam, call, policy, locations } = await family({ locateWaitMs: 10_000 });
+    updateSettings(t.db, { aiScopes: { location: true } });
+    setLocation(ctx(), phone.deviceId, { mode: "on_demand" }, sam);
+    const pending = call("locate_now", { device: "Alex's phone" });
+    await vi.waitFor(() => {
+      expect(policy().commands).toHaveLength(1);
+    });
+    const [check] = policy().commands;
+    updateSettings(t.db, { aiScopes: { location: false } });
+    expect((await locations([fix({ reason: "on_demand", command_id: check?.id ?? "" })])).status).toBe(200);
+    const result = await pending;
+    expect(result.text).not.toContain("40.1");
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("A parent turned off AI access to location");
+    expect(listAudit(t.db, { limit: 5, includeReads: true }).some((e) => e.action === "ai.read")).toBe(false);
+  });
+
   it("locate_now stops waiting as soon as the phone says it couldn't, with its words under untrusted, or that it got the check too late", async () => {
     // A real server's minute, and a poll of an hour: only the phone's answer ends the wait.
     const { t, phone, ctx, sam, call, policy } = await family({ locateWaitMs: 60_000 });

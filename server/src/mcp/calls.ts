@@ -354,6 +354,7 @@ export function registerCallsTools(server: McpServer, deps: Deps, caller: Caller
       if (classification.onlyTightens && !askParent) {
         try {
           const done = applyCallsPatch(ctx(), row.id, patch, ai);
+          caller.receipt?.({ tool: "change_calls", device: row.id, outcome: "recorded", version: done.version });
           return result({
             phone: row.name,
             status: "done: it only tightens, so it applies at once",

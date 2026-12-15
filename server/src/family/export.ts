@@ -110,7 +110,7 @@ export const EXPORT: Readonly<Record<string, TableExport>> = {
   },
   chat_consents: { columns: ["parent_id", "version", "accepted_at"], own: { where: "chat_consents.parent_id = @parent", why: CHAT } },
   chat_messages: {
-    columns: ["id", "thread_id", "role", "text", "cards", "at"],
+    columns: ["id", "thread_id", "role", "text", "cards", "at", "in_context"],
     own: { where: "chat_messages.thread_id IN (SELECT t.id FROM chat_threads t WHERE t.family_id = @family AND t.parent_id = @parent)", why: CHAT },
   },
   chat_threads: { columns: ["id", "parent_id", "created_at", "updated_at"], own: { where: "chat_threads.parent_id = @parent", why: CHAT } },

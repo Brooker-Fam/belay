@@ -18,6 +18,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { z } from "zod";
 import type { DB } from "../db.js";
 import type { Deps } from "../deps.js";
+import type { ActionReceipt } from "../mcp/actions.js";
 import { buildMcpServer } from "../mcp/server.js";
 import type { ParentPageKey } from "../parent-pages.js";
 import type { ToolDefinition } from "./gateway.js";
@@ -76,6 +77,7 @@ export interface ChatCaller {
   parentName: string;
   db: DB;
   operatorFamily: boolean;
+  receipt?: (receipt: ActionReceipt) => void;
   /** Hears of each proposal a tool makes, or finds already waiting: its Approve card goes with the answer. */
   proposed: (proposalId: string) => void;
   /** Hears of each part of the parent page open_parent_page sends the parent to: its button goes with the answer. */
@@ -98,6 +100,7 @@ export async function chatTools(deps: Deps, caller: ChatCaller): Promise<ChatToo
       clientName: CHAT_CLIENT_NAME,
       db: caller.db,
       operatorFamily: caller.operatorFamily,
+      receipt: caller.receipt,
       proposed: (proposal) => {
         caller.proposed(proposal.id);
       },

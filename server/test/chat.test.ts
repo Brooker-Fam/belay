@@ -515,6 +515,52 @@ describe("an answer", () => {
     expect(messages[2]?.content[0]?.text).toMatch(/\nSecond question$/);
   });
 
+  it("keeps older exchanges visible to a parent without replaying them after AI access narrows", async () => {
+    const { t, gateway, me } = await family({ steps: [{ text: "Trail Maps is installed." }, { text: "Bedtime is off." }, { text: "Yes." }] });
+    const { thread = "" } = await streamed(t, me, "List the apps");
+    updateSettings(t.db, { aiScopes: { apps: false } });
+    await streamed(t, me, "When is bedtime?", { thread });
+    expect(JSON.stringify(gateway.sent[1]?.body.messages)).not.toContain("Trail Maps");
+    expect(gateway.sent[1]?.body.messages).toHaveLength(1);
+    updateSettings(t.db, { aiScopes: { apps: true } });
+    await streamed(t, me, "Is that true on weekends?", { thread });
+    expect(gateway.sent[2]?.body.messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
+    expect(gateway.sent[2]?.body.messages[1]?.content[0]?.text).toBe("Bedtime is off.");
+    const page = await (await get(t, `/chat?thread=${thread}`, me.cookie)).text();
+    expect(page).toContain("Trail Maps is installed.");
+    expect(page).toContain("Messages above this line");
+  });
+
+  it("ends a pending turn at a permission change even if access is restored before the model replies", async () => {
+    const held = Promise.withResolvers<null>();
+    const { t, gateway, me } = await family({
+      steps: [{ until: held.promise, then: { text: "Trail Maps was installed.", tools: [{ name: "get_installed_apps", input: { device: PHONE } }] } }, { text: "All done." }],
+    });
+    const pending = streamed(t, me, "Check my apps");
+    await vi.waitFor(() => {
+      expect(gateway.sent).toHaveLength(1);
+    });
+    updateSettings(t.db, { aiScopes: { apps: false } });
+    updateSettings(t.db, { aiScopes: { apps: true } });
+    held.resolve(null);
+    const { thread = "", answer } = await pending;
+    expect(gateway.sent).toHaveLength(1);
+    expect(answer).toContain("AI access changed");
+    await streamed(t, me, "What is my schedule?", { thread });
+    expect(gateway.sent[1]?.body.messages).toHaveLength(1);
+    expect(JSON.stringify(gateway.sent[1]?.body.messages)).not.toContain("Trail Maps");
+  });
+
+  it("shows conversations predating access tracking only to the parent", async () => {
+    const { t, gateway, me } = await family({ steps: [{ text: "First reply." }, { text: "Current reply." }] });
+    const { thread = "" } = await streamed(t, me, "Current question");
+    t.db.prepare("INSERT INTO chat_messages (family_id, id, thread_id, role, text, at) VALUES (@family, ?, ?, ?, ?, ?)").run("old", thread, "parent", "Pre-upgrade marker", T0 - 1);
+    await streamed(t, me, "Follow up", { thread });
+    expect(JSON.stringify(gateway.sent[1]?.body.messages)).not.toContain("Pre-upgrade marker");
+    expect(gateway.sent[1]?.body.messages).toHaveLength(3);
+    expect(await (await get(t, `/chat?thread=${thread}`, me.cookie)).text()).toContain("Pre-upgrade marker");
+  });
+
   it("has its dashes rewritten", async () => {
     const { t, me } = await family({ steps: [{ text: "Yes — Trail Maps is allowed – since Monday." }] });
     const { answer, thread } = await streamed(t, me, "Is Trail Maps allowed?");
@@ -540,6 +586,128 @@ describe("an answer", () => {
 });
 
 describe("tools", () => {
+  it("streams and saves an app block receipt when the Gateway runs out of credit", async () => {
+    const { t, me, phone, gateway } = await family({
+      steps: [
+        { tools: [{ name: "block_app", input: { device: PHONE, package: "com.example.quiz", note: "Hidden note" } }] },
+        { status: 402, code: "insufficient_funds" },
+        { text: "Hello." },
+        { text: "Yes." },
+      ],
+    });
+    const { answer, lines, thread = "" } = await streamed(t, me, "Block that app.");
+    expect(currentDecision(t.db, phone.deviceId, "com.example.quiz")?.state).toBe("blocked");
+    expect(answer).toContain(CHAT_NO_CREDIT_OPERATOR);
+    const card = lines.find((l) => l.t === "card");
+    expect(card).toMatchObject({ place: "below" });
+    const html = String(card?.html);
+    const device = `/devices/${phone.deviceId}`;
+    const controls = `${device}/apps/com.example.quiz`;
+    expect(plain(html)).toContain(PHONE);
+    expect(html).toContain("Saved an app block");
+    expect(html).toContain(`href="${device}#rules"`);
+    expect(html).toContain(`href="${controls}"`);
+    expect(html).not.toContain(QUIZ);
+    expect(html).not.toContain("Hidden note");
+    expect(await (await get(t, controls, me.cookie)).text()).toContain('name="allow" value="com.example.quiz"');
+    expect(lastBelay(t.db, thread)?.cards).toHaveLength(1);
+    await streamed(t, me, "Hello", { thread });
+    expect(JSON.stringify(gateway.sent[2]?.body.messages)).not.toContain("com.example.quiz");
+    updateSettings(t.db, { aiScopes: { apps: false } });
+    expect(await (await get(t, `/chat?thread=${thread}`, me.cookie)).text()).toContain(html);
+    await streamed(t, me, "Still there?", { thread });
+    expect(gateway.sent[3]?.body.messages).toHaveLength(1);
+    expect(JSON.stringify(gateway.sent[3]?.body.messages)).not.toContain("com.example.quiz");
+  });
+
+  it("links a preinstall receipt to the app's controls once the phone reports the app", async () => {
+    const target = "com.example.puzzle";
+    const { t, me, phone } = await family({
+      steps: [{ tools: [{ name: "block_app", input: { device: PHONE, package: target } }] }, { text: "Saved." }],
+    });
+    const { lines, thread = "" } = await streamed(t, me, "Block Puzzle before install.");
+    const device = `/devices/${phone.deviceId}`;
+    expect(String(lines.find((l) => l.t === "card")?.html)).toContain(`href="${device}#before-install"`);
+    expect(await (await get(t, device, me.cookie)).text()).toContain('id="before-install"');
+    t.advance(1000);
+    expect((await deviceCall(t, phone.token, "inventory", snapshot([pkg(target)], t.now()))).status).toBe(200);
+    const controls = `${device}/apps/${target}`;
+    expect(await (await get(t, device, me.cookie)).text()).not.toContain('id="before-install"');
+    expect(await (await get(t, controls, me.cookie)).text()).toContain(`name="allow" value="${target}"`);
+    const page = await (await get(t, `/chat?thread=${thread}`, me.cookie)).text();
+    expect(page).toContain(`href="${controls}"`);
+    expect(page).not.toContain("#before-install");
+  });
+
+  it("keeps a preinstall receipt useful after the parent clears the block", async () => {
+    const target = "com.example.puzzle";
+    const { t, me, phone } = await family({
+      steps: [{ tools: [{ name: "block_app", input: { device: PHONE, package: target } }] }, { text: "Saved." }],
+    });
+    const { thread = "" } = await streamed(t, me, "Block Puzzle before install.");
+    const device = `/devices/${phone.deviceId}`;
+    expect(currentDecision(t.db, phone.deviceId, target)?.state).toBe("blocked");
+    await postForm(t, `${device}/before-install/clear`, { _csrf: me.csrf, package: target }, { cookie: me.cookie });
+    expect(currentDecision(t.db, phone.deviceId, target)).toBeNull();
+    const page = await (await get(t, `/chat?thread=${thread}`, me.cookie)).text();
+    expect(page).toContain(`href="${device}#apps"`);
+    expect(page).not.toContain("#before-install");
+    expect(page).toContain(target);
+  });
+
+  it("keeps a refused block receipt free of app data and success claims", async () => {
+    const { t, me, phone } = await family({
+      steps: [{ tools: [{ name: "block_app", input: { device: PHONE, package: "com.example.quiz" } }] }, { status: 402, code: "insufficient_funds" }],
+    });
+    updateSettings(t.db, { aiScopes: { apps: false } });
+    const { lines, thread = "" } = await streamed(t, me, "Block that app.");
+    expect(currentDecision(t.db, phone.deviceId, "com.example.quiz")?.state).not.toBe("blocked");
+    const html = String(lines.find((l) => l.t === "card")?.html);
+    expect(html).toContain("App block unconfirmed");
+    expect(html).toContain('href="/activity"');
+    expect(html).not.toContain("Saved");
+    expect(plain(html)).not.toContain(PHONE);
+    expect(JSON.stringify(lastBelay(t.db, thread)?.cards)).not.toContain("com.example.quiz");
+  });
+
+  it("distinguishes a repeated block from a new block and keeps both receipts", async () => {
+    const block = { name: "block_app", input: { device: PHONE, package: "com.example.maps" } };
+    const { t, me } = await family({ steps: [{ tools: [block, block] }, { status: 402, code: "insufficient_funds" }] });
+    const { lines, thread = "" } = await streamed(t, me, "Block Trail Maps.");
+    const cards = lines.filter((l) => l.t === "card").map((l) => String(l.html));
+    expect(cards).toHaveLength(2);
+    expect(cards[0]).toContain("Saved an app block");
+    expect(cards[1]).toContain("Already blocked");
+    expect(cards[1]).not.toContain("Saved");
+    expect(lastBelay(t.db, thread)?.cards).toHaveLength(2);
+  });
+
+  it("links receipts for separate actions to the right phone controls without storing tool results", async () => {
+    const { t, me, phone } = await family({
+      steps: [
+        { tools: [
+          { name: "mark_apps_reviewed", input: { device: PHONE, packages: ["com.example.quiz"] } },
+          { name: "pause_phone", input: { device: PHONE, minutes: 30 } },
+          { name: "lock_phone", input: { device: PHONE, minutes: 10 } },
+          { name: "change_wifi_only", input: { device: PHONE, change: { add: ["com.example.maps"] }, reason: "Keep it local" } },
+          { name: "more_tools", input: { area: "web" } },
+        ] },
+        { tools: [{ name: "change_web_filter", input: { device: PHONE, change: { block_sites: ["games.example"] }, reason: "Only after school" } }] },
+        { text: "Done." },
+      ],
+    });
+    const { lines, thread = "" } = await streamed(t, me, "Apply those changes.");
+    const cards = lines.filter((l) => l.t === "card").map((l) => String(l.html));
+    const paths = ["#apps", "#pause", "/screen-time#lock", "/mobile-data#wifi-only", "#web"];
+    expect(cards).toHaveLength(paths.length);
+    paths.forEach((path, i) => {
+      expect(cards[i]).toContain(`href="/devices/${phone.deviceId}${path}"`);
+    });
+    const saved = lastBelay(t.db, thread)?.cards;
+    expect(saved).toHaveLength(paths.length);
+    expect(JSON.stringify(saved)).not.toMatch(/games\.example|Quiz Time|Keep it local|Only after school/);
+  });
+
   it("tighten at once, through the MCP server's own tools, and the activity log names the chat and the parent", async () => {
     const { t, gateway, me, phone } = await family({
       steps: [{ text: "I'll block it.", tools: [{ name: "block_app", input: { device: PHONE, package: "com.example.maps" } }] }, { text: "Trail Maps is blocked now." }],
@@ -1118,7 +1286,7 @@ describe("the chat's name and window", () => {
 
   it("gives the model whole exchanges, the newest always, the parent's with when they were sent", () => {
     const at = T0;
-    const m = (role: "parent" | "belay", text: string, i: number): ChatMessage => ({ id: `m${i}`, role, text, cards: [], at: at + i * 60_000 });
+    const m = (role: "parent" | "belay", text: string, i: number): ChatMessage => ({ id: `m${i}`, role, text, cards: [], at: at + i * 60_000, inContext: true });
     const window = modelWindow([m("belay", "Orphan answer", 0), m("parent", "First", 1), m("belay", "Answer", 2), m("parent", "Unanswered", 3), m("parent", "Newest", 4)], "America/New_York");
     expect(window.map((w) => w.role)).toEqual(["user", "assistant", "user"]);
     const last = window.at(-1)?.content[0];

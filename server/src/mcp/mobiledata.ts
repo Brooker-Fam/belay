@@ -246,6 +246,7 @@ export function registerMobileDataTools(server: McpServer, deps: Deps, caller: C
       if (!patch.remove.length) {
         try {
           const done = changeWifiOnly(ctx(), row.id, patch, ai);
+          caller.receipt?.({ tool: "change_wifi_only", device: row.id, outcome: done.result.added.length ? "recorded" : "unchanged", version: done.version });
           return result({
             phone: row.name,
             status: done.result.added.length ? "done: it only tightens, so it applies at once" : "nothing changed: those apps were Wi-Fi only already",

@@ -14,6 +14,7 @@
 import type { ChatConfig } from "../config.js";
 import type { DB } from "../db.js";
 import type { Deps } from "../deps.js";
+import { directTool, type ActionReceipt } from "../mcp/actions.js";
 import type { ParentPageKey } from "../parent-pages.js";
 import {
   CHAT_CUT,
@@ -40,7 +41,7 @@ import { GatewayError, type ModelMessage, type StepResult, type ToolResultBlock,
 import { costMicro, priceFor, type StepTokens } from "./prices.js";
 import { chatSystem } from "./prompt.js";
 import { addServerSpend, utcMonth } from "./spend.js";
-import { type ChatCard, addMessage, addToTurn, adjustTurnCost, startTurn, threadMessages } from "./store.js";
+import { type ChatCard, addMessage, addToTurn, adjustTurnCost, questionInContext, startTurn, threadMessages } from "./store.js";
 import { type ChatTools, chatTools } from "./tools.js";
 import { HISTORY_LOAD, modelWindow } from "./window.js";
 
@@ -49,6 +50,7 @@ export type TurnEvent =
   | { t: "help"; reason: "crisis" | "refusal" }
   | { t: "text"; d: string }
   | { t: "work"; d: string }
+  | { t: "action"; receipt: ActionReceipt }
   | { t: "proposal"; id: string }
   /** A button to a part of the parent page (open_parent_page): `device` is the phone's id, for a phone's page. */
   | { t: "page"; page: ParentPageKey; device: string | null }
@@ -154,6 +156,10 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
     }
   };
   const cards: ChatCard[] = [];
+  const record = (receipt: ActionReceipt) => {
+    cards.push({ kind: "action", receipt });
+    emit({ t: "action", receipt });
+  };
   const proposals: string[] = [];
   const pages: { page: ParentPageKey; device: string | null }[] = [];
   let shown = "";
@@ -171,15 +177,21 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
 
   let tools: ChatTools | null = null;
   let turnId: string | null = null;
+  let questionId = "";
   try {
     const price = priceFor(chat.model);
     if (!price) throw new Error("unpriced model");
+    const history = threadMessages(db, o.threadId, HISTORY_LOAD);
+    questionId = history.at(-1)?.id ?? "";
+    const current = () => questionInContext(db, o.threadId, questionId);
+    const accessChanged = "AI access changed. I stopped this answer. Ask again to start fresh.";
     const system = chatSystem(o.parent.name);
     tools = await chatTools(deps, {
       parentId: o.parent.id,
       parentName: o.parent.name,
       db,
       operatorFamily: o.operatorFamily,
+      receipt: record,
       proposed: (id) => {
         if (proposals.includes(id)) return;
         proposals.push(id);
@@ -191,12 +203,16 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
         emit({ t: "page", page, device });
       },
     });
-    const messages: ModelMessage[] = modelWindow(threadMessages(db, o.threadId, HISTORY_LOAD), o.tz);
+    const messages: ModelMessage[] = modelWindow(history, o.tz);
     const turnAt = deps.now();
     let used = 0;
     let steps = 0;
     let tries = 0;
     for (;;) {
+      if (!current()) {
+        line = accessChanged;
+        break;
+      }
       if (steps >= CHAT_MAX_STEPS) {
         line = CHAT_CUT;
         break;
@@ -307,6 +323,7 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
       messages.push({ role: "assistant", content: result.content });
       const results: ToolResultBlock[] = [];
       for (const call of calls) {
+        if (!current()) break;
         const toolLeft = Math.min(limits.timeout.toolMs, deadline - Date.now());
         if (result.badInput.has(call.id)) {
           results.push({ type: "tool_result", tool_use_id: call.id, content: "Its input wasn't a JSON object, so it didn't run.", is_error: true });
@@ -318,7 +335,12 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
         }
         emit({ t: "work", d: workWords(call.name) });
         if (!tools.readOnly(call.name)) wrote = true;
+        const before = cards.length;
         const out = await tools.call(call.name, call.input, { signal: AbortSignal.timeout(toolLeft), timeoutMs: toolLeft });
+        if (out.isError && cards.length === before) {
+          const tool = directTool.safeParse(call.name);
+          if (tool.success) record({ tool: tool.data, outcome: "unconfirmed" });
+        }
         results.push({ type: "tool_result", tool_use_id: call.id, content: out.text, ...(out.isError ? { is_error: true } : {}) });
       }
       messages.push({ role: "user", content: results });
@@ -332,12 +354,12 @@ export async function runTurn(o: TurnOptions): Promise<TurnAnswer> {
 
   for (const id of proposals) cards.push({ kind: "proposal", id });
   for (const p of pages) cards.push({ kind: "page", ...p });
-  if (!line && shown.trim() === "" && proposals.length === 0 && pages.length === 0) line = wrote ? CHAT_FAILED : CHAT_NO_ANSWER;
+  if (!line && shown.trim() === "" && !cards.some((c) => c.kind !== "help")) line = wrote ? CHAT_FAILED : CHAT_NO_ANSWER;
   if (line) say(`${shown.trim() ? "\n\n" : ""}${line}`);
   const text = shown.trim();
   let id: string | null = null;
   try {
-    id = addMessage(db, deps.now(), o.threadId, { role: "belay", text, cards });
+    id = addMessage(db, deps.now(), o.threadId, { role: "belay", text, cards, replyTo: questionId });
   } catch (error) {
     deps.log(`chat: couldn't save an answer (${error instanceof Error ? error.name : "error"})`);
   }

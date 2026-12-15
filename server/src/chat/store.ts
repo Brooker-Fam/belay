@@ -5,6 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { DB } from "../db.js";
+import { actionReceipt, type ActionReceipt } from "../mcp/actions.js";
 import { isParentPage, type ParentPageKey } from "../parent-pages.js";
 
 /**
@@ -26,6 +27,7 @@ const DAY = 86_400_000;
 
 export type ChatCard =
   | { kind: "help"; reason: "crisis" | "refusal" }
+  | { kind: "action"; receipt: ActionReceipt }
   | { kind: "proposal"; id: string }
   /** A button to a part of the parent page (parent-pages.ts), for what only a parent does there; `device`: the phone's id, for a phone's page. */
   | { kind: "page"; page: ParentPageKey; device: string | null };
@@ -34,6 +36,7 @@ const isCard = (c: unknown): c is ChatCard => {
   if (typeof c !== "object" || c === null) return false;
   const card = c as Record<string, unknown>;
   if (card.kind === "help") return true;
+  if (card.kind === "action") return actionReceipt.safeParse(card.receipt).success;
   if (card.kind === "proposal") return typeof card.id === "string";
   return card.kind === "page" && isParentPage(card.page) && (card.device === null || typeof card.device === "string");
 };
@@ -44,6 +47,7 @@ export interface ChatMessage {
   text: string;
   cards: ChatCard[];
   at: number;
+  inContext: boolean;
 }
 
 export interface ChatThread {
@@ -117,6 +121,7 @@ interface MessageRow {
   text: string;
   cards: string | null;
   at: number;
+  in_context: number;
 }
 
 function cardsOf(raw: string | null): ChatCard[] {
@@ -133,23 +138,29 @@ function cardsOf(raw: string | null): ChatCard[] {
 export function threadMessages(db: DB, threadId: string, limit = 200): ChatMessage[] {
   return db
     .prepare<[string, number], MessageRow>(
-      "SELECT id, role, text, cards, at FROM chat_messages WHERE chat_messages.family_id = @family AND thread_id = ? ORDER BY at DESC, rowid DESC LIMIT ?",
+      "SELECT id, role, text, cards, at, in_context FROM chat_messages WHERE chat_messages.family_id = @family AND thread_id = ? ORDER BY at DESC, rowid DESC LIMIT ?",
     )
     .all(threadId, limit)
     .reverse()
-    .map((r) => ({ id: r.id, role: r.role, text: r.text, cards: cardsOf(r.cards), at: r.at }));
+    .map((r) => ({ id: r.id, role: r.role, text: r.text, cards: cardsOf(r.cards), at: r.at, inContext: r.in_context === 1 }));
 }
 
-export function addMessage(db: DB, now: number, threadId: string, message: { role: "parent" | "belay"; text: string; cards?: ChatCard[] }): string {
+export function questionInContext(db: DB, threadId: string, id: string): boolean {
+  return !!db.prepare("SELECT 1 FROM chat_messages WHERE family_id = @family AND thread_id = ? AND id = ? AND role = 'parent' AND in_context = 1").get(threadId, id);
+}
+
+export function addMessage(db: DB, now: number, threadId: string, message: { role: "parent" | "belay"; text: string; cards?: ChatCard[]; replyTo?: string }): string {
   const id = randomUUID();
   db.transaction(() => {
-    db.prepare("INSERT INTO chat_messages (family_id, id, thread_id, role, text, cards, at) VALUES (@family, ?, ?, ?, ?, ?, ?)").run(
+    const inContext = message.replyTo === undefined || questionInContext(db, threadId, message.replyTo);
+    db.prepare("INSERT INTO chat_messages (family_id, id, thread_id, role, text, cards, at, in_context) VALUES (@family, ?, ?, ?, ?, ?, ?, ?)").run(
       id,
       threadId,
       message.role,
       message.text,
       message.cards?.length ? JSON.stringify(message.cards) : null,
       now,
+      inContext ? 1 : 0,
     );
     db.prepare("UPDATE chat_threads SET updated_at = ? WHERE chat_threads.family_id = @family AND id = ?").run(now, threadId);
   }).immediate();

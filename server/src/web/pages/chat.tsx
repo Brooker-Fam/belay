@@ -8,6 +8,7 @@
  */
 import type { FC } from "hono/jsx";
 import type { Proposal } from "../../family/proposals.js";
+import type { ActionReceipt } from "../../mcp/actions.js";
 import { CHAT_CONSENT_VERSION, CHAT_KEEP_DAYS, CHAT_TEXT_MAX, type ChatMessage, type ChatThread } from "../../chat/store.js";
 import { PARENT_PAGES, type ParentPageKey } from "../../parent-pages.js";
 import { formatDateTime } from "../../time.js";
@@ -129,10 +130,68 @@ export const ChatConsentCard: FC<{ view: View; model: string; scopes: string[]; 
   </div>
 );
 
-/** The phone a page card is about, by its id, if it's still the family's. */
-export const phoneFor = (phones: ReadonlyMap<string, string>, id: string | null): { id: string; name: string } | null => {
-  const name = id === null ? undefined : phones.get(id);
-  return id !== null && name !== undefined ? { id, name } : null;
+export interface ChatPhone {
+  id: string;
+  name: string;
+  preinstallTarget: (pkg: string) => "app" | "before-install" | "apps";
+}
+
+type ChatPhones = ReadonlyMap<string, ChatPhone>;
+export const phoneFor = (phones: ChatPhones, id: string | null): ChatPhone | null => (id === null ? null : phones.get(id) ?? null);
+
+function blockControls(phone: ChatPhone, app: { package: string; beforeInstall: boolean }): [string, string] {
+  if (app.beforeInstall) {
+    const target = phone.preinstallTarget(app.package);
+    if (target === "before-install") return ["Review or clear this block", "#before-install"];
+    if (target === "apps") return ["Review apps", "#apps"];
+  }
+  return ["Review or unblock", `/apps/${encodeURIComponent(app.package)}`];
+}
+
+const ACTIONS = {
+  block_app: ["App block", "Saved an app block", "Review apps", "#apps"],
+  pause_phone: ["Pause", "Saved a pause", "Review or resume", "#pause"],
+  lock_phone: ["Screen lock", "Requested a screen lock", "Review or resume", "#pause"],
+  change_screen_time: ["Screen time change", "Saved screen time rules", "Edit screen time", "/screen-time/rules"],
+  change_calls: ["Call rules", "Saved call rules", "Edit calls", "/calls"],
+  change_wifi_only: ["Wi-Fi rules", "Saved Wi-Fi only rules", "Edit Wi-Fi only apps", "/mobile-data#wifi-only"],
+  change_web_filter: ["Web filter change", "Saved web filter rules", "Edit the web filter", "#web"],
+  change_phone: ["Phone settings", "Saved phone settings", "Edit phone settings", "#rules"],
+  mark_apps_reviewed: ["App review", "Recorded an app review", "Review apps", "#apps"],
+  locate_now: ["Location check", "Requested a location check", "Check location", "/location"],
+  change_caregivers: ["Caregiver change", "Requested an end to caregiver access", "Review caregivers", "/caregivers"],
+} satisfies Record<ActionReceipt["tool"], [string, string, string, string]>;
+
+export const ChatActionCard: FC<{ receipt: ActionReceipt; phones: ChatPhones }> = ({ receipt, phones }) => {
+  const [action, recorded, controls, path] = ACTIONS[receipt.tool];
+  if (receipt.outcome === "unconfirmed") return (
+    <div class="card chat-page-link">
+      <strong>{action} unconfirmed</strong>
+      <p class="small">Check what happened before trying again.</p>
+      <a class="button" href="/activity">Check activity</a>
+    </div>
+  );
+  const phone = phoneFor(phones, receipt.device);
+  if (!phone && receipt.tool !== "change_caregivers") return null;
+  const base = phone ? `/devices/${encodeURIComponent(phone.id)}` : "";
+  const [label, target] = receipt.app && phone ? blockControls(phone, receipt.app) : [controls, path];
+  const unchanged = receipt.outcome === "unchanged";
+  const status = receipt.tool === "lock_phone" ? "/screen-time#lock" : "#rules";
+  const checkPhone = !unchanged && phone && receipt.tool !== "mark_apps_reviewed" && receipt.tool !== "locate_now";
+  return (
+    <div class="card chat-page-link">
+      <strong>{unchanged ? (receipt.app ? "Already blocked" : `${action} unchanged`) : recorded}</strong>
+      {phone && (
+        <p class="small">
+          {phone.name}
+          {receipt.app && <> · <code class="pkg">{receipt.app.package}</code></>}
+          {receipt.version !== undefined && ` · Rules version ${receipt.version}`}
+        </p>
+      )}
+      {checkPhone && <p class="small muted"><a href={base + status}>Check whether the phone applied it</a></p>}
+      <a class="button" href={base + target}>{label}</a>
+    </div>
+  );
 };
 
 const ChatEntry: FC<{
@@ -140,7 +199,7 @@ const ChatEntry: FC<{
   m: ChatMessage;
   latest: boolean;
   proposals: ReadonlyMap<string, ChatProposal>;
-  phones: ReadonlyMap<string, string>;
+  phones: ChatPhones;
   back: string;
 }> = ({ view, m, latest, proposals, phones, back }) => (
   <li class={`msg ${m.role}`} id={latest ? "latest" : undefined}>
@@ -148,6 +207,7 @@ const ChatEntry: FC<{
     {m.cards.some((c) => c.kind === "help") && <ChatHelpCard />}
     {m.text && <div class="bubble">{m.text}</div>}
     {m.cards.map((c) => {
+      if (c.kind === "action") return <ChatActionCard receipt={c.receipt} phones={phones} />;
       if (c.kind === "page") return <ChatPageCard page={c.page} phone={phoneFor(phones, c.device)} />;
       const proposal = c.kind === "proposal" ? proposals.get(c.id) : undefined;
       return proposal ? <ChatProposalCard view={view} proposal={proposal} back={back} /> : null;
@@ -167,8 +227,7 @@ export const ChatPage: FC<{
   messages: ChatMessage[];
   threads: ChatThread[];
   proposals: ReadonlyMap<string, ChatProposal>;
-  /** The family's phones, id to name, for the buttons to a phone's page. */
-  phones?: ReadonlyMap<string, string>;
+  phones?: ChatPhones;
   draft?: string;
   message?: string;
   error?: string;
@@ -214,7 +273,12 @@ export const ChatPage: FC<{
             </div>
             <ol class="chat-log" id="chat-log" aria-label="Conversation">
               {messages.map((m, i) => (
-                <ChatEntry view={view} m={m} latest={i === messages.length - 1} proposals={proposals} phones={phones} back={back} />
+                <>
+                  <ChatEntry view={view} m={m} latest={i === messages.length - 1} proposals={proposals} phones={phones} back={back} />
+                  {!m.inContext && (messages[i + 1]?.inContext ?? true) && (
+                    <li class="small muted">Messages above this line stay visible to you. Belay won’t send them back to the AI after an access restriction or a privacy upgrade.</li>
+                  )}
+                </>
               ))}
             </ol>
             {messages.length === 0 && (

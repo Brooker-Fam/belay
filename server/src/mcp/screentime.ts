@@ -615,6 +615,7 @@ export function registerScreenTimeTools(server: McpServer, deps: Deps, caller: C
       if (classification.onlyTightens && !locks) {
         try {
           const done = setPhoneRules(ctx(), row.id, wanted, ai);
+          caller.receipt?.({ tool: "change_screen_time", device: row.id, outcome: "recorded", version: done.version });
           return result({
             phone: row.name,
             status: "done: it only tightens, so it applies at once",
@@ -671,6 +672,7 @@ export function registerScreenTimeTools(server: McpServer, deps: Deps, caller: C
       const limited = aiLimited(deps, caller, "lock_phone", row);
       if (limited) return limited;
       const done = lockPhone(ctx(), row.id, { minutes }, ai);
+      caller.receipt?.({ tool: "lock_phone", device: row.id, outcome: "recorded", version: done.version });
       aiCounted(deps, caller, "lock_phone", row.id);
       return result({
         phone: row.name,
