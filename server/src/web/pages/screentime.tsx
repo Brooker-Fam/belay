@@ -9,6 +9,7 @@ import type { Command } from "../../family/commands.js";
 import type { DeviceView } from "../../family/devices.js";
 import { LIMITS, MORE_TIME_CHOICES } from "../../family/policy.js";
 import type { MoreTimeView } from "../../family/requests.js";
+import type { AppPreview } from "../../family/screentime/app-preview.js";
 import { type Weekday, WEEKDAYS, addDays, at, validDay } from "../../family/screentime/days.js";
 import { dayPreview, previewDay, previewWords } from "../../family/screentime/preview.js";
 import type { ExtraView, Limit, Origin, PhoneRules, RuleSet, Schedule, StageView } from "../../family/screentime/rules.js";
@@ -19,6 +20,7 @@ import { isValidTimeZone } from "../../time.js";
 import { Icon, type IconName } from "../icons.js";
 import { Csrf, EditRow, Layout, Notice, OnThisPage, PostButton, Time, type View } from "../ui.js";
 import { OpenMoreTime } from "./requests.js";
+import { PreviewCard } from "./screentime-preview.js";
 
 const DAY_SHORT: Record<Weekday, string> = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
 const DAY_LONG: Record<Weekday, string> = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" };
@@ -811,10 +813,15 @@ export const OtherRulesCard: FC<EditorProps> = ({ view, base, rules, apps }) => 
   </form>
 );
 
-export const Preview: FC<{ rules: RuleSet }> = ({ rules }) => {
+export const Preview: FC<{ rules: RuleSet; expanded?: boolean }> = ({ rules, expanded = true }) => {
   const day = previewDay(rules);
   const school = rules.schedules.some((s) => s.kind === "school" && s.days.includes(day));
-  return <p class="small">{previewWords(dayPreview(rules, day), school)}</p>;
+  return (
+    <details open={expanded}>
+      <summary>Usual day before app and date exceptions</summary>
+      <p class="small">{previewWords(dayPreview(rules, day), school)}</p>
+    </details>
+  );
 };
 
 // ── The Screen-time rules tab ────────────────────────────────────────
@@ -828,6 +835,8 @@ export interface RulesPageData {
   next: { name: string; unlocks: string[]; how: string | null } | null;
   apps: AppChoice[];
   labels: Labels;
+  previewApps: AppChoice[];
+  preview: AppPreview | null;
   extraToday: ExtraView[];
   today: string;
   zones: string[];
@@ -855,9 +864,9 @@ export const RulesPage: FC<{ view: View; data: RulesPageData; message?: string; 
         The phone enforces these by itself, offline too, within seconds of a change when it's online. Calls, texts, 911 and 988 always work, and
         so do the clock and the keyboard.
       </p>
-      <div class="card">
-        <Preview rules={phone.rules} />
-      </div>
+      <PreviewCard view={view} data={data} base={base}>
+        <Preview rules={phone.rules} expanded={false} />
+      </PreviewCard>
       <OnThisPage
         links={[
           ["#stage", "Stage"],

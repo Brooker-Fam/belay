@@ -142,7 +142,8 @@ checked on a real Pixel yet. Of Phase 9 (more families), only the server's part 
   [Phase 5 checklist](docs/phase5-checklist.md)'s section 12).
 - **`server/`: the family's server.** Node and SQLite in one Docker image. The device API,
   the parent pages (phones and their health, a Getting started card that ticks off a new
-  family's setup steps from what the server sees, apps with "new" badges and reviews, the
+  family's setup steps as the phone confirms its protection rules, a preview of saved
+  screen-time rules for an app at a chosen date and time, app reviews and "new" badges, the
   timeline, adding a phone, settings, the activity log, and
   [a download of the family's data](docs/server.md#a-familys-data-as-a-file) as one file), and
   OAuth 2.1 plus MCP for Claude.

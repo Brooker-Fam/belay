@@ -1004,7 +1004,10 @@ itself, offline too; the server keeps the rules and what the phone reports.
   the kid may take without asking, what happens when Belay can't count (pause the apps with a
   limit, the default, or keep them open), the warning before a limit or schedule, extra time
   for today, the time zone the phone's days follow (its own, by default) and when they start,
-  and a preview of a day under the rules. **Measuring** is there too: whether the phone sends
+  and a preview of a day under the rules. **Preview an app** checks a saved rule against a
+  date and local time, including overlapping schedules, days off, exemptions and time limits.
+  The result is a prediction. Check the phone for minutes used and whether an app opens.
+  **Measuring** is there too: whether the phone sends
   how long apps are used. Only a parent turns it on or off (an AI app only proposes it);
   without it the phone still keeps the limits, and the server keeps no minutes.
 - **Screen time** (a phone's Screen time tab): a day by the hour and the last seven days,

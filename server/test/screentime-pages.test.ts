@@ -11,8 +11,9 @@ import { device, deviceCall, enrollPhone, get, pkg, postForm, signIn, snapshot, 
 
 const HOUR = 3_600_000;
 
-async function family() {
+async function family(now = T0) {
   const t = testServer();
+  t.advance(now - T0);
   updateSettings(t.db, { timezone: "America/New_York" });
   const sam = await signIn(t);
   const phone = await enrollPhone(t, "Alex's phone");
@@ -93,6 +94,186 @@ describe("the Screen-time rules tab", () => {
     expect(policy().screen_time?.extra).toMatchObject([{ limit_id: id, minutes: 15, day: "2026-11-16", request_id: null }]);
     expect((await form(`${base}/extra`, { limit: "l-nope", minutes: "15" })).status).toBe(400);
     expect((await form(`${base}/extra`, { limit: "*", minutes: "999" })).status).toBe(400);
+  });
+});
+
+describe("previewing a specific app", () => {
+  const study = { kind: "school", name: "Study", days: ["mon"], start: "08:00", end: "15:00", allow: "com.example.chat", skip: "2026-11-23" };
+  const when = { app: "com.example.blocks", date: "2026-11-16", time: "10:00" };
+
+  async function preview({ base, form }: Awaited<ReturnType<typeof family>>, changes: Partial<typeof when> = {}) {
+    const res = await form(`${base}/rules/preview`, { ...when, ...changes });
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    return html.split('id="preview-result"')[1]?.split("</section>")[0] ?? "";
+  }
+
+  it("distinguishes a school day, the allowed app and a skipped Monday without updating the policy", async () => {
+    const f = await family();
+    await f.form(`${f.base}/rules/schedules`, study);
+    const before = f.policy();
+    const school = await preview(f);
+    expect(school).toContain("Block &lt;b&gt;Party&lt;/b&gt;");
+    expect(school).toContain("Study pauses this app");
+    expect(school).toContain("America/New_York");
+    expect(school).toContain("Minutes already used");
+    expect(school).toContain("Rules version");
+    const allowed = await preview(f, { app: "com.example.chat" });
+    expect(allowed).toContain("Study allows this app");
+    expect(allowed).toContain("No schedule pauses this app");
+    const holiday = await preview(f, { date: "2026-11-23" });
+    expect(holiday).toContain("Study skips 2026-11-23");
+    expect(holiday).toContain("No schedule pauses this app");
+    expect(f.policy()).toEqual(before);
+  });
+
+  it("checks every overlapping schedule, including the previous night's start date and exclusive end", async () => {
+    const f = await family();
+    await f.form(`${f.base}/rules/schedules`, study);
+    await f.form(`${f.base}/rules/schedules`, { kind: "custom", name: "Rest", days: ["sun"], start: "22:00", end: "11:00", skip: "2026-11-22" });
+    const chat = { app: "com.example.chat" };
+    const overlap = await preview(f, chat);
+    expect(overlap).toContain("Rest pauses this app");
+    expect(overlap).toContain("Study allows this app");
+    expect(overlap).not.toContain("No schedule pauses this app");
+    expect(await preview(f, { ...chat, time: "11:00" })).toContain("No schedule pauses this app");
+    expect(await preview(f, { ...chat, date: "2026-11-23" })).toContain("Rest skips 2026-11-22");
+  });
+
+  it("uses the phone's chosen time zone and budget reset even when the calendar day differs", async () => {
+    const f = await family();
+    await f.form(`${f.base}/rules/settings`, { zone: "Europe/Paris", day_starts: "04:00" });
+    await f.form(`${f.base}/rules/limits`, { ...LIMIT, day_sun: "20" });
+    const night = await preview(f, { time: "03:59" });
+    expect(night).toContain("Europe/Paris");
+    expect(night).toContain("Games · 20 min");
+    expect(night).toContain("2026-11-15");
+    expect(await preview(f, { time: "04:00" })).toContain("Games · 45 min");
+  });
+
+  it("distinguishes a global screen time exemption from a separate app block", async () => {
+    const f = await family();
+    await f.form(`${f.base}/rules/schedules`, study);
+    await f.form(`${f.base}/rules/other`, { exempt: when.app, if_unmeasured: "pause_limited", warn_before: "5" });
+    expect(await preview(f)).toContain("Exempt from screen time");
+    const { html } = await f.page(`/devices/${f.phone.deviceId}/apps/${when.app}`);
+    const revision = /name="decision_revision" value="([^"]+)"/.exec(html)?.[1] ?? "";
+    const response = await f.form(`/devices/${f.phone.deviceId}/decide`, { block: when.app, decision_revision: revision });
+    expect(response.status).toBe(302);
+    expect(await preview(f)).toContain("Blocked in Apps");
+  });
+
+  it("keeps the selected app and local time in a form parents can submit again", async () => {
+    const { base, page, form } = await family();
+    const { html } = await page(`${base}/rules`);
+    expect(html).toContain(`action="${base}/rules/preview#preview"`);
+    expect(html).toContain('name="date" value="2026-11-16"');
+    expect(html).toContain('name="time" value="10:00"');
+    const result = await (await form(`${base}/rules/preview`, { ...when, time: "17:17", date: "2026-11-17" })).text();
+    expect(result).toContain('value="com.example.blocks" selected');
+    expect(result).toContain('name="date" value="2026-11-17"');
+    expect(result).toContain('name="time" value="17:17"');
+    expect(result).not.toContain("Block <b>Party</b>");
+  });
+
+  it("respects the phone’s protected apps, a timed pause and parent-granted minutes", async () => {
+    const f = await family();
+    const dialer = "com.google.android.dialer";
+    const clock = "com.example.clock";
+    await deviceCall(f.t, f.phone.token, "inventory", snapshot([pkg(when.app), pkg(dialer, { system: true }), pkg(clock, { system: true })], T0 + 1));
+    await f.form(`${f.base}/rules/limits`, { scope: "total", minutes: "30" });
+    await f.form(`${f.base}/extra`, { limit: "*", minutes: "15" });
+    await f.form(`/devices/${f.phone.deviceId}/pause`, { minutes: "30" });
+    const held = await preview(f);
+    expect(held).toContain("Screen time · 45 min including 15 min extra");
+    expect(held).toContain("parent’s pause applies");
+    expect(await preview(f, { time: "10:30" })).not.toContain("parent’s pause applies");
+    await deviceCall(f.t, f.phone.token, "checkin", {
+      status: device({ enforcement: { policy_version: f.policy().version, never_blocked: [dialer] } }),
+    });
+    const protectedApp = await preview(f, { app: dialer });
+    expect(protectedApp).toContain("phone reported this app as protected");
+    expect(protectedApp).not.toContain("parent’s pause applies");
+    expect(protectedApp).not.toContain("45 min");
+    expect(await preview(f, { app: clock })).toContain("Only the phone knows which app handles alarms");
+  });
+
+  it("uses the current instant for the default minute, including a pause's exact start and end", async () => {
+    const f = await family();
+    f.t.advance(32_100);
+    await f.form(`/devices/${f.phone.deviceId}/pause`, { minutes: "30" });
+    const { html } = await f.page(`${f.base}/rules`);
+    expect(html).toContain('name="time" value="10:00"');
+    expect(await preview(f, { time: "09:59" })).not.toContain("parent’s pause applies");
+    const start = await preview(f);
+    expect(start).toContain("parent’s pause applies");
+    expect(start).toContain('datetime="2026-11-16T10:00:32-05:00"');
+    expect(start).toContain('datetime="2026-11-16T10:30:32-05:00"');
+    f.t.advance(30 * 60_000 - 1);
+    expect(await preview(f, { time: "10:30" })).toContain("parent’s pause applies");
+    f.t.advance(1);
+    expect(await preview(f, { time: "10:30" })).not.toContain("parent’s pause applies");
+  });
+
+  it("keeps the current offset during the second occurrence of a repeated hour", async () => {
+    const f = await family(Date.UTC(2026, 10, 1, 6, 30, 32));
+    await f.form(`/devices/${f.phone.deviceId}/pause`, { minutes: "30" });
+    const current = await preview(f, { date: "2026-11-01", time: "01:30" });
+    expect(current).toContain("UTC-05:00");
+    expect(current).toContain("parent’s pause applies");
+  });
+
+  it("shows a conditional prediction for a possible texting app and exempts the one the phone reports", async () => {
+    const f = await family();
+    const app = "com.google.android.apps.messaging";
+    const texts = "com.example.texts";
+    await deviceCall(f.t, f.phone.token, "inventory", snapshot([pkg(app, { system: true }), pkg(texts)], T0 + 1));
+    await f.form(`${f.base}/rules/schedules`, study);
+    expect(await preview(f, { app })).toContain("If the phone protects this app");
+    await deviceCall(f.t, f.phone.token, "checkin", {
+      status: device({ enforcement: { policy_version: f.policy().version, never_blocked: [texts] } }),
+    });
+    const possible = await preview(f, { app });
+    expect(possible).toContain("Study pauses this app");
+    expect(possible).toContain("If the phone protects this app");
+    expect(possible).not.toContain("never blocks its texting app");
+    const confirmed = await preview(f, { app: texts });
+    expect(confirmed).toContain("phone reported this app as protected");
+    expect(confirmed).not.toContain("Study pauses this app");
+  });
+
+  it("explains the last missing measurement and whether a limit pauses the app when the phone cannot count", async () => {
+    const f = await family();
+    await f.form(`${f.base}/rules/limits`, LIMIT);
+    const policy = f.policy();
+    const id = policy.screen_time?.limits[0]?.id ?? "";
+    await deviceCall(f.t, f.phone.token, "checkin", {
+      status: device({ enforcement: { policy_version: policy.version, screen_time: { day: when.date, measured: false, limits: [{ id, state: "open" }] } } }, { usage_access: false }),
+    });
+    const held = await preview(f);
+    expect(held).toContain("The phone last reported it couldn’t count screen time");
+    expect(held).toContain("this app pauses even with minutes left");
+    expect(await preview(f, { app: "com.example.chat" })).not.toContain("this app pauses even with minutes left");
+    await f.form(`${f.base}/rules/other`, { if_unmeasured: "keep_open", warn_before: "5" });
+    expect(await preview(f)).not.toContain("this app pauses even with minutes left");
+  });
+
+  it("moves a spring-forward boundary past a clock gap and picks the earlier repeated fall hour", async () => {
+    const f = await family();
+    await f.form(`${f.base}/rules/schedules`, { kind: "custom", name: "Nap", days: ["sun"], start: "01:00", end: "02:30" });
+    const date = "2027-03-14";
+    expect(await preview(f, { date, time: "03:29" })).toContain("Nap pauses this app");
+    expect(await preview(f, { date, time: "03:30" })).toContain("No schedule pauses this app");
+    expect(await preview(f, { date: "2026-11-01", time: "01:30" })).toContain("UTC-04:00");
+  });
+
+  it("rejects missing CSRF, unknown apps, invalid dates and nonexistent local times", async () => {
+    const { form, base } = await family();
+    const path = `${base}/rules/preview`;
+    expect((await form(path, when, false)).status).toBe(403);
+    for (const change of [{ app: "com.example.missing" }, { date: "2026-02-30" }, { time: "26:00" }, { date: "2027-03-14", time: "02:30" }]) {
+      expect((await form(path, { ...when, ...change })).status).toBe(400);
+    }
   });
 });
 

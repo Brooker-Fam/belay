@@ -6,6 +6,7 @@
  */
 import { type Context, Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { z } from "zod";
 import type { DB } from "../db.js";
 import type { Deps } from "../deps.js";
 import { packageName } from "../device/schemas.js";
@@ -14,6 +15,7 @@ import { getDevice } from "../family/devices.js";
 import { listCommands } from "../family/commands.js";
 import { LIMITS, type PolicyContext, RuleRefused, lockPhone } from "../family/policy.js";
 import { recentRequests, type MoreTimeView } from "../family/requests.js";
+import { previewApp } from "../family/screentime/app-preview.js";
 import { agreementVersions } from "../family/screentime/agreement.js";
 import { deleteStage, giveExtraTime, moveToStage, resetToStage, saveAgreement, saveStage, setPhoneRules, setPhoneSettings } from "../family/screentime/changes.js";
 import { stageChanges } from "../family/screentime/classify.js";
@@ -156,8 +158,11 @@ function otherFrom(body: Form, rules: RuleSet): RuleSet {
   return { ...rules, exempt: packagesFrom(body, "exempt").sort(), self_serve: selfServe, if_unmeasured: unmeasured, warn_before: warn };
 }
 
-/** The user apps on a phone, to pick from. */
-const phoneApps = (db: DB, deviceId: string): AppChoice[] => listApps(db, deviceId).map((a) => ({ package: a.package, label: a.label }));
+const PreviewInput = z.object({
+  app: packageName,
+  date: z.string().refine((s) => validDay(s) && validDay(addDays(s, -1)) && validDay(addDays(s, 1))),
+  time: z.string(),
+});
 
 /** The user apps on any of the family's phones, for a stage. */
 const familyApps = (db: DB): AppChoice[] =>
@@ -244,13 +249,25 @@ export function screenTimeWebRoutes(deps: Deps, h: ScreenTimeWebHelpers): Hono<W
 
   // ── A phone's Screen-time rules tab ────────────────────────────────
 
-  const rulesPage = (c: WebContext, deviceId: string, extra: { error?: string } = {}, status: ContentfulStatusCode = 200) => {
+  const rulesPage = (c: WebContext, deviceId: string, extra: { error?: string; preview?: z.infer<typeof PreviewInput> } = {}, status: ContentfulStatusCode = 200) => {
     const db = fam(c);
-    const device = getDevice(db, deviceId, getSettings(db), deps.now());
+    const now = deps.now();
+    const device = getDevice(db, deviceId, getSettings(db), now);
     if (!device) return noPhone(c);
     const phone = phoneRules(db, device.id);
     const stage = stageFor(db, device.id, phone);
-    const today = phoneDay(db, device.id, deps.now(), phone.settings);
+    const zone = phoneZone(db, device.id, phone.settings);
+    const installed = listApps(db, device.id, { includeSystem: true });
+    const previewApps = installed.filter((a) => a.launchable);
+    let preview = null;
+    if (extra.preview) {
+      const { app: pkg, date, time } = extra.preview;
+      const selected = previewApps.find((a) => a.package === pkg);
+      if (!selected) return h.message(c, "Choose an app", "Pick an app from this phone.", 400);
+      preview = previewApp(db, { device, phone, zone, app: selected, date, time, now });
+      if (!preview) return h.message(c, "Choose another time", `That time doesn’t exist on ${date} in ${zone}.`, 400);
+    }
+    const today = phoneDay(db, device.id, now, phone.settings);
     return render(
       c,
       <RulesPage
@@ -258,10 +275,12 @@ export function screenTimeWebRoutes(deps: Deps, h: ScreenTimeWebHelpers): Hono<W
         data={{
           device,
           phone,
-          zone: phoneZone(db, device.id, phone.settings),
+          zone,
+          previewApps,
+          preview,
           stages: listStages(db),
           next: stage?.next ? { name: stage.next.name, unlocks: stage.next.unlocks, how: stage.next.how } : null,
-          apps: phoneApps(db, device.id),
+          apps: installed.filter((a) => !a.system),
           labels: phoneLabels(db, device.id),
           extraToday: extraSince(db, device.id, today).filter((e) => e.day === today),
           today,
@@ -278,6 +297,14 @@ export function screenTimeWebRoutes(deps: Deps, h: ScreenTimeWebHelpers): Hono<W
     const device = deviceOf(c);
     if (!device) return noPhone(c);
     return rulesPage(c, device.id);
+  });
+
+  app.post("/devices/:id/screen-time/rules/preview", async (c) => {
+    const device = deviceOf(c);
+    if (!device) return noPhone(c);
+    const input = PreviewInput.safeParse(await c.req.parseBody({ all: true }));
+    if (!input.success) return h.message(c, "Check the preview", "Choose an app, date and time.", 400);
+    return rulesPage(c, device.id, { preview: input.data });
   });
 
   /** A change to the phone's rules from a form: saved, or the page again with why not. */
