@@ -20,9 +20,9 @@ internal object CompanionApi {
     private val client = OkHttpClient.Builder()
         .followRedirects(false)
         .followSslRedirects(false)
-        .retryOnConnectionFailure(false)
         .callTimeout(20, TimeUnit.SECONDS)
         .build()
+    private val pairingClient = client.newBuilder().retryOnConnectionFailure(false).build()
     private val json = Json { ignoreUnknownKeys = true }
     private val mediaType = "application/json".toMediaType()
     private const val LIMIT = 1024L * 1024
@@ -51,7 +51,8 @@ internal object CompanionApi {
                 if (body != null) post(body.toRequestBody(mediaType))
             }
             .build()
-        return client.newCall(request).execute().use { response ->
+        val transport = if (token == null) pairingClient else client
+        return transport.newCall(request).execute().use { response ->
             val source = response.body.source()
             if (source.request(LIMIT + 1)) throw IOException()
             val text = source.readUtf8()
