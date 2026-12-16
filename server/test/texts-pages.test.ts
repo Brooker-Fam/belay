@@ -65,17 +65,17 @@ describe("the Texts tab", () => {
     const { status, html: body } = await page();
     expect(status).toBe(200);
     expect(body).toContain(`<a href="${base}/texts" aria-current="page">Texts</a>`);
-    expect(body).toContain("Texts are off: Belay reads no texts on this phone.");
+    expect(body).toContain("Text monitoring is off</strong>. Texting still works. Belay reads no texts on this phone.");
     expect(body).toContain(html("Google Messages stays the kid's texting app"));
     expect(body).toContain(html(NEVER_READ));
-    expect(body).toContain("Turn texts on");
+    expect(body).toContain("Turn on text alerts");
     // The default choice: alerts without the words, and self-harm alerts.
     expect(body).toMatch(/<input type="radio" name="tier" value="2" checked=""/);
     expect(body).toMatch(/<input type="checkbox" name="self_harm" value="1" checked=""/);
     expect(body).toContain(html(KID_WORDS.kinds));
     expect(body).toContain(html(KID_WORDS.selfHarmTold));
     // Off: how texts work is open, then the choice; no alerts or counts, since none are kept.
-    expect(body).toContain('<details class="about" open=""><summary>How texts work</summary>');
+    expect(body).toContain('<details class="about" open=""><summary>How monitoring works</summary>');
     expect(body.indexOf('id="texts"')).toBeLessThan(body.indexOf('id="choose"'));
     expect(body.indexOf('id="choose"')).toBeLessThan(body.indexOf('id="kid"'));
     expect(body).not.toContain('id="alerts"');
@@ -90,7 +90,7 @@ describe("the Texts tab", () => {
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe(`${base}/texts?saved=texts_on#texts`);
     expect(policy().texts).toEqual({ via: "archival", tier: 2, self_harm_alerts: true });
-    expect((await page(`${base}/texts?saved=texts_on`)).html).toContain("Texts are on: Belay starts reading new texts when the phone gets this");
+    expect((await page(`${base}/texts?saved=texts_on`)).html).toContain("Text monitoring is on. Belay starts reading new texts when the phone gets this");
     // Tier 3, self-harm alerts off (the box left unticked).
     res = await form(`${base}/texts`, { tier: "3" });
     expect(res.headers.get("location")).toBe(`${base}/texts?saved=saved#texts`);
@@ -99,9 +99,9 @@ describe("the Texts tab", () => {
     expect(on).toContain("sends you alerts with the message.");
     expect(on).toContain(html(KID_WORDS.kindsAndLine));
     expect(on).toContain(html(KID_WORDS.selfHarmNotTold));
-    expect(on).toContain("Turn texts off");
+    expect(on).toContain("Turn off text monitoring");
     // On: the alerts and counts first, then the choice; how texts work folded away.
-    expect(on).toContain('<details class="about"><summary>How texts work</summary>');
+    expect(on).toContain('<details class="about"><summary>How monitoring works</summary>');
     const at = ['id="texts"', 'id="alerts"', 'id="counts"', 'id="choose"', 'id="kid"'].map((id) => on.indexOf(id));
     expect(at.every((i) => i > 0)).toBe(true);
     expect(at).toEqual([...at].sort((a, b) => a - b));

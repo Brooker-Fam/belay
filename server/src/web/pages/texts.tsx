@@ -32,6 +32,7 @@ import { PhoneTabs } from "./screentime.js";
 export interface TextsPageData {
   device: DeviceView;
   settings: TextSettings | null;
+  aiAlerts: boolean;
   /** What Belay on the phone says about texts (enforcement.texts). */
   report: Enforcement["texts"] | null;
   /** The newest alerts, newest first. */
@@ -49,7 +50,7 @@ export interface TextsPageData {
 /** What Belay on the phone says about texts: the server's own words, and the phone's, quoted. */
 const PhoneReport: FC<{ settings: TextSettings | null; report: Enforcement["texts"] | null }> = ({ settings, report }) => {
   if (!settings?.enabled) return null;
-  if (!report) return <p class="small muted">The phone hasn't said yet whether Belay can read texts: it does with its next check-in.</p>;
+  if (!report) return <p class="small muted">Waiting for the phone to confirm access.</p>;
   return (
     <>
       {report.reading ? (
@@ -69,17 +70,37 @@ const PhoneReport: FC<{ settings: TextSettings | null; report: Enforcement["text
   );
 };
 
+const Recommended: FC<{ view: View; device: DeviceView }> = ({ view, device }) => (
+  <div class="stack">
+    <div>
+      <strong>Alerts without message text</strong> <span class="chip protected">Recommended</span>
+    </div>
+    <p class="small">
+      See daily counts by contact or number. Get alerts for new numbers and possible risks like scams. Self-harm alerts included.
+    </p>
+    <div>
+      <PostButton
+        view={view}
+        action={`/devices/${device.id}/texts`}
+        fields={{ enabled: "1", tier: String(DEFAULT_TEXTS.tier), self_harm: String(Number(DEFAULT_TEXTS.selfHarmAlerts)) }}
+        confirm="Turn on text alerts? Belay checks new texts on the phone. Your child sees what you receive."
+      >
+        Turn on text alerts
+      </PostButton>
+    </div>
+  </div>
+);
+
 const TierForm: FC<{ view: View; device: DeviceView; settings: TextSettings | null }> = ({ view, device, settings }) => {
   const on = settings?.enabled === true;
   const tier = settings?.tier ?? DEFAULT_TEXTS.tier;
   const selfHarm = settings?.selfHarmAlerts ?? DEFAULT_TEXTS.selfHarmAlerts;
   return (
     <form
-      class="stack card"
+      class="stack"
       method="post"
       action={`/devices/${device.id}/texts`}
-      id="choose"
-      data-confirm={on ? undefined : "Turn texts on? Belay reads new texts on this phone with simple rules, and the kid sees that it does."}
+      data-confirm={on ? undefined : "Turn on text monitoring with these settings? Your child sees what you receive."}
     >
       <Csrf view={view} />
       {!on && <input type="hidden" name="enabled" value="1" />}
@@ -102,16 +123,10 @@ const TierForm: FC<{ view: View; device: DeviceView; settings: TextSettings | nu
         <input type="checkbox" name="self_harm" value="1" checked={selfHarm} aria-describedby="self-harm-hint" /> Self-harm alerts
       </label>
       <p class="hint small muted" id="self-harm-hint">
-        With alerts: when a text the kid sends talks about hurting themselves, Belay tells you at once, without the message. Either way, the kid sees 988's
-        number on the phone at once, and the kid's phone says which you chose.
-      </p>
-      <p class="muted small">
-        The kid sees on the phone that Belay reads their texts, and what it sends you. Only a parent turns texts on or off, or chooses what Belay sends: AI
-        apps only propose it, for you to approve. AI apps see alerts, and propose changes here, only if you allow Text alerts in Settings (it starts
-        off), and never see the counts.
+        With either alert option, Belay shows your child 988 if it detects possible self-harm in an outgoing text. Check this box to get an alert without the message.
       </p>
       <div>
-        <button type="submit">{on ? "Save" : "Turn texts on"}</button>
+        <button type="submit">{on ? "Save" : settings ? "Turn on text monitoring" : "Turn on with these settings"}</button>
       </div>
     </form>
   );
@@ -229,17 +244,16 @@ const KidSees: FC<{ tier: Tier; selfHarmAlerts: boolean }> = ({ tier, selfHarmAl
   );
 };
 
-export const TextsPage: FC<{ view: View; data: TextsPageData; message?: string; error?: string }> = ({ view, data, message, error }) => {
-  const { device, settings: s } = data;
-  const on = s?.enabled === true;
-  const names = new Map(data.contacts.map((c) => [c.id, c.name]));
-  const byNumber = new Map(data.contacts.flatMap((c) => c.numbers.map((n) => [n, c.name] as const)));
-  const tier = s?.tier ?? DEFAULT_TEXTS.tier;
-  const selfHarm = s?.selfHarmAlerts ?? DEFAULT_TEXTS.selfHarmAlerts;
-  // With texts off, alerts and counts show only if some are kept from before.
-  const kept = on || data.alerts.length > 0 || data.counts.length > 0;
+interface TextProps {
+  view: View;
+  data: TextsPageData;
+}
 
-  const status = (
+const TextStatus: FC<TextProps> = ({ view, data }) => {
+  const { device, settings } = data;
+  const on = settings?.enabled === true;
+
+  return (
     <>
       <h2 id="texts">Texts</h2>
       <div class="card">
@@ -250,83 +264,98 @@ export const TextsPage: FC<{ view: View; data: TextsPageData; message?: string; 
           <div>
             {on ? (
               <p>
-                Texts are on, since {s.enabledAt !== null ? <Time ms={s.enabledAt} tz={view.tz} /> : "a while"}: Belay reads new texts on this phone and
-                sends you {TIER_WORDS[s.tier].name.toLowerCase()}.
+                <strong>Text monitoring is on</strong>{settings.enabledAt !== null && <> since <Time ms={settings.enabledAt} tz={view.tz} /></>}.
+                Belay sends you {TIER_WORDS[settings.tier].name.toLowerCase()}.
               </p>
             ) : (
-              <p>Texts are off: Belay reads no texts on this phone. Turn them on below to hear about possible dangers in the kid's texts.</p>
+              <p><strong>Text monitoring is off</strong>. Texting still works. Belay reads no texts on this phone.</p>
             )}
           </div>
         </div>
-        <PhoneReport settings={s} report={data.report} />
+        <PhoneReport settings={settings} report={data.report} />
         <details class="about" {...(on ? {} : { open: true })}>
-          <summary>How texts work</summary>
-          <p class="small">{ARCHIVAL_WORDS}</p>
-          <p class="small">
-            <strong>Never read</strong>: {NEVER_READ}
-          </p>
-          <p class="small">
-            Private numbers:{" "}
-            <a href={`/devices/${device.id}/calls#private`}>
-              {data.privateNumbers === 0 ? "none yet" : data.privateNumbers === 1 ? "1 number" : `${data.privateNumbers} numbers`}
-            </a>
-            , on the Calls tab. Belay never records calls or reads texts with them, or with a contact who has one: a helpline the kid might text, say.
-          </p>
-          <p class="small">
-            <strong>How Belay finds possible dangers</strong>: simple word and phrase rules, on the phone: a stranger asking to meet or for the kid's
-            address, someone asking for photos or to keep a secret, what scams ask for, insults and threats, and, in texts the kid sends, words about hurting
-            themselves or their address sent to someone who isn't a contact. Rules miss things and sometimes find what isn't there: every alert is a possible
-            danger, never a fact about the kid. Contacts count as known, so adding the kid's friends as contacts keeps alerts about new numbers and strangers
-            quiet.
-          </p>
-          {on && <p class="small muted">{GOOGLE_MESSAGES_NOTICE}</p>}
+          <summary>How monitoring works</summary>
+          <p class="small">When enabled, Belay checks new SMS and MMS on the phone. It may miss RCS chats. Your child sees what you receive.</p>
         </details>
+        <p class="small">
+          <a href="/settings#ai-reads">{data.aiAlerts ? "AI apps can read alerts and any included message text" : "AI access to text alerts is off"}</a>.
+        </p>
+        {!settings && <Recommended view={view} device={device} />}
         {on && (
           <PostButton
             view={view}
             action={`/devices/${device.id}/texts/off`}
             kind="quiet"
-            confirm="Turn texts off? Belay stops reading texts on this phone, and gives up permission to read them. Texting works as before."
+            confirm="Turn off text monitoring? Belay gives up permission to read texts. Texting still works."
           >
-            Turn texts off
+            Turn off text monitoring
           </PostButton>
         )}
       </div>
     </>
   );
+};
 
-  const choose = (
-    <>
-      <h2>What Belay sends</h2>
-      <TierForm view={view} device={device} settings={s} />
-    </>
+const TextOptions: FC<TextProps & { error?: string }> = ({ view, data, error }) => {
+  const { device, settings } = data;
+  const review = settings?.enabled === false;
+
+  return (
+    <div class="card">
+      <details id="choose" {...(error || review ? { open: true } : {})}>
+        <summary>{review ? "Review saved settings" : "Customize text alerts"}</summary>
+        <TierForm view={view} device={device} settings={settings} />
+      </details>
+      <details>
+        <summary>Privacy and coverage</summary>
+        <p class="small">{ARCHIVAL_WORDS}</p>
+        <p class="small">{NEVER_READ}</p>
+        <p class="small">
+          You have{" "}
+          <a href={`/devices/${device.id}/calls#private`}>
+            {data.privateNumbers === 0 ? "no numbers" : data.privateNumbers === 1 ? "1 number" : `${data.privateNumbers} numbers`}
+          </a>
+          {" "}on your private list. Belay never records calls or reads texts with them or with a contact who has one.
+        </p>
+        <p class="small">
+          On-device rules look for risks like threats, requests for photos and strangers asking to meet. They can miss things or flag harmless texts.
+          Adding a contact stops new-number and stranger alerts for them.
+        </p>
+        <p class="small">
+          Belay keeps alerts for {TEXT_ALERT_DAYS} days and counts for {TEXT_STAT_DAYS} days. AI apps never see counts. Only a parent can change text monitoring.
+        </p>
+        {settings?.enabled && <p class="small muted">{GOOGLE_MESSAGES_NOTICE}</p>}
+      </details>
+    </div>
   );
+};
 
-  const alerts = (
+const TextHistory: FC<TextProps> = ({ view, data }) => {
+  const { device } = data;
+  const on = data.settings?.enabled === true;
+  const names = new Map(data.contacts.map((c) => [c.id, c.name]));
+  const byNumber = new Map(data.contacts.flatMap((c) => c.numbers.map((n) => [n, c.name] as const)));
+
+  return (
     <>
       <h2 id="alerts">Alerts</h2>
       <div class="card">
         <p class="muted small">
-          Newest first{data.kept.alerts > data.alerts.length ? `, the newest ${data.alerts.length} of ${data.kept.alerts}` : ""}. Alerts are kept {TEXT_ALERT_DAYS} days.
-          Urgent ones reach your browser at once, if you turned notices on; the rest are in the daily summary.
+          {data.kept.alerts > data.alerts.length && <>Showing the newest {data.alerts.length} of {data.kept.alerts}. </>}
+          {on && <><a href="/settings#notifications">Manage notifications</a> for urgent alerts. </>}
+          Alerts expire after {TEXT_ALERT_DAYS} days.
         </p>
-        {data.alerts.length === 0 && <p class="muted">{on ? "No alerts yet." : "None: texts are off."}</p>}
+        {data.alerts.length === 0 && <p class="muted">{on ? "No alerts yet." : "Text monitoring is off."}</p>}
         {data.alerts.map((a) => (
           <AlertRow view={view} device={device} alert={a} names={names} byNumber={byNumber} calls={data.calls} />
         ))}
       </div>
-    </>
-  );
-
-  const counts = (
-    <>
       <h2 id="counts">Who the kid texts</h2>
       <div class="card">
         <p class="muted small">
-          The last 7 days: texts sent and received with each contact, and each number that isn't a contact. Counts are kept {TEXT_STAT_DAYS} days. Never what
-          the texts say.
+          Texts sent and received in the last 7 days. Counts expire after {TEXT_STAT_DAYS} days.
         </p>
-        {data.counts.length === 0 && <p class="muted">{on ? "No texts counted in the last 7 days." : "None: texts are off."}</p>}
+        {data.counts.length === 0 && <p class="muted">{on ? "No texts counted in the last 7 days." : "Text monitoring is off."}</p>}
         {data.counts.map((t) => {
           const contact = t.contactId !== null ? (names.get(t.contactId) ?? t.contactName) : null;
           const nowContact = t.number !== null ? byNumber.get(t.number) : undefined;
@@ -352,54 +381,37 @@ export const TextsPage: FC<{ view: View; data: TextsPageData; message?: string; 
       </div>
     </>
   );
+};
 
+export const TextsPage: FC<TextProps & { message?: string; error?: string }> = ({ view, data, message, error }) => {
+  const { device, settings } = data;
+  const on = settings?.enabled === true;
+  const kept = on || data.alerts.length > 0 || data.counts.length > 0;
+  const selected = settings ?? DEFAULT_TEXTS;
+  const options = <TextOptions view={view} data={data} error={error} />;
   const kid = (
-    <>
-      <h2 id="kid">What the kid sees</h2>
-      <div class="card">
-        <p class="small muted">
-          {on ? "Under \"What your parent can see\" on the phone, word for word:" : "Once texts are on, the phone shows this under \"What your parent can see\", word for word:"}
-        </p>
-        <KidSees tier={tier} selfHarmAlerts={selfHarm} />
-        <p class="small muted">
-          The phone also lists each alert Belay sent you, by kind, and says when it sent the message too. When a text the kid sends talks about hurting
-          themselves, it shows them 988's number at once.
-        </p>
-      </div>
-    </>
+    <details class="card" id="kid">
+      <summary>What your child {on ? "sees" : "would see"}</summary>
+      <p class="small muted">{settings ? "For the saved settings" : "For the recommended settings"}</p>
+      <KidSees tier={selected.tier} selfHarmAlerts={selected.selfHarmAlerts} />
+      <p class="small muted">The phone lists the alerts Belay sent you and says when it included the message.</p>
+    </details>
   );
 
-  // On: what happened first, the choices after. Off: the choice first.
-  const links: [string, string][] = on
-    ? [
-        ["#texts", "Texts"],
-        ["#alerts", "Alerts"],
-        ["#counts", "Who the kid texts"],
-        ["#choose", "What Belay sends"],
-        ["#kid", "What the kid sees"],
-      ]
-    : [["#texts", "Texts"], ["#choose", "What Belay sends"], ...(kept ? ([["#alerts", "Alerts"], ["#counts", "Who the kid texts"]] as [string, string][]) : []), ["#kid", "What the kid sees"]];
+  const choose = ["#choose", "What Belay sends"] as const;
+  const history = [["#alerts", "Alerts"], ["#counts", "Who the kid texts"]] as const;
+  const sections = on ? [...history, choose] : [choose, ...history];
   return (
     <Layout view={view} title={`${device.name}: texts`}>
       <h1>{device.name}</h1>
       <PhoneTabs view={view} device={device} current="texts" />
       {message && <Notice>{message}</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
-      <OnThisPage links={links} />
-      {status}
-      {on ? (
-        <>
-          {alerts}
-          {counts}
-          {choose}
-        </>
-      ) : (
-        <>
-          {choose}
-          {kept && alerts}
-          {kept && counts}
-        </>
-      )}
+      {kept && <OnThisPage links={[["#texts", "Texts"], ...sections, ["#kid", "What your child sees"]]} />}
+      <TextStatus view={view} data={data} />
+      {!on && options}
+      {kept && <TextHistory view={view} data={data} />}
+      {on && options}
       {kid}
     </Layout>
   );

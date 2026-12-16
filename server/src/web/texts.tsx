@@ -33,8 +33,8 @@ export interface TextsWebHelpers {
 const SHOWN_ALERTS = 100;
 
 const SAVED: Record<string, string> = {
-  texts_on: "Texts are on: Belay starts reading new texts when the phone gets this, within seconds if it's online. It never reads texts from before.",
-  texts_off: "Texts are off: Belay stops reading texts, and gives up permission to read them, when the phone gets this.",
+  texts_on: "Text monitoring is on. Belay starts reading new texts when the phone gets this update. Earlier texts stay private.",
+  texts_off: "Text monitoring is off. Belay stops reading texts and gives up access when the phone gets this update.",
   saved: "Saved. The phone gets it within seconds if it's online.",
   mistake: "Marked as a mistake. If Belay kept the message, it's deleted.",
   contact: "Added as a contact. Once the phone has it, Belay counts their texts by name, and no longer treats them as someone who isn't a contact.",
@@ -76,6 +76,7 @@ export function textsWebRoutes(deps: Deps, h: TextsWebHelpers): Hono<WebEnv> {
         data={{
           device,
           settings: textSettings(db, device.id),
+          aiAlerts: settings.aiScopes.text_alerts,
           report: device.enforcement?.texts ?? null,
           alerts: listTextAlerts(db, device.id, { limit: SHOWN_ALERTS }),
           // The phone's days: the family's last 7, today's included.
