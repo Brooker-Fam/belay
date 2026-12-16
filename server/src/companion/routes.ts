@@ -3,11 +3,12 @@ import { bodyLimit } from "hono/body-limit";
 import { normalizeCode } from "../crypto.js";
 import { familyDb } from "../db.js";
 import type { Deps } from "../deps.js";
-import { CompanionPair, CompanionRequestInput } from "../device/schemas.js";
+import { CompanionPair, CompanionRequestInput, CompanionTextReport } from "../device/schemas.js";
 import { bearerToken, clientAddress, readJson, type Bindings } from "../http.js";
 import { notifyParents } from "../push.js";
 import { familyOf } from "../tenancy.js";
 import { companionState, pairCompanion, pairing, saveRequest } from "./store.js";
+import { saveCompanionTextReport } from "./texts.js";
 
 type Env = { Bindings: Bindings };
 
@@ -18,10 +19,11 @@ function fail(status: 400 | 401 | 404 | 409 | 413 | 429 | 503, error: string, se
   return Response.json({ error }, { status, headers });
 }
 
-async function sync(c: Context<Env>, deps: Deps, submit = false): Promise<Response> {
+async function sync(c: Context<Env>, deps: Deps, operation: "state" | "requests" | "texts"): Promise<Response> {
   const token = bearerToken(c.req.header("authorization"));
   if (!token) return fail(401, "invalid_token");
-  const body = submit ? await readJson(c, CompanionRequestInput) : null;
+  const body = operation === "texts" ? await readJson(c, CompanionTextReport)
+    : operation === "requests" ? await readJson(c, CompanionRequestInput) : null;
   const result = deps.server.transaction(() => {
     const family = familyOf.companionToken(deps.server, token);
     if (!family) return fail(401, "invalid_token");
@@ -34,6 +36,11 @@ async function sync(c: Context<Env>, deps: Deps, submit = false): Promise<Respon
     if (body && !body.ok) return fail(400, "invalid_request");
     const request = body?.value;
     const now = deps.now();
+    if (request && "session" in request) {
+      const outcome = saveCompanionTextReport(db, now, row.id, request);
+      if (outcome === "session_changed") return fail(409, outcome);
+      return { db, id: row.id, notifyTexts: outcome === "created", state: { ok: true } };
+    }
     const outcome = request && saveRequest(db, now, row.id, request);
     if (outcome === "request_limit" || outcome === "request_conflict") return fail(409, outcome);
     const urgent = outcome === "created" && request?.kind === "help";
@@ -42,6 +49,9 @@ async function sync(c: Context<Env>, deps: Deps, submit = false): Promise<Respon
   if (result instanceof Response) return result;
   if (result.urgent && deps.limits.helpNoticesPerPhone.hit(result.id).ok) {
     notifyParents(deps, result.db, { title: "Belay", body: "A child asked for help. Open Belay.", urgent: true, url: "/requests#companion-help" });
+  }
+  if (result.notifyTexts && deps.limits.textNoticesPerPhone.hit(result.id).ok) {
+    notifyParents(deps, result.db, { title: "Belay", body: "A new text alert is ready. Open Belay.", url: `/companions/${result.id}#texts` });
   }
   return c.json(result.state);
 }
@@ -78,8 +88,9 @@ export function companionRoutes(deps: Deps): Hono<Env> {
     return c.json({ token });
   });
 
-  app.get("/state", (c) => sync(c, deps));
-  app.post("/requests", (c) => sync(c, deps, true));
+  app.get("/state", (c) => sync(c, deps, "state"));
+  app.post("/requests", (c) => sync(c, deps, "requests"));
+  app.post("/texts", (c) => sync(c, deps, "texts"));
   app.all("*", () => fail(404, "not_found"));
   return app;
 }

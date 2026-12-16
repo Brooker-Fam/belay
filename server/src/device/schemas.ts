@@ -449,6 +449,22 @@ export const CallsRequest = z.strictObject({ calls: z.array(CallRecord).min(1).m
 const textCount = z.int().min(0).max(LIMITS.maxTextCount);
 export const TextCategory = z.enum(["unknown_contact", "meet_up", "secrecy", "explicit_request", "personal_info", "scam", "bullying", "self_harm"]);
 export type TextCategory = z.infer<typeof TextCategory>;
+
+export const CompanionTextAlert = z.strictObject({
+  id: z.uuid(),
+  category: TextCategory.exclude(["unknown_contact"]),
+  direction: z.enum(["in", "out"]),
+  at: time,
+});
+export type CompanionTextAlert = z.infer<typeof CompanionTextAlert>;
+
+export const CompanionTextReport = z.strictObject({
+  session: z.uuid(),
+  status: z.enum(["active", "paused", "permission_needed", "unavailable"]),
+  alerts: z.array(CompanionTextAlert).max(16),
+}).refine((r) => r.status === "active" || r.alerts.length === 0);
+export type CompanionTextReport = z.infer<typeof CompanionTextReport>;
+
 export const TextSeverity = z.enum(["info", "concern", "urgent"]);
 export type TextSeverity = z.infer<typeof TextSeverity>;
 

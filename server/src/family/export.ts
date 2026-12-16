@@ -124,9 +124,13 @@ export const EXPORT: Readonly<Record<string, TableExport>> = {
   },
   companion_codes: { leftOut: "Single-use codes for linking a companion and their checks." },
   companion_requests: { columns: ["companion_id", "id", "kind", "message", "created_at", "reply", "replied_at"] },
+  companion_text_alerts: { columns: ["companion_id", "id", "category", "direction", "at"] },
   companions: {
-    columns: ["id", "name", "last_sync", "agreement"],
-    without: { token_hash: "The check of the token that lets a companion in." },
+    columns: ["id", "name", "last_sync", "agreement", "text_enabled_at", "text_status", "text_checked_at"],
+    without: {
+      token_hash: "The check of the token that lets a companion in.",
+      text_session: "The identifier used to accept reports only for the latest opt-in.",
+    },
   },
   contact_numbers: { columns: ["device_id", "contact_id", "number", "position"] },
   contacts: { columns: ["device_id", "id", "name", "calls", "texts", "parent", "request_id", "created_at", "updated_at"] },

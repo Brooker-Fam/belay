@@ -8,13 +8,25 @@ schemas in `server/src/device/schemas.ts`. Change all three together.
 
 The [companion](companion.md) has its own credentials. It never uses managed enrollment,
 inventory or policy. Use HTTPS, JSON, a 4096-byte request body limit and no caching.
-All three endpoints return HTTP 200 on success.
+These endpoints return HTTP 200 on success.
 
 | Endpoint | Input | Response |
 | --- | --- | --- |
 | `POST /api/v1/companion/pair` | `{"code":"…"}` from a one-use parent code, valid for 30 minutes. Omit Authorization. | `{"token":"…"}` |
 | `GET /api/v1/companion/state` | Companion bearer token | State |
 | `POST /api/v1/companion/requests` | Companion bearer token and JSON with `id` (UUID), `kind` and `message` | State |
+| `POST /api/v1/companion/texts` | Companion bearer token and a text report | `{"ok":true}` |
+
+State also includes `text_session`, null when disabled or a UUID when requested by
+a parent. Each new session needs fresh consent on the phone. A report contains
+`session` (that UUID), `status` (`active`, `paused`, `permission_needed` or
+`unavailable`) and `alerts`. Only active reports can contain alerts, at most 16.
+Each has a stable random UUID `id`, `at` (UTC milliseconds), `direction` (`in` or
+`out`) and `category` (`meet_up`, `secrecy`, `explicit_request`, `personal_info`,
+`scam`, `bullying` or `self_harm`). No message text or contact fields are accepted.
+A disabled or replaced session returns 409 `session_changed`. Turning alerts off
+deletes its stored alerts. The server deduplicates retained IDs and limits history
+to 50 alerts per phone and seven days.
 
 Kinds are `help`, `talk`, `time`, `app` and `agreement`. Only help and talk can have
 an empty message. Limit messages and replies to 500 characters and the agreement to

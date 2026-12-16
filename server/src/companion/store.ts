@@ -2,8 +2,11 @@ import { audit } from "../audit.js";
 import { formatCode, newEnrollmentCode, newId, randomToken, sha256 } from "../crypto.js";
 import type { DB } from "../db.js";
 import { CODE_TTL_MS } from "../device/enroll.js";
-import type { CompanionRequestInput } from "../device/schemas.js";
+import type { CompanionRequestInput, CompanionTextAlert, CompanionTextReport } from "../device/schemas.js";
 import { cleanText, nameLine } from "../text.js";
+import { companionTextAlerts } from "./texts.js";
+
+export { setCompanionTexts } from "./texts.js";
 
 export interface CompanionRequest extends CompanionRequestInput {
   created_at: number;
@@ -16,11 +19,15 @@ interface Pairing {
   name: string;
   lastSync: number;
   agreement: string;
+  text_session: string | null;
+  text_status: CompanionTextReport["status"] | null;
+  text_checked_at: number | null;
 }
 
 export interface Companion extends Pairing {
   pending: number;
   requests: CompanionRequest[];
+  text_alerts: CompanionTextAlert[];
 }
 
 interface PendingCode {
@@ -75,13 +82,20 @@ function requests(db: DB, id: string): CompanionRequest[] {
   ).all(id);
 }
 
+const selectPairing = "SELECT id, name, last_sync AS lastSync, agreement, text_session, text_status, text_checked_at FROM companions";
+
 export function listCompanions(db: DB): Companion[] {
   const rows = db.prepare<[], Pairing>(
-    "SELECT id, name, last_sync AS lastSync, agreement FROM companions WHERE family_id = @family ORDER BY name, id",
+    `${selectPairing} WHERE family_id = @family ORDER BY name, id`,
   ).all();
   return rows.map((row) => {
     const history = requests(db, row.id);
-    return { ...row, pending: history.filter((r) => r.replied_at === null).length, requests: history };
+    return {
+      ...row,
+      pending: history.filter((r) => r.replied_at === null).length,
+      requests: history,
+      text_alerts: row.text_session ? companionTextAlerts(db, row.id) : [],
+    };
   });
 }
 
@@ -131,13 +145,13 @@ export function replyToCompanion(db: DB, now: number, parentId: string, id: stri
 
 export function pairing(db: DB, token: string) {
   return db.prepare<[string], Pairing>(
-    "SELECT id, name, last_sync AS lastSync, agreement FROM companions WHERE family_id = @family AND token_hash = ?",
+    `${selectPairing} WHERE family_id = @family AND token_hash = ?`,
   ).get(sha256(token));
 }
 
 export function companionState(db: DB, now: number, row: Pairing) {
   db.prepare("UPDATE companions SET last_sync = ? WHERE family_id = @family AND id = ?").run(now, row.id);
-  return { name: row.name, agreement: row.agreement, requests: requests(db, row.id) };
+  return { name: row.name, agreement: row.agreement, requests: requests(db, row.id), text_session: row.text_session };
 }
 
 export function saveRequest(db: DB, now: number, id: string, request: CompanionRequestInput) {

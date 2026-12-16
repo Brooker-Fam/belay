@@ -1,4 +1,5 @@
 import { pruneChat } from "./chat/store.js";
+import { pruneCompanionTexts } from "./companion/texts.js";
 import type { DB, ServerDb } from "./db.js";
 import { endExpiredCaregivers } from "./family/caregivers/changes.js";
 import { pruneCallRecords } from "./family/calls/records.js";
@@ -123,6 +124,7 @@ function deleteExpired(db: DB, now: number): void {
     pruneRequests(db, now);
     pruneCallRecords(db, now, settings.callDays);
     pruneTexts(db, now);
+    pruneCompanionTexts(db, now);
     pruneNetwork(db, now, settings.networkDays);
     pruneMobileData(db, now, settings.mobileDataDays);
     // The chat's messages, and what each cost, after 90 days (chat/store.ts).

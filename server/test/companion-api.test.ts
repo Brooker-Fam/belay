@@ -53,7 +53,7 @@ it("keeps pairing codes, credentials and data separate from managed phones", asy
   expect((await read(t, managed.token)).status).toBe(401);
   const res = await read(t, token);
   expect(res.headers.get("cache-control")).toBe("no-store");
-  expect(await res.json()).toEqual({ name: "Harbor", agreement: "", requests: [] });
+  expect(await res.json()).toEqual({ name: "Harbor", agreement: "", requests: [], text_session: null });
 });
 
 it("rejects cancelled, expired and guessed codes with a retry delay", async () => {
@@ -86,7 +86,7 @@ it("keeps replies and agreements within one pairing, sanitizes text, and refuses
   const state = await ask(t, first, message);
   expect(state.status).toBe(200);
   expect(await state.json()).toEqual({
-    name: "Harbor", agreement: "Dinner together",
+    name: "Harbor", agreement: "Dinner together", text_session: null,
     requests: [{ ...message, message: "Five more minutes?", created_at: asked, reply: null, replied_at: null }],
   });
   expect((await ask(t, first, message)).status).toBe(200);
@@ -99,7 +99,7 @@ it("keeps replies and agreements within one pairing, sanitizes text, and refuses
   expect(replyToCompanion(t.db, t.now(), parent.id, companion.id, message.id, "Second reply")).toBe(false);
   expect(pendingCompanionCount(t.db)).toBe(0);
   expect(await (await read(t, first)).json()).toMatchObject({ requests: [{ id: message.id, reply: "After dinner", replied_at: t.now() }] });
-  expect(await (await read(t, second)).json()).toEqual({ name: "Violet", agreement: "", requests: [] });
+  expect(await (await read(t, second)).json()).toEqual({ name: "Violet", agreement: "", requests: [], text_session: null });
   const history = listAudit(t.db, { limit: 50, includeReads: true });
   expect(history.map((event) => event.action)).toEqual(expect.arrayContaining(["companion.paired", "companion.agreement", "companion.replied"]));
   expect(JSON.stringify(history)).not.toMatch(/Five more minutes|After dinner|Dinner together/);
@@ -128,7 +128,7 @@ it("cross-family writes fail, disabled families wait, and revoking access remove
   expect((await ask(t, token, message)).status).toBe(401);
   expect(pendingCompanionCount(t.db)).toBe(0);
   const fresh = await connect(t, parent.id);
-  expect(await (await read(t, fresh)).json()).toEqual({ name: "Harbor", agreement: "", requests: [] });
+  expect(await (await read(t, fresh)).json()).toEqual({ name: "Harbor", agreement: "", requests: [], text_session: null });
   deleteFamily(t.deps.server, t.db.familyId);
   expect((await read(t, fresh)).status).toBe(401);
 });
