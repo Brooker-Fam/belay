@@ -91,7 +91,7 @@ export const ChatProposalCard: FC<{ view: View; proposal: ChatProposal; back: st
 /** What the chat may read: always the phones themselves, and each category the family's Settings let AI apps read. */
 const ALWAYS = "The phones' names, status, problems and rules";
 
-export const ChatConsentCard: FC<{ view: View; model: string; scopes: string[]; again: boolean }> = ({ view, model, scopes, again }) => (
+export const ChatConsentCard: FC<{ view: View; model: string; scopes: string[]; again: boolean; companion?: boolean }> = ({ view, model, scopes, again, companion }) => (
   <div class="card chat-consent">
     <h2>Before you start</h2>
     {again && <Notice kind="warn">What the chat does has changed since you last agreed. Read this again before you go on.</Notice>}
@@ -125,6 +125,7 @@ export const ChatConsentCard: FC<{ view: View; model: string; scopes: string[]; 
     <form method="post" action="/chat/consent">
       <Csrf view={view} />
       <input type="hidden" name="version" value={String(CHAT_CONSENT_VERSION)} />
+      {companion && <input type="hidden" name="guide" value="companion" />}
       <button type="submit">I understand, start the chat</button>
     </form>
   </div>
@@ -222,7 +223,7 @@ export const ChatPage: FC<{
   view: View;
   model: string;
   /** null: the parent hasn't accepted this version of the consent card; `again`: they accepted an earlier one. */
-  consent: { ok: true } | { ok: false; again: boolean; scopes: string[] };
+  consent: { ok: true } | { ok: false; again: boolean; scopes: string[]; companion?: boolean };
   thread: ChatThread | null;
   messages: ChatMessage[];
   threads: ChatThread[];
@@ -243,7 +244,7 @@ export const ChatPage: FC<{
         </p>
         {message && <Notice>{message}</Notice>}
         {error && <Notice kind="error">{error}</Notice>}
-        {!consent.ok && <ChatConsentCard view={view} model={model} scopes={consent.scopes} again={consent.again} />}
+        {!consent.ok && <ChatConsentCard view={view} model={model} scopes={consent.scopes} again={consent.again} companion={consent.companion} />}
         {consent.ok && (
           <>
             <div class="chat-actions">
@@ -281,7 +282,7 @@ export const ChatPage: FC<{
                 </>
               ))}
             </ol>
-            {messages.length === 0 && (
+            {messages.length === 0 && !draft && (
               <Empty title="Try asking" id="chat-empty">
                 <ul class="suggestions">
                   <li>"What new apps are waiting for me?"</li>

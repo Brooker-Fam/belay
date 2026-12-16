@@ -149,7 +149,7 @@ export function chatWebRoutes(deps: Deps, h: ChatWebHelpers): Hono<WebEnv> {
         <ChatPage
           view={view}
           model={chat.model}
-          consent={{ ok: false, again: consentOf(db, parent.id) !== null, scopes: on }}
+          consent={{ ok: false, again: consentOf(db, parent.id) !== null, scopes: on, companion: c.req.query("guide") === "companion" }}
           thread={null}
           messages={[]}
           threads={[]}
@@ -184,7 +184,9 @@ export function chatWebRoutes(deps: Deps, h: ChatWebHelpers): Hono<WebEnv> {
         threads={threads}
         proposals={proposals}
         phones={phonesOf(db, now)}
-        draft={extra.draft}
+        draft={extra.draft ?? (fresh && !thread && c.req.query("guide") === "companion"
+          ? "Help us write a short family agreement for Belay Kids alongside Family Link. Ask me one question at a time about app downloads, bedtime and when to ask for help."
+          : undefined)}
         message={extra.error ? undefined : SAVED[c.req.query("saved") ?? ""]}
         error={extra.error}
       />,
@@ -197,12 +199,13 @@ export function chatWebRoutes(deps: Deps, h: ChatWebHelpers): Hono<WebEnv> {
   app.post("/chat/consent", async (c) => {
     const db = fam(c);
     const parent = parentOf(c);
-    if (first(await c.req.parseBody({ all: true }), "version") !== String(CHAT_CONSENT_VERSION)) {
+    const form = await c.req.parseBody({ all: true });
+    if (first(form, "version") !== String(CHAT_CONSENT_VERSION)) {
       return page(c, { error: "That card was out of date. Read it again, then accept it." }, 400);
     }
     giveConsent(db, deps.now(), parent.id);
     audit(db, deps.now(), { kind: "parent", parentId: parent.id }, "chat.consented", { detail: { version: CHAT_CONSENT_VERSION } });
-    return c.redirect("/chat");
+    return c.redirect(first(form, "guide") === "companion" ? "/chat?new=1&guide=companion" : "/chat");
   });
 
   app.post("/chat/send", async (c) => {

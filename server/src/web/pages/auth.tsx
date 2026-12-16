@@ -220,7 +220,7 @@ export const SignUpPage: FC<{ view: View; offer: SignUpOffer; error?: string; va
       <div class="card">
         <p>
           <strong>{capital(operator)}</strong> hosts this service and stores your family's account and phone records.
-          New phones share a GPS location every 30 minutes, day and night. Belay keeps these readings for seven days by default.
+          Belay Kids with Family Link doesn’t request location. In fully managed mode, new phones share a GPS location every 30 minutes, day and night. Belay keeps these readings for seven days by default.
           You can change the schedule, switch to checks on demand or turn off location in the phone’s <strong>Location and help</strong> settings.
         </p>
         <p>

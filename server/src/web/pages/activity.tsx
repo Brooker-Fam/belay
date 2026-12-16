@@ -94,6 +94,12 @@ function what(e: AuditEntry, tz: string): string {
   // A sign-in with a Google account linked to the parent, not a password (auth/google.ts).
   const google = d.with === "google" ? " with Google" : "";
   switch (e.action) {
+    case "companion.code_created": return "made a Belay Kids pairing code";
+    case "companion.code_cancelled": return "cancelled a Belay Kids pairing code";
+    case "companion.paired": return "paired with Belay Kids";
+    case "companion.agreement": return "updated a Belay Kids agreement";
+    case "companion.replied": return "replied to a Belay Kids request";
+    case "companion.revoked": return "disconnected Belay Kids and deleted its history";
     case "parent.setup":
       return `set up Belay${google}${on ? `, signed in${on}` : ""}`;
     case "parent.signed_in":

@@ -29,6 +29,18 @@ const PAUSE_CHOICES = [
 export const PAUSE_MINUTES: ReadonlySet<string> = new Set(PAUSE_CHOICES.map(([value]) => value).filter((v) => v !== "until"));
 export const MAINTENANCE_HOURS: ReadonlySet<string> = new Set(["1", "4", "24"]);
 
+export function protectionLabel(device: DeviceView, protectedOn: boolean) {
+  if (device.status === "disconnected") return "Disconnected";
+  if (device.problems.some((p) => p.code === "not_device_owner")) return "Management lost";
+  if (device.status === "silent") return "Last status unknown";
+  if (!protectedOn) return "Monitoring only";
+  switch (protectionState(device)) {
+    case "applied": return "Protected";
+    case "waiting": return "Waiting for confirmation";
+    case "problem": return "Check protection";
+  }
+}
+
 /** The rules' version, and whether the phone has them yet. */
 export const RulesStatus: FC<{ view: View; device: DeviceView }> = ({ view, device }) => {
   if (device.policyVersion === 0) return <p class="muted">No rules yet: Belay reports what happens on this phone, and enforces nothing.</p>;
@@ -38,7 +50,9 @@ export const RulesStatus: FC<{ view: View; device: DeviceView }> = ({ view, devi
     <p class="small">
       Rules version {device.policyVersion}
       {device.policyChangedAt !== null && <>, changed {formatAgo(device.policyChangedAt, view.now)}</>}.{" "}
-      {state === "problem" ? (
+      {device.status === "silent" || device.status === "disconnected" ? (
+        <span class="status-line attention">Belay cannot confirm whether these rules are in effect.</span>
+      ) : state === "problem" ? (
         <span class="status-line attention">
           The phone reported a problem with protection. <a href={`/devices/${device.id}`}>Check the phone’s status</a>.
         </span>
@@ -51,6 +65,18 @@ export const RulesStatus: FC<{ view: View; device: DeviceView }> = ({ view, devi
           The phone hasn't taken them yet{device.policyAskedAt !== null && <>; it last asked for rules {formatAgo(device.policyAskedAt, view.now)}</>}.
         </span>
       )}
+    </p>
+  );
+};
+
+const ProtectionSummary: FC<{ view: View; device: DeviceView; since: number }> = ({ view, device, since }) => {
+  const label = protectionLabel(device, true);
+  if (label === "Protected") {
+    return <p><strong>Protection is on</strong>, since <Time ms={since} tz={view.tz} />. Change any piece of it below.</p>;
+  }
+  return (
+    <p>
+      <strong>{label}</strong>. Protection was requested on <Time ms={since} tz={view.tz} />.
     </p>
   );
 };
@@ -103,9 +129,7 @@ export const ProtectionCard: FC<{ view: View; device: DeviceView; rules: Rules; 
     </div>
   ) : (
     <div class="card">
-      <p>
-        <strong>Protection is on</strong>, since <Time ms={rules.protectedAt} tz={view.tz} />. Change any piece of it below.
-      </p>
+      <ProtectionSummary view={view} device={device} since={rules.protectedAt} />
       <p class="muted small">
         Turning it off lets new apps run without asking, unlocks every setting (factory reset and debugging too), and removes the web filter,
         Chrome's settings, a pause and maintenance mode. Apps you blocked stay blocked.

@@ -1,5 +1,7 @@
 /** The kid's requests on every phone, and what AI apps proposed: the two things that wait for a parent. */
 import type { Child, FC, PropsWithChildren } from "hono/jsx";
+import type { Companion } from "../../companion/store.js";
+import { CompanionInbox } from "./companions.js";
 import { TEXTS_NOT_ENFORCED } from "../../family/calls/words.js";
 import { LIMITS, MORE_TIME_CHOICES } from "../../family/policy.js";
 import { changeWords, type Proposal, type ProposalDetail } from "../../family/proposals.js";
@@ -293,6 +295,7 @@ const OpenRequest: FC<{ view: View; request: AppRequestView; showDevice: boolean
 
 export const RequestsPage: FC<{
   view: View;
+  companions: Companion[];
   requests: RequestView[];
   phones: number;
   /** "deviceId package" for the apps the server knows on each phone. */
@@ -306,7 +309,7 @@ export const RequestsPage: FC<{
   contacts: ContactFacts;
   message?: string;
   error?: string;
-}> = ({ view, requests, phones, known, limitName, kidNumber, where, contacts, message, error }) => {
+}> = ({ view, requests, phones, companions, known, limitName, kidNumber, where, contacts, message, error }) => {
   const help = requests.filter(needsHelp);
   const open = requests.filter((r) => r.kind === "app" ? r.appRevision !== null : r.kind !== "help" && (r.status === "pending" || r.status === "talk"));
   const answered = requests.filter((r) => r.kind === "app" ? r.appRevision === null : !needsHelp(r) && (r.status === "approved" || r.status === "declined" || r.status === "withdrawn"));
@@ -317,10 +320,7 @@ export const RequestsPage: FC<{
   return (
     <Layout view={view} title="Requests">
       <h1>Requests</h1>
-      <p class="muted">
-        What the kid asked for from Belay's screen on their phone: help, a talk, apps, more time, contacts, and what they think of the family
-        agreement. They see your answer, and your note, there.
-      </p>
+      <p class="muted">Your child sees your reply in Belay.</p>
       {message && <Notice>{message}</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
       {help.length > 0 && (
@@ -331,7 +331,8 @@ export const RequestsPage: FC<{
           ))}
         </section>
       )}
-      {open.length === 0 && help.length === 0 && <Empty title="Nothing is waiting for you." />}
+      <CompanionInbox view={view} phones={companions} back="requests" />
+      {open.length === 0 && help.length === 0 && !companions.some((p) => p.pending > 0) && <Empty title="Nothing is waiting for you." />}
       {open.length > 0 && (
         <section id="waiting">
           <h2 class="bl-eyebrow">Waiting for you</h2>

@@ -1,5 +1,9 @@
 # Start here
 
+**Already using Family Link?** Keep it and use the [Belay Kids preview](companion.md)
+for requests, replies and a family agreement. Skip the reset. The steps below
+apply to fully managed phones.
+
 This guide walks you through setting up your kid’s Android phone, changing the rules as they grow,
 and eventually handing it over. You'll type a few commands, copied from here,
 but you don't need to know adb (Android's tool for computers), Docker or servers. Each step
@@ -117,7 +121,7 @@ Claude what was installed this week, and see what the rest of this guide sets up
 ## 2. Before you start
 
 **Does your kid need their own Google Play library or Family Link approvals?** If so,
-keep Family Link and set up their account on a phone without Belay. Signing in to Play
+keep Family Link and use the [companion instructions](companion.md). Signing in to Play
 started [a supervision loop](pixel.md#which-google-account) on a Pixel 7a managed by Belay.
 
 ### The phone

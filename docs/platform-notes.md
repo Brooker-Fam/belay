@@ -315,8 +315,22 @@ assignment throws, Settings returns a cancellation. This fits the loop we saw. W
 observe the underlying exception or establish that every version of Family Link requires
 profile ownership.
 
-See [Which Google account](pixel.md#which-google-account) for how to exit the loop and
-the separate, parent-owned account plan (A2).
+After the debug device owner was released and the managed app removed, supervised
+sign-in completed on the Pixel without a reset. See [Which Google account](pixel.md#which-google-account).
+
+#### Belay Kids companion
+
+**Android 16 emulator, 2026-12-15.** We paired the [companion](companion.md), sent
+a request, received a reply and agreement, and opened Google Play at its sign-in
+screen. Android reported no owners. This test didn't sign in or verify supervised
+downloads. Physical testing of this app remains open.
+
+The app launches the Play package with a launcher intent. The help shortcut uses
+[Android's dial intent](https://developer.android.com/reference/android/content/Intent#ACTION_DIAL)
+to open the dialer without making a call. See the Android 17
+[Intent source](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-17.0.0_r1/core/java/android/content/Intent.java).
+Both paths handle unavailable apps. The token and optional pending send use Android's
+[no-backup directory](https://developer.android.com/reference/android/content/Context#getNoBackupFilesDir()).
 
 ### A2. A parent-owned regular Google account with Play on a fully managed phone
 

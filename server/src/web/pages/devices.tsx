@@ -1,3 +1,5 @@
+import type { Companion, pendingCompanionCodes } from "../../companion/store.js";
+import { CompanionSummary } from "./companions.js";
 import type { Child, FC } from "hono/jsx";
 import type { PendingCode } from "../../device/enroll.js";
 import type { AgentFile } from "../../family/agent.js";
@@ -23,6 +25,7 @@ import {
   SupportCard,
   WebCard,
   decidedByWords,
+  protectionLabel,
 } from "./rules.js";
 import { OtherUsersCard, RecoveryCard, UpdateCard } from "./belay.js";
 import { ChangeLine } from "./timeline.js";
@@ -218,12 +221,13 @@ const andList = (items: string[]): string => (items.length <= 2 ? items.join(" a
  * the menu's badges show), and apps to review on each phone. Each row is a link to where it's
  * done; with nothing waiting, there's no list.
  */
-const WaitingForYou: FC<{ view: View; devices: DeviceSummary[] }> = ({ view, devices }) => {
+const WaitingForYou: FC<{ view: View; devices: DeviceSummary[]; companions: Companion[] }> = ({ view, devices, companions }) => {
   const rows: { href: string; icon: IconName; what: string; from: string }[] = [];
   const requests = view.waiting?.requests ?? 0;
   const proposals = view.waiting?.proposals ?? 0;
   if (requests > 0) {
     const phones = devices.filter((d) => d.requests > 0).map((d) => d.device.name);
+    phones.push(...companions.filter(p => p.pending > 0).map(p => p.name + " (Belay Kids)"));
     rows.push({ href: "/requests", icon: "inbox", what: requests === 1 ? "1 request" : `${requests} requests`, from: phones.length ? `from ${andList(phones)}` : "from the kid" });
   }
   if (proposals > 0) {
@@ -255,6 +259,11 @@ const WaitingForYou: FC<{ view: View; devices: DeviceSummary[] }> = ({ view, dev
   );
 };
 
+const ProtectionBadge: FC<{ device: DeviceView; on: boolean }> = ({ device, on }) => {
+  const label = protectionLabel(device, on);
+  return <span class={label === "Protected" ? "chip protected" : "chip"}>{label}</span>;
+};
+
 /** A phone's card: its name (the link to its page, though the whole card can be tapped), its state, and anything wrong. */
 const PhoneCard: FC<{ view: View; phone: DeviceSummary }> = ({ view, phone: { device, userApps, protectedOn } }) => (
   <div class="card phone-card">
@@ -277,7 +286,7 @@ const PhoneCard: FC<{ view: View; phone: DeviceSummary }> = ({ view, phone: { de
       <StatusBadge status={device.status} /> <span class="small muted">Last heard from {device.lastSeenAt ? formatAgo(device.lastSeenAt, view.now) : "never"}</span>
     </p>
     <p class="small">
-      {userApps} apps <span class={protectedOn ? "chip protected" : "chip"}>{protectedOn ? "Protected" : "Monitoring only"}</span>
+      Managed · {userApps} apps <ProtectionBadge device={device} on={protectedOn} />
     </p>
     <Problems problems={device.problems.filter((p) => p.code !== "disconnected")} />
   </div>
@@ -286,7 +295,7 @@ const PhoneCard: FC<{ view: View; phone: DeviceSummary }> = ({ view, phone: { de
 /** No phone, no code waiting, and Getting started hidden: a bare wall, and the way to the first phone. */
 const NoPhones: FC = () => (
   <Empty title="No phones yet.">
-    <p>Add the kid's phone to start. Setting it up takes a computer, a USB cable and a freshly reset phone, once.</p>
+    <p>Choose Belay Kids for Family Link or set up a fully managed phone.</p>
     <a class="button" href="/add">
       Add a phone
     </a>
@@ -298,10 +307,12 @@ const NoPhones: FC = () => (
  * phones, then Getting started while this parent has it (web/pages/start.tsx: for a new family,
  * all there is), then the server's health.
  */
-export const DevicesPage: FC<{ view: View; devices: DeviceSummary[]; pending: PendingCode[]; server?: Child; help?: Child; start?: Child }> = ({
+export const DevicesPage: FC<{ view: View; devices: DeviceSummary[]; pending: PendingCode[]; companions: Companion[]; pairing: ReturnType<typeof pendingCompanionCodes>; server?: Child; help?: Child; start?: Child }> = ({
   view,
   devices,
   pending,
+  companions,
+  pairing,
   server,
   help,
   start,
@@ -309,8 +320,15 @@ export const DevicesPage: FC<{ view: View; devices: DeviceSummary[]; pending: Pe
   <Layout view={view} title="Phones">
     <h1>Phones</h1>
     {help}
-    <WaitingForYou view={view} devices={devices} />
-    {devices.length === 0 && pending.length === 0 && !start && <NoPhones />}
+    {companions.map((phone) => <CompanionSummary view={view} phone={phone} />)}
+    {pairing.map((code) => (
+      <div class="card">
+        <h2>{code.name}</h2>
+        <p>Waiting for Belay Kids · <a href="/">Refresh</a> · <a href="/companions/new">Manage pairing</a></p>
+      </div>
+    ))}
+    <WaitingForYou view={view} devices={devices} companions={companions} />
+    {devices.length === 0 && pending.length === 0 && !start && companions.length === 0 && pairing.length === 0 && <NoPhones />}
     {(devices.length > 0 || pending.length > 0) && (
       <div class="cards phones">
         {devices.map((phone) => (

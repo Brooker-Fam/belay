@@ -88,7 +88,7 @@ function passphraseState(deps: Deps): { passphrase: "set" | "none" | "unusable";
 export function gettingStarted(deps: Deps, db: DB, parentId: string): GettingStarted {
   const now = deps.now();
   const settings = getSettings(db);
-  const phones = listDevices(db, settings, now).filter((d) => d.revokedAt === null);
+  const phones = listDevices(db, settings, now).filter((d) => d.revokedAt === null && !d.problems.some((p) => p.code === "not_device_owner"));
   const codes = pendingCodes(db, now).map((c) => ({ deviceName: c.deviceName, expiresAt: c.expiresAt }));
   const first = phones[0] ? { id: phones[0].id, name: phones[0].name } : null;
 

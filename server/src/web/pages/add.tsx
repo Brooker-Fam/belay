@@ -10,9 +10,16 @@ export const DOCS = "https://github.com/brooker-fam/belay/blob/main/docs";
 export const AddPage: FC<{ view: View; pending: PendingCode[]; error?: string }> = ({ view, pending, error }) => (
   <Layout view={view} title="Add a phone">
     <h1>Add a phone</h1>
+    <section class="card">
+      <h2 class="in-card">Already using Family Link?</h2>
+      <p>Keep Google Play and the same account. Use Belay Kids for requests, replies and a family agreement. No reset needed.</p>
+      <a class="button" href="/companions/new">Pair Belay Kids</a>
+    </section>
+    <details class="about" open={!!error}><summary>Set up a fully managed phone</summary>
+    <p>Choose this only if you don’t use Family Link. Belay will enforce the rules on this phone.</p>
     <p>
       Belay manages a phone as its <em>device owner</em>, which Android only allows on a phone with no accounts on it. Setting it up takes a computer
-      with a USB cable and about 20 minutes. The full steps for a Pixel are in <a href={`${DOCS}/pixel.md`}>docs/pixel.md</a>.
+      with a USB data cable. The full steps for a Pixel are in <a href={`${DOCS}/pixel.md`}>docs/pixel.md</a>.
     </p>
     <ol class="steps">
       <li>
@@ -47,9 +54,11 @@ export const AddPage: FC<{ view: View; pending: PendingCode[]; error?: string }>
       </div>
       <p class="muted small">The code works once and expires in 30 minutes.</p>
     </form>
+    </details>
     {pending.length > 0 && (
       <>
         <h2>Waiting to enroll</h2>
+        <p>These codes are for fully managed phones only.</p>
         {pending.map((p) => (
           <div class="card row spread">
             <span>

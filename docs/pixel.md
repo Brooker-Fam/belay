@@ -31,8 +31,11 @@ When you factory reset, keep the eSIM: don't tick the option to erase eSIMs.
 
 **Before you reset the phone**, decide which account you need in Google Play. If your kid
 needs their own Play library or Family Link approvals, keep Family Link and use
-[Google's setup](https://support.google.com/families/answer/7158477?hl=en) on a phone
-without Belay. [Why sign-in can get stuck](#which-google-account).
+[Google's setup](https://support.google.com/families/answer/7158477?hl=en). Follow the
+[Belay Kids preview guide](companion.md) and skip the steps below.
+[Why sign-in can get stuck](#which-google-account).
+
+For **fully managed phones without Family Link** only
 
 1. Factory reset: Settings > System > Reset options > Erase all data.
 2. Setup wizard: Wi-Fi, **skip the Google account**, screen lock as you like.
@@ -61,7 +64,10 @@ need to sign in again, confirm you want to quit Google sign-in. If you're alread
 sign-in, you're out of the loop. Leave your kid's account supervised. You can keep testing
 Belay with Play signed out.
 
-Our plan for Play with Belay is a separate Google account you own just for this phone.
+The [Belay Kids companion](companion.md) leaves Family Link in charge. Adding it
+to a phone that Belay already manages won't undo the existing management.
+
+For a fully managed phone without Family Link, the plan is a separate Google account you own just for this phone.
 We haven't verified that setup on a Pixel yet. Your main account would put your mail,
 photos, contacts and passwords on the phone. A separate account has its own Play library
 and doesn't inherit your kid's Family Link approvals.

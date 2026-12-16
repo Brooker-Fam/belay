@@ -67,7 +67,7 @@ const MORE: readonly MenuItem[] = [
 ];
 
 function current(path: string, href: string): boolean {
-  return href === "/" ? path === "/" || path.startsWith("/devices") : path.startsWith(href);
+  return href === "/" ? path === "/" || path.startsWith("/devices") || path.startsWith("/companions") : path.startsWith(href);
 }
 
 const MenuLink: FC<{ view: View; item: MenuItem }> = ({ view, item: [href, label, count, icon] }) => {

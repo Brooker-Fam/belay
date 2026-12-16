@@ -84,7 +84,7 @@ describe("the phone's Rules section", () => {
       web: { private_dns: "family-filter-dns.cleanbrowsing.org" },
     });
     const html = await page(`${at("")}?saved=protected`);
-    expect(html).toContain("Protection is on. The phone gets the new rules within seconds if it&#39;s online.");
+    expect(html).toContain("Protection requested. Check the phone’s status below for confirmation.");
     expect(html).toContain('<span class="chip allowed">Allowed</span>');
     expect(html).toContain("The phone hasn&#39;t taken them yet");
     expect(listAudit(t.db, { limit: 1, includeReads: false })[0]).toMatchObject({ actor: "parent", parentName: "Sam", action: "policy.protected" });

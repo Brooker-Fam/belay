@@ -114,7 +114,7 @@ const EXTRAS = [
   ["filter", "Block adult websites", "Web filtering helps keep known adult sites from loading. You can also block specific sites in Chrome."],
   ["quiet", "See when the phone last connected", "If the battery dies or the phone loses internet access, your dashboard shows when it last checked in."],
   ["key", "Share access with a caregiver", "Give a grandparent or sitter their own sign-in. Choose which phones they can manage, what they can do and when access ends."],
-  ["pin", "See location history", "New phones check their location every 30 minutes. Open Location and help to see recent locations, change the schedule or turn sharing off."],
+  ["pin", "See location history", "In fully managed mode, new phones check their location every 30 minutes. Open Location and help to see recent locations, change the schedule or turn sharing off."],
   ["call", "Manage calls and text alerts", "Choose who can call your kid. You can also get alerts about texts that might need your attention."],
 ] as const;
 
@@ -263,7 +263,9 @@ const Comparison: FC = () => (
 const Setup: FC = () => (
   <section class="ld-sec" id="setup" aria-labelledby="setup-title">
     <h2 id="setup-title">How to set up a phone</h2>
-    <p>Belay has been tested on a simulated Android 17 phone. Physical models haven’t been verified yet. Check the <a href={`${GUIDE}#the-phone`}>phone requirements</a> before you start.</p>
+    <p>Using Family Link? Keep your Google account. Choose Belay Kids in Add a phone for requests and a shared agreement.
+      Family Link handles downloads and screen time. The steps below are for fully managed phones only.</p>
+    <p>We tested fully managed setup on a simulated Android 17 phone. Testing on physical phones is still underway. Check the <a href={`${GUIDE}#the-phone`}>phone requirements</a> before you start.</p>
     <ol class="ld-steps">
       <li>
         <span class="ld-step-hold" aria-hidden="true">

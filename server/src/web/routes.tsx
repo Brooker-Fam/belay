@@ -6,6 +6,8 @@ import { createMiddleware } from "hono/factory";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { HtmlEscapedString } from "hono/utils/html";
 import QRCode from "qrcode";
+import { listCompanions, pendingCompanionCodes, pendingCompanionCount } from "../companion/store.js";
+import { companionWebRoutes } from "./companions.js";
 import { audit } from "../audit.js";
 import { listAudit } from "../audit.js";
 import { GOOGLE_FORM_ACTION, googleAccountOf } from "../auth/google.js";
@@ -191,6 +193,7 @@ const VERSION_SAVED: Record<string, string> = {
 };
 
 const SAVED: Record<string, string> = {
+  companion_reply: "Reply saved for the next sync.",
   settings: "Family settings saved. AI permissions are unchanged.",
   ai_scopes: "AI permissions saved.",
   password: "Password changed. You were signed out on your other browsers.",
@@ -202,8 +205,8 @@ const SAVED: Record<string, string> = {
   push_on: "Notifications are on for this browser.",
   push_off: "Notifications are off for this browser.",
   push_removed: "Removed. That browser gets no more notices.",
-  protected: "Protection is on. The phone gets the new rules within seconds if it's online.",
-  unprotected: "Protection is off. The phone gets the change within seconds if it's online.",
+  protected: "Protection requested. Check the phone’s status below for confirmation.",
+  unprotected: "Requested to turn off protection. Check the phone’s status below for confirmation.",
   new_apps_ask: "New apps now wait for your approval. The apps already on the phone are allowed.",
   new_apps_ask_again: "New apps wait for your approval again. The apps you chose are allowed; the others wait for you below.",
   new_apps_allow: "New apps now run without asking.",
@@ -352,7 +355,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
       now: deps.now(),
       path: c.req.path,
       assets: assets.urls,
-      waiting: session && db ? { requests: pendingRequestCount(db), proposals: pendingProposalCount(db) } : undefined,
+      waiting: session && db ? { requests: pendingRequestCount(db) + pendingCompanionCount(db), proposals: pendingProposalCount(db) } : undefined,
       demo: config.demoBanner && isDemoDatabase(deps.server),
       legal: { privacy: config.privacyUrl, terms: config.termsUrl },
       chat: config.chat !== null,
@@ -719,7 +722,8 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
       protectedOn: getRules(db, device.id).protectedAt !== null,
     }));
     const pending = pendingCodes(db, now).filter((p) => !p.deviceId);
-    // A new family's first page: Getting started, its first step adding the phone.
+    const companions = listCompanions(db);
+    const pairing = pendingCompanionCodes(db, now);
     const start = gettingStarted(deps, db, me(c).parent.id);
     // The server's backups and health are its operator's, shown to their own family only (tenancy.ts),
     // as their notices and the ops pages are: another family's can't act on them.
@@ -727,11 +731,13 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     return render(
       c,
       <DevicesPage
+        companions={companions}
+        pairing={pairing}
         view={view(c)}
         devices={devices}
         pending={pending}
         help={<HelpBanner requests={unseenHelp(db)} showDevice={true} />}
-        start={start.shown ? <GettingStartedCard view={view(c)} start={start} /> : undefined}
+        start={start.shown && ((companions.length === 0 && pairing.length === 0) || start.phone || pending.length > 0) ? <GettingStartedCard view={view(c)} start={start} /> : undefined}
         server={operator ? <ServerCard view={view(c)} health={serverHealth(deps)} /> : undefined}
       />,
     );
@@ -1213,6 +1219,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     return render(
       c,
       <RequestsPage
+        companions={listCompanions(db)}
         view={view(c)}
         requests={recentRequests(db, now, { limit: 200 })}
         phones={phones}
@@ -1757,6 +1764,7 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
   // Phase 13: a phone's Mobile data tab (web/mobiledata.tsx).
   app.route("/", mobileDataWebRoutes(deps, { view, message }));
   // The Phones page's Getting started card: hiding it, and bringing it back (web/start.ts).
+  app.route("/", companionWebRoutes(deps, view));
   app.route("/", startWebRoutes(deps));
   // The chat, with an AI Gateway key; deleting a parent's chat history, always (web/chat.tsx).
   app.route("/", chatWebRoutes(deps, { view, message }));

@@ -109,6 +109,8 @@ describe("Getting started on the Phones page", () => {
     expect(later && hrefs(later)).toEqual([
       `/devices/${phone.deviceId}/calls`,
       `${GUIDE}#calls-with-belay-as-the-phone-app`,
+      `/devices/${phone.deviceId}/texts`,
+      `${GUIDE}#texts-off-by-default`,
       `/devices/${phone.deviceId}/location`,
       `${GUIDE}#location-checks-and-scheduled-sharing`,
       `/devices/${phone.deviceId}#network-logging`,
@@ -123,6 +125,7 @@ describe("Getting started on the Phones page", () => {
     // Each guide link says which part it's about.
     expect(elements(later!).filter((e) => e.tag === "a" && e.attrs.has("aria-label")).map((e) => e.attrs.get("aria-label"))).toEqual([
       "Calls, in the guide",
+      "Texts, in the guide",
       "Location, in the guide",
       "Network logging, in the guide",
       "Mobile data, in the guide",

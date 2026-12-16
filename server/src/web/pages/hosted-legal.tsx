@@ -16,7 +16,12 @@ export const HostedPrivacy: FC = () => (
       account ID, email address and the time you connected it. Google learns that you signed in to belaykids.com.
     </p>
     <p>
-      An enrolled phone reports its installed apps, device health, the rules it received, and your child’s requests, including anything they write.
+      Belay Kids companion stores a phone name, last connection time, family agreement and requests with replies on the family server.
+      It keeps up to 50 open requests and the last 50 answered ones until you disconnect the phone. These records aren’t available to AI tools.
+      It doesn’t read apps, texts, browsing history or location.
+    </p>
+    <p>
+      A fully managed phone reports its installed apps, device health, the rules it received, and your child’s requests, including anything they write.
       Location history starts when a new phone enrolls. Every 30 minutes, day and night, the phone tries to get a GPS reading for your family
       and sends it to this server. The default retention for scheduled readings is seven days. Your child can see the schedule on their phone.
       Under <strong>Location and help</strong>, you can limit sharing to certain hours in the phone’s time zone, switch to checks on demand, or turn

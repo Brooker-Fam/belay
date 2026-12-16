@@ -117,7 +117,7 @@ const StepItem: FC<{ view: View; step: StartStep }> = ({ view, step }) => {
           state={step.state}
           why={
             <>
-              Belay manages the phone as its device owner. Setting it up takes a computer, a USB cable and a freshly reset phone, once:{" "}
+              Already using Family Link? Pair Belay Kids without a reset. Only fully managed phones need a fresh start.{" "}
               <a href={`${GUIDE}#4-get-belay-onto-the-phone`}>Get Belay onto the phone, in the guide</a>.
             </>
           }
@@ -260,6 +260,7 @@ const StepItem: FC<{ view: View; step: StartStep }> = ({ view, step }) => {
 /** Per-feature settings and guide sections, with links to the first phone for its own settings. */
 const LATER: { name: string; what: string; page: (phone: StartPhone | null) => string | null; guide: string }[] = [
   { name: "Calls", what: "who can call the kid and whom they can call, and quiet times at bedtime and school.", page: (p) => p && `/devices/${p.id}/calls`, guide: "calls-with-belay-as-the-phone-app" },
+  { name: "Texts", what: "choose alerts and see what stays private.", page: (p) => p && `/devices/${p.id}/texts`, guide: "texts-off-by-default" },
   { name: "Location", what: "new phones share GPS readings every 30 minutes, day and night. Change the schedule or turn it off here.", page: (p) => p && `/devices/${p.id}/location`, guide: "location-checks-and-scheduled-sharing" },
   { name: "Network logging", what: "which websites and online services its apps look up, by name.", page: (p) => p && `/devices/${p.id}#network-logging`, guide: "network-logging-off-by-default" },
   { name: "Mobile data", what: "apps kept to Wi-Fi, and how much mobile data each app uses.", page: (p) => p && `/devices/${p.id}/mobile-data`, guide: "mobile-data-off-by-default" },
@@ -274,11 +275,34 @@ function laterWhere(start: GettingStarted): string {
   return phones > 1 ? ` A phone's own parts link to ${start.phone.name}'s pages: each phone has its own.` : "";
 }
 
+const NextStep: FC<{ start: GettingStarted }> = ({ start }) => {
+  const first = start.steps.find(s => s.id === "phone");
+  if (first?.state === "waiting") return <p>Waiting for the phone to pair. <a href="/add">Check the code</a></p>;
+  if (!start.phone) return (
+    <>
+      <p>Use Belay Kids with Family Link, or let Belay manage an Android phone.</p>
+      <a class="button" href="/add">Add a phone</a>
+    </>
+  );
+  const setup = start.steps.find(s => s.id === "rules")?.phones.find(p => p.rules === "none");
+  if (setup) return (
+    <p><a href={`/devices/${setup.id}#rules`}>Review protection for {setup.name}</a> to start app approval and web filtering.</p>
+  );
+  if (start.steps.some(s => s.id === "notifications" && s.state !== "done")) {
+    return <p><a href="/settings#notifications">Set up notifications</a> so you hear when your child needs help.</p>;
+  }
+  return null;
+};
+
 export const GettingStartedCard: FC<{ view: View; start: GettingStarted }> = ({ view, start }) => (
   <section class="card start" id="start" aria-labelledby="start-title">
     <h2 id="start-title" class="in-card">
       Getting started
     </h2>
+    <NextStep start={start} />
+    {view.chat && <p><a href="/chat">Ask Belay chat</a></p>}
+    <details class="about">
+    <summary>Full setup checklist</summary>
     <p>
       Setting Belay up, step by step: {progress(start.essential)}. Each tick comes from what the server sees, and this card hides itself once the
       essential ones are done. <a href={GUIDE}>The whole path, in the guide</a>.
@@ -303,6 +327,7 @@ export const GettingStartedCard: FC<{ view: View; start: GettingStarted }> = ({ 
         );
       })}
     </ul>
+    </details>
     <form method="post" action="/start/hide" class="row">
       <Csrf view={view} />
       <button type="submit" class="quiet">

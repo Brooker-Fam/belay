@@ -3,6 +3,22 @@
 Belay is built so a parent can see what they need to keep a first phone safe, the kid
 knows exactly what that is, and nobody else sees any of it.
 
+## Belay Kids companion
+
+The [companion](companion.md) shares the phone name, last sync, family agreement
+and the requests and replies sent inside Belay Kids. The server holds at most 50
+open and the last 50 answered requests per phone. Disconnecting revokes the token
+and deletes that phone's agreement and requests from the live database. Audit
+events and existing backups have their own retention. The app keeps its server
+address, token and any pending send in private storage excluded from backup.
+
+Companion records aren't exposed to AI tools. A parent can choose to type information
+into chat after consent. Help alerts can reach a subscribed parent's browser without
+the child's message text.
+
+The companion uses no device administrator and collects no location, apps, texts,
+calls, searches or usage. The sections below describe the fully managed app.
+
 ## What the phone collects (Phase 1)
 
 Only these two kinds of data, the same two the kid sees on the phone under "What your

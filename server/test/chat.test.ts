@@ -416,6 +416,20 @@ describe("each model call", () => {
 // ── Consent ─────────────────────────────────────────────────────────────
 
 describe("consent", () => {
+  it("keeps the companion agreement draft across consent without sending it", async () => {
+    const { t, me } = await family({ consent: false });
+    const link = "/chat?new=1&guide=companion";
+    const html = await (await get(t, link, me.cookie)).text();
+    expect(html).toContain('name="guide" value="companion"');
+    const accepted = await postForm(t, "/chat/consent", {
+      _csrf: me.csrf, version: String(CHAT_CONSENT_VERSION), guide: "companion",
+    }, { cookie: me.cookie });
+    expect(accepted.headers.get("location")).toBe(link);
+    const draft = await (await get(t, link, me.cookie)).text();
+    expect(draft).toContain("Help us write a short family agreement");
+    expect(draft).not.toContain("What new apps are waiting");
+    expect(listThreads(t.db, me.parent.id)).toEqual([]);
+  });
   it("comes first: what's sent, to whom, what it may read, what it isn't, 911 and 988; no message without it", async () => {
     const { t, gateway, me } = await family({ consent: false, steps: [{ text: "Hello Robin." }] });
     const html = await (await get(t, "/chat", me.cookie)).text();
