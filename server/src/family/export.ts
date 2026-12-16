@@ -122,6 +122,12 @@ export const EXPORT: Readonly<Record<string, TableExport>> = {
   commands: {
     columns: ["id", "device_id", "kind", "issued_at", "expires_at", "issued_by", "client_name", "result", "result_at", "problem", "reported_at", "replaced_at", "caregiver_id", "caregiver_name"],
   },
+  companion_codes: { leftOut: "Single-use codes for linking a companion and their checks." },
+  companion_requests: { columns: ["companion_id", "id", "kind", "message", "created_at", "reply", "replied_at"] },
+  companions: {
+    columns: ["id", "name", "last_sync", "agreement"],
+    without: { token_hash: "The check of the token that lets a companion in." },
+  },
   contact_numbers: { columns: ["device_id", "contact_id", "number", "position"] },
   contacts: { columns: ["device_id", "id", "name", "calls", "texts", "parent", "request_id", "created_at", "updated_at"] },
   devices: {

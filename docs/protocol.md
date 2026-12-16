@@ -4,6 +4,32 @@ The contract between the agent on the phone and the family's server. The agent's
 in `android/core/src/main/kotlin/family/brooker/belay/core/Protocol.kt`, the server's Zod
 schemas in `server/src/device/schemas.ts`. Change all three together.
 
+## Belay Kids companion
+
+The [companion](companion.md) has its own credentials. It never uses managed enrollment,
+inventory or policy. Use HTTPS, JSON, a 4096-byte request body limit and no caching.
+All three endpoints return HTTP 200 on success.
+
+| Endpoint | Input | Response |
+| --- | --- | --- |
+| `POST /api/v1/companion/pair` | `{"code":"…"}` from a one-use parent code, valid for 30 minutes. Omit Authorization. | `{"token":"…"}` |
+| `GET /api/v1/companion/state` | Companion bearer token | State |
+| `POST /api/v1/companion/requests` | Companion bearer token and JSON with `id` (UUID), `kind` and `message` | State |
+
+Kinds are `help`, `talk`, `time`, `app` and `agreement`. Only help and talk can have
+an empty message. Limit messages and replies to 500 characters and the agreement to
+2000. State contains `name`, `agreement` and a `requests` array, newest first. Each
+item contains the three input fields and `created_at`, `reply` and `replied_at`.
+Times are UTC milliseconds. Both reply fields are null until the parent replies.
+
+Retry a send with the same UUID and content. A retained duplicate succeeds without
+creating another request or alert. Reusing the ID for different content returns
+409 `request_conflict`. At most 50 unanswered and 50 answered requests are retained.
+The final open slot is reserved for help if none is pending. A full queue returns
+409 `request_limit`. Errors use `{"error":"…"}`. Invalid codes or bodies return 400,
+invalid credentials 401, oversized bodies 413, rate limits 429 and a disabled family
+503. Respect `Retry-After` on 429 and 503. Disconnect revokes access.
+
 ## Conventions
 
 - `https://<server>/api/v1/...`, JSON both ways (`Content-Type: application/json`).

@@ -756,3 +756,25 @@ fun AppChange.toWire(record: PackageRecord? = null): WireEvent = WireEvent(
     },
     app = if (kind == ChangeKind.REMOVED) null else record?.takeIf { it.packageName == packageName }?.toWire(),
 )
+
+@Serializable
+data class CompanionPair(val code: String)
+
+@Serializable
+data class CompanionToken(val token: String)
+
+@Serializable
+data class CompanionDraft(val id: String, val kind: String, val message: String)
+
+@Serializable
+data class CompanionRequest(
+    val id: String,
+    val kind: String,
+    val message: String,
+    @SerialName("created_at") val createdAt: Long,
+    val reply: String?,
+    @SerialName("replied_at") val repliedAt: Long?,
+)
+
+@Serializable
+data class CompanionState(val name: String, val agreement: String, val requests: List<CompanionRequest>)

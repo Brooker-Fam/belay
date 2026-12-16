@@ -39,6 +39,7 @@ jobs:
         # repository); any other failure fails the job at once.
         run: |
           tasks=(:core:test :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:lintDebug :app:lintRelease
+            :companion:assembleDebug :companion:assembleRelease :companion:lintDebug :companion:lintRelease
             :fixture:assembleV1Debug :fixture:assembleV2Debug)
           if ! ./gradlew --stacktrace "${tasks[@]}" 2>&1 | tee "$RUNNER_TEMP/build.log"; then
             if grep -qiE "could not resolve|could not get|could not download|connection reset|read timed out" "$RUNNER_TEMP/build.log"; then
@@ -52,6 +53,7 @@ jobs:
         run: |
           mkdir -p apks
           cp android/app/build/outputs/apk/debug/app-debug.apk apks/
+          cp android/companion/build/outputs/apk/debug/companion-debug.apk apks/
           cp android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk apks/
           cp android/fixture/build/outputs/apk/v1/debug/fixture-v1-debug.apk apks/
           cp android/fixture/build/outputs/apk/v2/debug/fixture-v2-debug.apk apks/

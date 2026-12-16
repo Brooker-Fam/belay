@@ -142,6 +142,8 @@ export const familyOf = {
   session: (server: ServerDb, cookie: string | null | undefined) => (usable(cookie) ? lookup(server, "sessions", "id_hash", sha256(cookie)) : null),
   /** A phone's device token (a disconnected phone's is gone). */
   phone: (server: ServerDb, token: string | null | undefined) => (usable(token) ? lookup(server, "devices", "token_hash", sha256(token)) : null),
+  companionToken: (server: ServerDb, token: string | null | undefined) => (usable(token) ? lookup(server, "companions", "token_hash", sha256(token)) : null),
+  companionCode: (server: ServerDb, code: string) => lookup(server, "companion_codes", "code_hash", sha256(code)),
   /** An AI app's access, refresh or personal access token. */
   accessToken: (server: ServerDb, token: string | null | undefined) => (usable(token) ? lookup(server, "access_tokens", "token_hash", sha256(token)) : null),
   /** An OAuth authorization code. */

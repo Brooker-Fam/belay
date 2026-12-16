@@ -262,6 +262,7 @@ export interface Notice {
     | "/"
     | "/requests"
     | "/requests#help"
+    | "/requests#companion-help"
     | `/requests#request-${string}`
     | "/proposals"
     | "/settings"

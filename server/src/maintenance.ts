@@ -110,6 +110,7 @@ function deleteExpired(db: DB, now: number): void {
     db.prepare("DELETE FROM sessions WHERE sessions.family_id = @family AND expires_at <= ?").run(now);
     db.prepare("DELETE FROM oauth_codes WHERE oauth_codes.family_id = @family AND expires_at <= ?").run(now - DAY);
     db.prepare("DELETE FROM access_tokens WHERE access_tokens.family_id = @family AND expires_at IS NOT NULL AND expires_at <= ?").run(now);
+    db.prepare("DELETE FROM companion_codes WHERE family_id = @family AND expires_at <= ?").run(now);
     db.prepare("DELETE FROM enrollment_codes WHERE enrollment_codes.family_id = @family AND expires_at <= ? AND (used_at IS NULL OR used_at <= ?)").run(now - 7 * DAY, now - 7 * DAY);
     db.prepare("DELETE FROM invites WHERE invites.family_id = @family AND expires_at <= ?").run(now - 7 * DAY);
     db.prepare("DELETE FROM caregiver_sessions WHERE caregiver_sessions.family_id = @family AND expires_at <= ?").run(now);

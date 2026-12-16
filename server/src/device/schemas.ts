@@ -3,6 +3,15 @@
  * an unknown field is an error, not silence. Optional fields may be omitted or null.
  */
 import { z } from "zod";
+import { cleanText } from "../text.js";
+
+export const CompanionPair = z.strictObject({ code: z.string().min(1).max(32) });
+export const CompanionRequestInput = z.strictObject({
+  id: z.uuid(),
+  kind: z.enum(["talk", "help", "app", "time", "agreement"]),
+  message: z.string().max(500).transform((s) => cleanText(s, 500)),
+}).refine((r) => r.message !== "" || r.kind === "help" || r.kind === "talk", "Write a message.");
+export type CompanionRequestInput = z.infer<typeof CompanionRequestInput>;
 
 export const LIMITS = {
   enrollBytes: 16 * 1024,
