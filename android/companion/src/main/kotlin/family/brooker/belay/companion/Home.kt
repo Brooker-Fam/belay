@@ -33,7 +33,8 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-internal fun Home(model: CompanionModel, openPlay: () -> Unit, onAsk: (String) -> Unit) {
+internal fun Home(model: CompanionModel, openPlay: () -> Unit, openSupport: () -> Unit, onAsk: (String) -> Unit) {
+    val askPermission = rememberTextApproval(model)
     val state = model.state
     val pending = model.pending
     LazyColumn(
@@ -70,6 +71,8 @@ internal fun Home(model: CompanionModel, openPlay: () -> Unit, onAsk: (String) -
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 54.dp),
             ) { Text(stringResource(R.string.help), color = BelayTheme.colors.danger) }
         }
+        if (model.showSupport) item { SupportCard(openSupport) }
+        if (model.textSession != null || model.textsActive) item { TextControls(model, askPermission) }
         if (pending != null) item { Retry(model) }
         item {
             FlowRow(horizontalArrangement = Arrangement.Center) {

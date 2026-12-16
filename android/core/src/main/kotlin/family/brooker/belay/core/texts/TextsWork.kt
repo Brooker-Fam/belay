@@ -296,7 +296,7 @@ object TextsWork {
      * The cursor after looking at [taken] (this store's, in id order): past the highest id looked at,
      * with the ids below it that weren't there, or weren't ready ([notReady]), as gaps for a day.
      */
-    private fun advance(cursor: TextCursor, taken: List<TextRow>, notReady: List<TextRow>, now: Long): TextCursor {
+    internal fun advance(cursor: TextCursor, taken: List<TextRow>, notReady: List<TextRow>, now: Long): TextCursor {
         if (taken.isEmpty()) return cursor.copy(gaps = cursor.gaps.filter { now - it.since in 0 until GAP_MS })
         val done = taken.filter { row -> notReady.none { it.store == row.store && it.id == row.id } }.map { it.id }.toSet()
         val waiting = notReady.filter { it.store == taken.first().store }.map { it.id }.toSet()

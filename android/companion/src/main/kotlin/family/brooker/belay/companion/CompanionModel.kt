@@ -1,29 +1,50 @@
 package family.brooker.belay.companion
 
 import android.app.Application
-import android.util.AtomicFile
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.util.writeBytes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import family.brooker.belay.core.CompanionDraft
 import family.brooker.belay.core.CompanionRules
 import family.brooker.belay.core.CompanionState
+import family.brooker.belay.core.texts.TextsWork
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 @Serializable
 internal class Link(val server: String, val token: String, val pending: CompanionDraft? = null)
 
 internal class CompanionModel(application: Application) : AndroidViewModel(application) {
-    private val file = AtomicFile(application.noBackupFilesDir.resolve("companion.json"))
+    private val monitor = TextMonitor.get(application)
+    val textSession get() = state?.textSession
+    val textsActive get() = monitor.current?.active == true
+    val textProblem get() = monitor.current?.status in setOf("permission_needed", "unavailable")
+    val showSupport get() = TextsWork.card988Showing(monitor.current?.cursor, System.currentTimeMillis())
+
+    fun startTexts(session: String) {
+        if (session != textSession || textsActive) return
+        val before = monitor.current
+        viewModelScope.launch {
+            val selection = withContext(Dispatchers.IO) { monitor.baseline(session) }
+            if (session == textSession && monitor.current === before) monitor.choose(selection)
+        }
+    }
+
+    fun stopTexts() {
+        val session = monitor.current?.session ?: textSession ?: return
+        monitor.choose(TextCheck(session, "paused"))
+    }
+
+    fun permissionDenied(session: String) {
+        if (session == textSession) monitor.choose(TextCheck(session, "permission_needed"))
+    }
+
     private var link by mutableStateOf<Link?>(null)
     val origin get() = link?.server
     val pending get() = link?.pending
@@ -41,7 +62,7 @@ internal class CompanionModel(application: Application) : AndroidViewModel(appli
     fun refresh() = runRequest {
         if (!ready) {
             link = withContext(Dispatchers.IO) {
-                if (!file.baseFile.exists()) null else Json.decodeFromString<Link>(file.readFully().decodeToString())
+                LinkStorage.read(getApplication())
             }
             ready = true
         }
@@ -94,11 +115,12 @@ internal class CompanionModel(application: Application) : AndroidViewModel(appli
 
     private fun update(result: CompanionState) {
         state = result
+        monitor.reconcile(result.textSession)
         checkedAt = System.currentTimeMillis()
     }
 
     private suspend fun save(next: Link) {
-        withContext(Dispatchers.IO) { file.writeBytes(Json.encodeToString(next).encodeToByteArray()) }
+        withContext(Dispatchers.IO) { LinkStorage.save(getApplication(), next) }
         link = next
     }
 
@@ -116,7 +138,8 @@ internal class CompanionModel(application: Application) : AndroidViewModel(appli
                         link = null
                         checkedAt = null
                         state = null
-                        withContext(Dispatchers.IO) { file.delete() }
+                        monitor.reconcile(null)
+                        withContext(Dispatchers.IO) { LinkStorage.clear(getApplication()) }
                         R.string.revoked
                     }
                     409 -> if (failure.reason == "request_limit") R.string.full else R.string.conflict

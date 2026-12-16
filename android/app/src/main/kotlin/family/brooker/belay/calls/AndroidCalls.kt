@@ -4,8 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.CallLog
-import android.telephony.PhoneNumberUtils
-import android.telephony.TelephonyManager
 import android.util.Log
 import family.brooker.belay.Agent
 import family.brooker.belay.core.calls.AndroidLogCall
@@ -13,7 +11,6 @@ import family.brooker.belay.core.calls.EmergencyNumbers
 import family.brooker.belay.core.calls.PhoneNumbers
 import family.brooker.belay.core.calls.WireCallDirection
 import family.brooker.belay.core.calls.WireCallOutcome
-import java.util.Locale
 
 /**
  * What Belay reads from Android about calls, for core's rules (docs/platform-notes.md T2, T3, T7):
@@ -30,45 +27,9 @@ import java.util.Locale
  *   core's CallRecords.whileLocked).
  */
 object AndroidCalls {
-    /** Android's emergency numbers, and its E.164 formatter with the phone's country, for core's rules. */
-    fun emergencyNumbers(context: Context): EmergencyNumbers {
-        val app = context.applicationContext
-        val telephony = app.getSystemService(TelephonyManager::class.java)
-        return object : EmergencyNumbers {
-            override fun isEmergency(number: String): Boolean? {
-                if (telephony == null) return null
-                return try {
-                    telephony.isEmergencyNumber(number)
-                } catch (e: RuntimeException) {
-                    // IllegalStateException while telephony restarts, UnsupportedOperationException without it.
-                    null
-                }
-            }
+    fun emergencyNumbers(context: Context): EmergencyNumbers = AndroidNumbers.emergencyNumbers(context)
 
-            override fun e164(number: String): String? = PhoneNumbers.e164(number) ?: formatE164(app, number)
-        }
-    }
-
-    /** [dialable] (national) in E.164 by Android's own formatter with the phone's country; null when it can't. */
-    private fun formatE164(context: Context, dialable: String): String? {
-        val country = country(context) ?: return null
-        val formatted = try {
-            PhoneNumberUtils.formatNumberToE164(dialable, country)
-        } catch (e: RuntimeException) {
-            null
-        }
-        return formatted?.takeIf(PhoneNumbers::isE164)
-    }
-
-    /** The phone's country for numbers written nationally (ISO 3166, upper case): the network's, else the SIM's. */
-    fun country(context: Context): String? = try {
-        val telephony = context.getSystemService(TelephonyManager::class.java)
-        listOfNotNull(telephony?.networkCountryIso, telephony?.simCountryIso)
-            .map { it.trim().uppercase(Locale.ROOT) }
-            .firstOrNull { it.length == 2 }
-    } catch (e: RuntimeException) {
-        null
-    }
+    fun country(context: Context): String? = AndroidNumbers.country(context)
 
     /**
      * [raw] as Belay compares it (core's PhoneNumbers.key), in E.164 when Android can make it so. An

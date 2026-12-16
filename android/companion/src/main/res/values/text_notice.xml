@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="text_notice_channel">Text safety checks</string>
+    <string name="text_notice_title">Belay Kids text alerts are on</string>
+    <string name="text_notice_body">Your parent can see possible risks, direction and time. Tap to review or stop.</string>
+</resources>

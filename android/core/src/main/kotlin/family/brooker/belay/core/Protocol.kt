@@ -15,6 +15,8 @@ import family.brooker.belay.core.screentime.WireNetworkLogStatus
 import family.brooker.belay.core.screentime.WireScreenTime
 import family.brooker.belay.core.screentime.WireScreenTimeStatus
 import family.brooker.belay.core.screentime.WireStage
+import family.brooker.belay.core.texts.WireTextCategory
+import family.brooker.belay.core.texts.WireTextDirection
 import family.brooker.belay.core.texts.WireTexts
 import family.brooker.belay.core.texts.WireTextsStatus
 import kotlinx.serialization.SerialName
@@ -777,4 +779,18 @@ data class CompanionRequest(
 )
 
 @Serializable
-data class CompanionState(val name: String, val agreement: String, val requests: List<CompanionRequest>)
+data class CompanionState(
+    val name: String,
+    val agreement: String,
+    val requests: List<CompanionRequest>,
+    @SerialName("text_session") val textSession: String? = null,
+)
+
+@Serializable
+data class CompanionTextAlert(val id: String, val category: WireTextCategory, val direction: WireTextDirection, val at: Long)
+
+@Serializable
+data class CompanionTextReport(val session: String, val status: String, val alerts: List<CompanionTextAlert>)
+
+@Serializable
+data class CompanionTextReceipt(val ok: Boolean)

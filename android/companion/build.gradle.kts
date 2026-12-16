@@ -15,12 +15,18 @@ abstract class BrandFiles : Sync() {
 
 androidComponents.onVariants { variant ->
     val theme = tasks.register<BrandFiles>("shareTheme${variant.name}") {
-        from("../app/src/main/kotlin") { include("family/brooker/belay/ui/Theme.kt") }
+        from("../app/src/main/kotlin") {
+            include(
+                "family/brooker/belay/ui/Theme.kt",
+                "family/brooker/belay/texts/TextsReader.kt",
+                "family/brooker/belay/calls/AndroidNumbers.kt",
+            )
+        }
     }
     val icons = tasks.register<BrandFiles>("shareIcons${variant.name}") {
         from("../app/src/main/res") {
             include(
-                "drawable/ic_launcher_*.xml", "mipmap-anydpi/ic_launcher.xml", "drawable/art_holds.xml",
+                "drawable/ic_notification.xml", "drawable/ic_launcher_*.xml", "mipmap-anydpi/ic_launcher.xml", "drawable/art_holds.xml",
                 "values*/colors.xml", "values*/themes.xml", "xml/data_extraction_rules.xml",
             )
         }
@@ -37,8 +43,8 @@ android {
         applicationId = "family.brooker.belay.companion"
         minSdk = 31
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     buildFeatures {
@@ -63,4 +69,5 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
+    implementation(libs.androidx.work.runtime)
 }

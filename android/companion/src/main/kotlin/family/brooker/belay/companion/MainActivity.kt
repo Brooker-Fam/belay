@@ -2,6 +2,7 @@ package family.brooker.belay.companion
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -70,7 +71,7 @@ class MainActivity : ComponentActivity() {
                         when {
                             !model.ready -> Loading(model)
                             model.origin == null -> Pair(model)
-                            else -> Paired(model, ::openPlay, ::openPhone)
+                            else -> Paired(model, ::openPlay, ::openPhone, ::openSupport)
                         }
                     }
                 }
@@ -89,6 +90,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openPhone() = open(Intent(Intent.ACTION_DIAL), R.string.no_phone)
+
+    private fun openSupport() = open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", "988", null)), R.string.no_phone)
 
     private fun open(intent: Intent, error: Int) {
         try {
@@ -166,11 +169,11 @@ private fun Pair(model: CompanionModel) {
 }
 
 @Composable
-private fun Paired(model: CompanionModel, openPlay: () -> Unit, openPhone: () -> Unit) {
+private fun Paired(model: CompanionModel, openPlay: () -> Unit, openPhone: () -> Unit, openSupport: () -> Unit) {
     var form by rememberSaveable { mutableStateOf<String?>(null) }
     val kind = form
     if (kind == null) {
-        Home(model, openPlay, onAsk = { form = it })
+        Home(model, openPlay, openSupport, onAsk = { form = it })
     } else {
         BackHandler { form = null }
         Ask(kind, model, openPlay, openPhone, cancel = { form = null }) { type, message ->

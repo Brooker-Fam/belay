@@ -332,6 +332,36 @@ to open the dialer without making a call. See the Android 17
 Both paths handle unavailable apps. The token and optional pending send use Android's
 [no-backup directory](https://developer.android.com/reference/android/content/Context#getNoBackupFilesDir()).
 
+#### Companion text alerts
+
+**Android 16, Google Play emulator, 2026-12-16.** Google Messages remained the
+default and Android reported no owners. The developer-installed 0.2.0 preview
+started without access, showed an on-phone explanation, and requested
+[notification permission](https://developer.android.com/develop/ui/views/notifications/notification-permission)
+and [SMS permission](https://developer.android.com/reference/android/Manifest.permission#READ_SMS).
+An incoming synthetic SMS produced a category, direction and time on the local
+parent server. A routine text, a simulated incoming text from 988 and messages
+before consent or during pause didn't add alerts. Stopping on the phone paused
+reporting. Disabling and re-enabling on the parent page cleared history and
+required a new choice on the phone. The offline opt-in test included a new
+message received before reconnecting.
+
+The preview uses [WorkManager periodic work](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work)
+with a network constraint plus a check at app sync. Delivery can be delayed.
+It checks the current session before opening message content. Android's SMS
+permission is hard restricted and installer-dependent. This emulator test
+doesn't establish permission eligibility on a supervised Android 17 phone,
+coverage of sent messages, MMS or RCS, or eligibility for
+[Google Play distribution](https://support.google.com/googleplay/android-developer/answer/10208820?hl=en).
+
+On Android 17, [ProviderUtil](https://android.googlesource.com/platform/packages/providers/TelephonyProvider/+/refs/tags/android-17.0.0_r1/src/com/android/providers/telephony/ProviderUtil.java#97)
+can exclude restricted rows from ordinary readers. The preview doesn't use
+[managed RCS archival](https://developer.android.com/work/dpc/rcs-messages-archival).
+A message in a provider is insufficient evidence of its transport. Confirm
+RCS versus SMS fallback in Google Messages with synthetic test pairs.
+The [monitoring app declaration](https://support.google.com/googleplay/android-developer/answer/12955211?hl=en)
+identifies a parental control app. It grants no permissions.
+
 ### A2. A parent-owned regular Google account with Play on a fully managed phone
 
 **Third-party sources only** (bayton.org's Android Enterprise FAQ; Cortado's support

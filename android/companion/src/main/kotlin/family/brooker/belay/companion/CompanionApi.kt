@@ -3,6 +3,8 @@ package family.brooker.belay.companion
 import family.brooker.belay.core.CompanionDraft
 import family.brooker.belay.core.CompanionPair
 import family.brooker.belay.core.CompanionState
+import family.brooker.belay.core.CompanionTextReceipt
+import family.brooker.belay.core.CompanionTextReport
 import family.brooker.belay.core.CompanionToken
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -38,6 +40,11 @@ internal object CompanionApi {
 
     fun send(link: Link, draft: CompanionDraft): CompanionState =
         call(link.server, "requests", link.token, json.encodeToString(draft))
+
+    fun report(link: Link, report: CompanionTextReport) {
+        val ack = call<CompanionTextReceipt>(link.server, "texts", link.token, json.encodeToString(report))
+        if (!ack.ok) throw IOException()
+    }
 
     private inline fun <reified T> call(
         server: String,
