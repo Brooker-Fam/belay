@@ -10,7 +10,7 @@ import { z } from "zod";
 import type { DB } from "../db.js";
 import type { Deps } from "../deps.js";
 import { packageName } from "../device/schemas.js";
-import { listApps } from "../family/apps.js";
+import { isSystemApp, listApps } from "../family/apps.js";
 import { getDevice } from "../family/devices.js";
 import { listCommands } from "../family/commands.js";
 import { LIMITS, type PolicyContext, RuleRefused, lockPhone } from "../family/policy.js";
@@ -167,7 +167,10 @@ const PreviewInput = z.object({
 /** The user apps on any of the family's phones, for a stage. */
 const familyApps = (db: DB): AppChoice[] =>
   db
-    .prepare<[], AppChoice>("SELECT package, MIN(label) AS label FROM apps WHERE apps.family_id = @family AND system = 0 AND present = 1 GROUP BY package ORDER BY label COLLATE NOCASE LIMIT 500")
+    .prepare<[], AppChoice>(
+      `SELECT package, MIN(label) AS label FROM apps WHERE apps.family_id = @family AND system = 0 AND play_system_service = 0
+       AND present = 1 GROUP BY package ORDER BY label COLLATE NOCASE LIMIT 500`,
+    )
     .all();
 
 export function screenTimeWebRoutes(deps: Deps, h: ScreenTimeWebHelpers): Hono<WebEnv> {
@@ -280,7 +283,7 @@ export function screenTimeWebRoutes(deps: Deps, h: ScreenTimeWebHelpers): Hono<W
           preview,
           stages: listStages(db),
           next: stage?.next ? { name: stage.next.name, unlocks: stage.next.unlocks, how: stage.next.how } : null,
-          apps: installed.filter((a) => !a.system),
+          apps: installed.filter((a) => !isSystemApp(a)),
           labels: phoneLabels(db, device.id),
           extraToday: extraSince(db, device.id, today).filter((e) => e.day === today),
           today,

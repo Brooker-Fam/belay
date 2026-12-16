@@ -12,7 +12,9 @@ import family.brooker.belay.core.DataCategories
 import family.brooker.belay.core.InstallerInfo
 import family.brooker.belay.core.PackagePresence
 import family.brooker.belay.core.PackageRecord
+import family.brooker.belay.core.PlaySystemServices
 import family.brooker.belay.core.SensitivePermissions
+import family.brooker.belay.update.Apks
 
 /**
  * The apps collector (data category [DataCategories.APPS]): reads PackageManager into
@@ -62,7 +64,7 @@ class PackageReader(context: Context) {
     private fun toRecord(info: PackageInfo, launchable: Boolean, access: SpecialAccess): PackageRecord? {
         val app = info.applicationInfo ?: return null
         val name = info.packageName
-        return PackageRecord(
+        val record = PackageRecord(
             packageName = name,
             label = app.loadLabel(pm).toString().trim().take(MAX_TEXT),
             versionName = info.versionName?.take(MAX_TEXT),
@@ -83,6 +85,16 @@ class PackageReader(context: Context) {
                 deviceAdmin = name in access.deviceAdmins,
             ),
         )
+        return PlaySystemServices.classify(record) { expected ->
+            try {
+                val apk = Apks.installed(this.app, name)
+                apk.versionCode == record.versionCode && apk.signers.singleOrNull() == expected
+            } catch (_: PackageManager.NameNotFoundException) {
+                false
+            } catch (_: SecurityException) {
+                false
+            }
+        }
     }
 
     /** The runtime permissions it requested and holds right now. */

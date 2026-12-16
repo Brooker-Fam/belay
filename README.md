@@ -5,8 +5,11 @@ Open-source, AI-first parental controls for a kid's first Android phone.
 > A belayer doesn't climb for you. They hold the rope so a fall stays short, and they give
 > more slack as you get better.
 
-**Status: built, and run end to end on the Android 17 emulator in CI; not yet checked on a
-real Pixel.** Phases 1 to 8 and 10 to 13 are built: the phone reports its apps to the family's
+**Before you reset a phone**, check [which Google account it needs](docs/pixel.md#which-google-account).
+On a Pixel 7a with Android 17, signing in to Google Play with a supervised child account
+looped at Family Link setup while Belay managed the phone.
+
+Phases 1 to 8 and 10 to 13 are built: the phone reports its apps to the family's
 Belay server, new apps wait until a parent approves them, the web is filtered, and the settings
 that undo Belay are locked when a parent turns protection on; screen time, location, calls and
 texts, the kid's help button, self-updates and the recovery key, backups, Android's own Parental
@@ -43,8 +46,8 @@ OK?", with a web page as the fallback.
 
 ## What exists today (Phases 1 to 8 and 10 to 13)
 
-All of it is built, and runs end to end on the Android 17 emulator in CI; none of it has been
-checked on a real Pixel yet. Of Phase 9 (more families), only the server's part is built.
+Belay runs end to end on the Android 17 emulator in CI. Pixel testing is underway.
+Of Phase 9 (more families), only the server's part is built.
 
 - **`android/`: the device-owner agent.** Provisioned over adb, it becomes device owner and
   blocks its own uninstall. It always shows "This phone is managed by your parent", and its

@@ -256,13 +256,14 @@ export function buildMcpServer(deps: Deps, caller: Caller): McpServer {
 
   /** The rule for one app, in words: allowed, blocked, waiting, or runs. `never` is neverBlockedOn for its phone. */
   const ruleFor = (
-    app: Pick<App, "package" | "system">,
+    app: Pick<App, "package" | "system" | "playSystemService">,
     decision: (Decision & { state: AppState }) | undefined,
     rules: Pick<Rules, "newApps">,
     never: (pkg: string) => string | null,
   ): string => {
     if (decision) return decision.state === "allowed" ? "allowed" : `blocked by ${decidedBy(decision)}`;
     if (app.system) return "runs (system app)";
+    if (app.playSystemService) return "runs (Play system service)";
     if (never(app.package)) return "runs (the phone never blocks it)";
     return rules.newApps === "ask" ? "waiting for a parent's approval" : "runs (new apps run without asking)";
   };
@@ -274,6 +275,7 @@ export function buildMcpServer(deps: Deps, caller: Caller): McpServer {
     source: app.detailsKnown ? (SOURCE_NAMES[app.source] ?? app.source) : "not known yet (arrives with the phone's next app list)",
     permissions: app.permissions,
     system: app.system,
+    ...(app.playSystemService ? { play_system_service: true } : {}),
     ...(app.enabled ? {} : { turned_off: true }),
     ...(rule ? { rule } : {}),
     needs_review: needsReview(app),
@@ -300,6 +302,7 @@ export function buildMcpServer(deps: Deps, caller: Caller): McpServer {
     },
     how_found: c.backfilled ? "found by snapshot" : (DETECTION_NAMES[c.detection] ?? c.detection),
     ...(c.system ? { system: true } : {}),
+    ...(c.playSystemService ? { play_system_service: true } : {}),
   });
 
   /** Problems in plain words, with what Belay on the phone said kept apart, as the phone's words. */
@@ -511,7 +514,7 @@ export function buildMcpServer(deps: Deps, caller: Caller): McpServer {
         "The apps on one phone: name, package, version, when it was installed and updated, where it came from, the sensitive permissions it holds, its rule (allowed, blocked, waiting for a parent, or runs), and whether a parent has reviewed it. User apps by default; system apps on request. Filter by a search text or by a permission. Needs the Apps category.",
       inputSchema: {
         device: deviceParam,
-        include_system: z.boolean().optional().describe("Also list system apps (preinstalled). Default false."),
+        include_system: z.boolean().optional().describe("Also list preinstalled apps and verified system services from Google Play. Default false."),
         query: z.string().max(100).optional().describe("Only apps whose name or package contains this text"),
         permission: PermissionCategory.optional().describe("Only apps holding this sensitive permission"),
       },
@@ -784,7 +787,7 @@ export function buildMcpServer(deps: Deps, caller: Caller): McpServer {
               ? {
                   app: {
                     on_the_phone: app?.present ?? false,
-                    rule: ruleFor({ package: r.package, system: app?.system ?? false }, decision ?? undefined, getRules(db, r.deviceId), neverBlockedOn(db, r.deviceId)),
+                    rule: ruleFor(app ?? { package: r.package, system: false, playSystemService: false }, decision ?? undefined, getRules(db, r.deviceId), neverBlockedOn(db, r.deviceId)),
                   },
                 }
               : {}),

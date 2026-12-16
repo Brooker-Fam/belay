@@ -32,6 +32,7 @@ export const ChangeLine: FC<{ change: Change; view: View; showDevice: boolean; w
       <span class={`kind ${c.kind}`}>{KIND_WORDS[c.kind]}</span>{" "}
       <a href={`/devices/${c.deviceId}/apps/${encodeURIComponent(c.package)}`}>{c.label}</a> <span class="small muted">{versions(c)}</span>
       {c.system && <span class="chip">system</span>}
+      {c.playSystemService && <span class="chip">system service</span>}
       <div class="small muted">
         {showDevice && `${c.deviceName} · `}
         {c.backfilled ? "found by snapshot" : (DETECTION_NAMES[c.detection] ?? c.detection)}

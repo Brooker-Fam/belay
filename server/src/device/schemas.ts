@@ -167,6 +167,7 @@ export const Package = z.strictObject({
   first_install_time: time,
   last_update_time: time,
   system: z.boolean(),
+  play_system_service: z.literal(true).optional(),
   updated_system: z.boolean(),
   enabled: z.boolean(),
   launchable: z.boolean(),
@@ -175,7 +176,10 @@ export const Package = z.strictObject({
   source: Source,
   installer: Installer,
   permissions: z.array(PermissionCategory).max(20),
-});
+}).refine((p) => !p.play_system_service || (
+  !p.system && !p.updated_system && !p.launchable && p.source === "play_store" &&
+  p.installer.installing === "com.android.vending" && p.installer.initiating === "com.android.vending"
+));
 export type Package = z.infer<typeof Package>;
 
 export const Event = z.strictObject({

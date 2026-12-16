@@ -7,11 +7,10 @@ says what to do and links to the page with the details, which you don't need to 
 The examples use a made-up kid, Sam, and a made-up server, `belay.example.org`: put in your
 server address, such as `belaykids.com` for a family hosted there.
 
-> **Nobody has done this on a real Pixel yet.** Belay is built, and runs end to end on the
-> Android 17 emulator in CI, but none of it has been checked on a real Pixel. This guide
-> says **Not yet checked on a Pixel** wherever the real phone may behave differently, with the
-> checklist that will check it. For now your first phone is a test: keep the
-> [Phase 0 checklist](phase0-checklist.md) open beside this guide, and write down what you
+> **Pixel testing is underway.** Belay runs end to end on the Android 17 emulator in CI.
+> We installed the test build on a Pixel 7a and found a
+> [Family Link sign-in loop](pixel.md#which-google-account).
+> Keep the [Phase 0 checklist](phase0-checklist.md) beside this guide, and write down what you
 > see. [pixel-day.md](pixel-day.md) has the order of every checklist after it, up to handing
 > the phone to your kid.
 
@@ -117,6 +116,10 @@ Claude what was installed this week, and see what the rest of this guide sets up
 
 ## 2. Before you start
 
+**Does your kid need their own Google Play library or Family Link approvals?** If so,
+keep Family Link and set up their account on a phone without Belay. Signing in to Play
+started [a supervision loop](pixel.md#which-google-account) on a Pixel 7a managed by Belay.
+
 ### The phone
 
 - **A Pixel with years of Google updates left.** Before you buy, check when they end on
@@ -206,12 +209,12 @@ and a computer (section 8).
 
 ### The parent-owned Google account
 
-Make a new Google account that you, the parent, own, only for this phone: the Play Store on
-the phone uses it ([pixel.md](pixel.md#which-google-account)).
+If you choose Belay, our plan for Play is a separate account that you, the parent, own
+just for this phone. We haven't verified this setup on a Pixel yet. Your kid's Family Link
+account stays supervised on their other devices. Its Play library and approval rules
+don't carry over to the separate account.
 
-- Not your main account: its mail, photos and passwords would be on the kid's phone.
-- Not a child (Family Link) account: it very likely can't run next to a device owner. Belay
-  does the supervising.
+- Keep your main account off the phone so your mail, photos and passwords stay private.
 - Make it a few days early: reset protection (section 6) can take up to 72 hours to accept a
   new account.
 - Keep its password from the kid, and don't add it to the phone until Belay is set up.
@@ -466,8 +469,8 @@ somewhere safe (the next build replaces it): you'll need it to update Belay.
 
 - **A release build is for good:** once it's the device owner, only a factory reset removes
   it.
-- **Not yet checked on a Pixel:** whether a real Pixel takes Belay as device owner over USB at
-  all, and what Play Protect says while it installs. If Play Protect shows anything, write its
+- **Not yet checked on a Pixel:** installing a release build as device owner over USB
+  and what Play Protect says while it installs. If Play Protect shows anything, write its
   exact words down. If the phone refuses Belay as device owner, stop there and write down what
   it said: Belay can't run on it, and the plan changes ([phase0-checklist.md](phase0-checklist.md),
   step 1). A reset from Settings gives you the phone back as it was.
@@ -554,11 +557,18 @@ phone's page, **Apps and rules**, on the parent page.
 
 1. On the phone, add the parent-owned account: Settings > Passwords & accounts > Add account >
    Google (on some Android versions the page is called Accounts and backup).
-2. In the Play Store, as that account: Settings > Family > **Parental controls** on, with a PIN,
-   and apps up to the rating you choose; and Settings > Authentication > "For all purchases
-   through Google Play on this device". Belay can't set these for you
-   ([phase2-checklist.md](phase2-checklist.md#before-you-start)).
-3. In Google Messages, if you don't want your kid chatting with Gemini there: tap the profile
+2. In Play, tap the profile picture > Settings > Family >
+   [Content restrictions](https://support.google.com/googleplay/answer/1075738?hl=en).
+   If Play offers its own PIN, choose one your kid doesn't know and set the app rating.
+   If it sends you to Android's **Parental controls**, stop there. Those controls can
+   [interfere with Belay's pauses](#androids-own-parental-controls-appeared). Don't count
+   on a rating filter until you've checked it.
+3. Under the profile picture > Payments & subscriptions >
+   [Purchase verification](https://support.google.com/googleplay/answer/1626831?hl=en),
+   choose **Always** or **All payment methods**. Use the account password if available.
+   Anyone who can unlock the phone may be able to approve purchases with its PIN or a
+   saved fingerprint. Leave payment methods off this account.
+4. In Google Messages, if you don't want your kid chatting with Gemini there: tap the profile
    picture > Messages settings > Gemini in Messages, and turn off **Show Gemini button**. It's
    your kid's switch too, so they can turn it back on: talk about it, as for any AI chat. Belay
    can't lock it, block the texting app, or pause it at bedtime, and the web filter doesn't see
@@ -584,6 +594,10 @@ Choose **Turn protection on**. In one step:
 
 Within a minute the page says the phone applied the rules, and Belay on the phone lists them.
 You can change each piece below it ([phase2-checklist.md](phase2-checklist.md)).
+
+Google Play can install Android System Key Verifier and Android System SafetyCore in the
+background. When Belay [verifies them](platform-notes.md#k4-install-source), they appear
+under **System apps** without asking you for approval. Your own blocks still apply.
 
 ### Choose a Private DNS
 

@@ -29,6 +29,11 @@ When you factory reset, keep the eSIM: don't tick the option to erase eSIMs.
 
 ## Setting it up
 
+**Before you reset the phone**, decide which account you need in Google Play. If your kid
+needs their own Play library or Family Link approvals, keep Family Link and use
+[Google's setup](https://support.google.com/families/answer/7158477?hl=en) on a phone
+without Belay. [Why sign-in can get stuck](#which-google-account).
+
 1. Factory reset: Settings > System > Reset options > Erase all data.
 2. Setup wizard: Wi-Fi, **skip the Google account**, screen lock as you like.
 3. USB debugging on (Settings > About phone > tap Build number 7 times; Settings > System >
@@ -47,18 +52,24 @@ When you factory reset, keep the eSIM: don't tick the option to erase eSIMs.
 
 ### Which Google account
 
-Create a separate Google account that you, the parent, own, only for this phone:
+Signing in to Google Play with a Family Link account can start supervision setup for the phone.
+On a Pixel 7a running Android 17 with Belay already managing it, tapping **Allow** returned to
+**Setting up supervision** every time ([what we observed](platform-notes.md#a1-family-link-child-account-next-to-a-device-owner)).
 
-- **Not your main account:** its mail, photos, contacts and passwords would be on the
-  kid's phone.
-- **Not a child (Family Link) account:** supervision very likely can't run next to a
-  device owner ([platform-notes.md A1](platform-notes.md#a1-family-link-child-account-next-to-a-device-owner)).
-  Belay does the supervising.
+**If you're in that loop**, press Back. If a dialog asks **Quit device setup?** and says you'll
+need to sign in again, confirm you want to quit Google sign-in. If you're already back at
+sign-in, you're out of the loop. Leave your kid's account supervised. You can keep testing
+Belay with Play signed out.
+
+Our plan for Play with Belay is a separate Google account you own just for this phone.
+We haven't verified that setup on a Pixel yet. Your main account would put your mail,
+photos, contacts and passwords on the phone. A separate account has its own Play library
+and doesn't inherit your kid's Family Link approvals.
 
 With the accounts lock on, no other account can be added, and with this account listed on the
 phone's page (hardening's "Play Store: the parent-owned Google accounts Play may use"), Play's `allowed_accounts`
-keeps Play to it. The Play Store's own parental controls and their PIN are yours to set, by hand,
-in Play's settings: Belay doesn't set them.
+keeps Play to it. Review [Play content restrictions and purchase verification](guide.md#play-with-the-parent-owned-account)
+before handing over the phone. Belay doesn't set them.
 
 ## Returning the phone to normal
 

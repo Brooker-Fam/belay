@@ -77,6 +77,7 @@ export const EXPORT: Readonly<Record<string, TableExport>> = {
       "first_seen_at",
       "install_seen_at",
       "removed_at",
+      "play_system_service",
     ],
   },
   audit_log: { columns: ["id", "at", "actor", "parent_id", "client_name", "device_id", "action", "detail", "caregiver_id", "caregiver_name"] },

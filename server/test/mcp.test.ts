@@ -4,6 +4,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { describe, expect, it, vi } from "vitest";
 import { createParent } from "../src/auth/parents.js";
 import { listAudit } from "../src/audit.js";
+import { applyEvents } from "../src/device/apps.js";
 import { Policy } from "../src/device/schemas.js";
 import { buildPolicy, currentDecision, pausePhone, protect, type PolicyContext } from "../src/family/policy.js";
 import { MAX_PENDING_PROPOSALS, approveProposal, listProposals } from "../src/family/proposals.js";
@@ -424,6 +425,23 @@ describe("the kid's requests over MCP", () => {
 });
 
 describe("rules over MCP", () => {
+  it("leaves a verified Play system service out of waiting apps without resolving an earlier request", async () => {
+    const { t, client, phone, parent } = await family();
+    const device = "Sam's phone";
+    protect(parentContext(t), phone.deviceId, { kind: "parent", parentId: parent.id });
+    const service = pkg("com.example.service", { play_system_service: true, launchable: false });
+    const widget = pkg("com.example.widget", { launchable: false });
+    await deviceCall(t, phone.token, "requests", {
+      requests: [{ id: "request-0001", kind: "app", package: service.package, label: service.label, asked_at: t.now() }],
+    });
+    applyEvents(t.db, phone.deviceId, [service, widget].map((app) => event("installed", app.package, { app })), t.now());
+    expect((await call(client, "get_policy", { device })).json.apps.waiting).toEqual([{ untrusted: { label: widget.label, package: widget.package } }]);
+    const { json } = await call(client, "get_installed_apps", { device, query: service.package, include_system: true });
+    expect(json.apps).toMatchObject([{ system: false, play_system_service: true, rule: "runs (Play system service)" }]);
+    const requests = (await call(client, "list_requests", { status: "pending" })).json.requests;
+    expect(requests).toMatchObject([{ id: "request-0001", app: { rule: "runs (Play system service)" } }]);
+  });
+
   it("get_policy: a phone without rules enforces nothing", async () => {
     const { client } = await family();
     const { json } = await call(client, "get_policy", { device: "Sam's phone" });

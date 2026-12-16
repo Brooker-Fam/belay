@@ -455,10 +455,9 @@ object Enforcement {
             }
         }
 
-        // New user apps without a decision wait for a parent. System apps never wait.
         val waiting = if (policy.apps.newApps == WireNewApps.ASK) {
             apps.values
-                .filter { !it.system && it.packageName !in decisions && it.packageName !in protected }
+                .filter { !it.system && !it.playSystemService && it.packageName !in decisions && it.packageName !in protected }
                 .map { it.packageName }
                 .sorted()
         } else {

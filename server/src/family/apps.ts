@@ -26,6 +26,7 @@ export interface App {
   firstInstallTime: number | null;
   lastUpdateTime: number | null;
   system: boolean;
+  playSystemService: boolean;
   updatedSystem: boolean;
   enabled: boolean;
   launchable: boolean;
@@ -41,6 +42,10 @@ export interface App {
   review: Review | null;
   /** Null when a parent has reviewed it since it was installed and it gained nothing since. */
   unreviewed: UnreviewedReason | null;
+}
+
+export function isSystemApp(app: Pick<App, "system" | "playSystemService">): boolean {
+  return app.system || app.playSystemService;
 }
 
 interface ReviewRow {
@@ -76,8 +81,8 @@ function toReview(r: ReviewRow): Review {
 }
 
 /** Why an app needs a parent's look, or null. Only apps the kid can install count: system apps don't. */
-export function unreviewedReason(row: Pick<AppRow, "present" | "system" | "install_seen_at" | "permissions">, review: Review | null): UnreviewedReason | null {
-  if (row.present !== 1 || row.system === 1) return null;
+export function unreviewedReason(row: Pick<AppRow, "present" | "system" | "play_system_service" | "install_seen_at" | "permissions">, review: Review | null): UnreviewedReason | null {
+  if (row.present !== 1 || row.system === 1 || row.play_system_service === 1) return null;
   if (!review) return { kind: "new" };
   if (review.reviewedAt < row.install_seen_at) return { kind: "reinstalled" };
   const before = new Set(review.permissions);
@@ -116,6 +121,7 @@ function toApp(row: AppRow, review: Review | null): App {
     firstInstallTime: row.first_install_time,
     lastUpdateTime: row.last_update_time,
     system: row.system === 1,
+    playSystemService: row.play_system_service === 1,
     updatedSystem: row.updated_system === 1,
     enabled: row.enabled === 1,
     launchable: row.launchable === 1,
@@ -153,7 +159,7 @@ export function listApps(db: DB, deviceId: string, filter: AppFilter = {}): App[
     .filter(
       (app) =>
         (filter.includeRemoved || app.present) &&
-        (filter.includeSystem || !app.system) &&
+        (filter.includeSystem || !isSystemApp(app)) &&
         (!query || app.label.toLowerCase().includes(query) || app.package.toLowerCase().includes(query)) &&
         (!filter.permission || app.permissions.includes(filter.permission)) &&
         (!filter.unreviewedOnly || app.unreviewed !== null),
@@ -230,6 +236,7 @@ export interface Change {
   detection: string;
   backfilled: boolean;
   system: boolean;
+  playSystemService: boolean;
 }
 
 interface ChangeRow {
@@ -248,6 +255,7 @@ interface ChangeRow {
   detection: string;
   backfilled: number;
   system: number | null;
+  play_system_service: number | null;
 }
 
 export interface ChangeFilter {
@@ -281,7 +289,7 @@ export function listChanges(db: DB, filter: ChangeFilter): Change[] {
     where.push("e.at < ?");
     args.push(filter.until);
   }
-  if (!filter.includeSystem) where.push("COALESCE(a.system, 0) = 0");
+  if (!filter.includeSystem) where.push("COALESCE(a.system OR a.play_system_service, 0) = 0");
   const cursor = /^(\d+):(\d+)$/.exec(filter.before ?? "");
   if (cursor) {
     where.push("(e.at < ? OR (e.at = ? AND e.rowid < ?))");
@@ -290,7 +298,7 @@ export function listChanges(db: DB, filter: ChangeFilter): Change[] {
   const rows = db
     .prepare<(string | number)[], ChangeRow>(
       `SELECT e.rowid, e.device_id, d.name AS device_name, e.kind, e.package, e.label, e.from_name, e.from_code, e.to_name, e.to_code,
-              e.at, e.detected_at, e.detection, e.backfilled, a.system
+              e.at, e.detected_at, e.detection, e.backfilled, a.system, a.play_system_service
        FROM app_events e
        JOIN devices d ON d.family_id = e.family_id AND d.id = e.device_id
        LEFT JOIN apps a ON a.family_id = e.family_id AND a.device_id = e.device_id AND a.package = e.package
@@ -314,6 +322,7 @@ export function listChanges(db: DB, filter: ChangeFilter): Change[] {
     detection: r.detection,
     backfilled: r.backfilled === 1,
     system: r.system === 1,
+    playSystemService: r.play_system_service === 1,
   }));
 }
 

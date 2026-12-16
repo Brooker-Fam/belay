@@ -30,6 +30,7 @@ data class PackageRecord(
     val installer: InstallerInfo = InstallerInfo(),
     /** The [SensitivePermissions] categories it holds right now. */
     val permissions: List<String> = emptyList(),
+    val playSystemService: Boolean = false,
 ) {
     val source: InstallSource get() = InstallSources.classify(system, installer)
     val version: VersionRef get() = VersionRef(versionName, versionCode)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createParent } from "../src/auth/parents.js";
-import { listApps, markReviewed } from "../src/family/apps.js";
+import { getApp, listApps, listChanges, markReviewed } from "../src/family/apps.js";
 import { deviceCall, enrollPhone, event, pkg, snapshot, testServer, T0 } from "./helpers.js";
 
 const HOUR = 3_600_000;
@@ -16,6 +16,30 @@ async function setup() {
 }
 
 describe("unreviewed apps", () => {
+  it("keeps a verified Play system service out of reviews until an update loses verification", async () => {
+    const { t, phone, unreviewed } = await setup();
+    const app = pkg("com.example.service", { launchable: false, play_system_service: true });
+    for (const overrides of [{ launchable: true }, { system: true }, { source: "sideloaded" }, { installer: { installing: "com.android.vending" } }, { play_system_service: false }]) {
+      const invalid = { ...snapshot([], T0), packages: [{ ...app, ...overrides }] };
+      expect((await deviceCall(t, phone.token, "inventory", invalid)).status).toBe(400);
+    }
+    const install = event("installed", app.package, { app });
+    expect((await deviceCall(t, phone.token, "events", { events: [install] })).status).toBe(200);
+    expect(getApp(t.db, phone.deviceId, app.package)).toMatchObject({ system: false, playSystemService: true, source: "play_store", unreviewed: null });
+    expect(listChanges(t.db, { limit: 10 })).toEqual([]);
+    expect(listChanges(t.db, { limit: 10, includeSystem: true })).toMatchObject([{ package: app.package, playSystemService: true }]);
+    expect(unreviewed()).toEqual([["com.example.maps", { kind: "new" }]]);
+
+    await deviceCall(t, phone.token, "events", { events: [event("updated", app.package, { to: { code: 11 } })] });
+    expect(getApp(t.db, phone.deviceId, app.package)?.playSystemService).toBe(false);
+    expect((await deviceCall(t, phone.token, "inventory", snapshot([app], T0 + 1))).status).toBe(200);
+    expect(unreviewed()).toEqual([]);
+    const ordinary = pkg(app.package, { launchable: false, version_code: 12 });
+    await deviceCall(t, phone.token, "inventory", snapshot([ordinary], T0 + HOUR));
+    expect(unreviewed()).toEqual([[app.package, { kind: "new" }]]);
+    expect(listApps(t.db, phone.deviceId)).toMatchObject([{ package: app.package, playSystemService: false }]);
+  });
+
   it("are user apps nobody has reviewed; system apps never are", async () => {
     const { unreviewed } = await setup();
     expect(unreviewed()).toEqual([["com.example.maps", { kind: "new" }]]);

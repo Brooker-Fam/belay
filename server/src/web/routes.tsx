@@ -42,7 +42,7 @@ import { type DB, familyDb } from "../db.js";
 import type { Deps } from "../deps.js";
 import { cancelCode, createEnrollmentCode, pendingCodes } from "../device/enroll.js";
 import { LIMITS as DEVICE_LIMITS, packageName } from "../device/schemas.js";
-import { type App, getApp, listApps, listChanges, markReviewed, reviewHistory, appCounts } from "../family/apps.js";
+import { type App, getApp, isSystemApp, listApps, listChanges, markReviewed, reviewHistory, appCounts } from "../family/apps.js";
 import { AgentFileError, AgentQuotaError, addAgentFile, getAgentFile, listAgentFiles, offerAgent, removeFamilyAgentFiles, withdrawOffer } from "../family/agent.js";
 import { handoverOf } from "../family/offbelay/store.js";
 import { makePhoneRecoveryKey, recoveryState, usableKey } from "../family/recovery.js";
@@ -748,11 +748,11 @@ export function webRoutes(deps: Deps, assets: Assets): Hono<WebEnv> {
     const decisions = currentDecisions(db, deviceId);
     const revisions = appDecisionRevisions(db, deviceId);
     const never = neverBlockedOn(db, deviceId);
-    const ruleOf = (app: Pick<App, "package" | "system">): AppRule => {
+    const ruleOf = (app: App): AppRule => {
       const decision = decisions.get(app.package) ?? null;
       const neverWhy = never(app.package);
       const canBlock = neverWhy === null;
-      const state = decision?.state ?? (app.system || !canBlock || rules.newApps !== "ask" ? "runs" : "waiting");
+      const state = decision?.state ?? (isSystemApp(app) || !canBlock || rules.newApps !== "ask" ? "runs" : "waiting");
       return { state, decision, canBlock, neverWhy, revision: revisions.get(app.package) ?? "" };
     };
     const present = new Set(

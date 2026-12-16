@@ -269,7 +269,11 @@ object Agent {
             var device: WireDevice? = null
             val readDevice = { DeviceStatus.read(app, health).also { device = it } }
             // Set by enrollment until a full inventory is queued, so a restart can't lose it.
-            val wanted = if (connection.connected && connection.inventoryWanted) "enrolled" else null
+            val wanted = when {
+                connection.connected && connection.inventoryWanted -> "enrolled"
+                trigger == Trigger.AGENT_UPDATED -> "Belay updated"
+                else -> null
+            }
             val outcome = Reconciler(app, store).run(trigger, packages, wanted, readDevice)
             if (wanted != null && outcome.snapshotQueued) ConnectionStore.inventoryQueued(app)
             val enforcement = EnforcementStep(app, store).run(

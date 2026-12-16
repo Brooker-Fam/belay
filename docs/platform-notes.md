@@ -13,7 +13,8 @@ relying on something new, it goes here first, with a source.
   - *Emulator*: checked by CI on the API 37.0 emulator (`android/scripts/ci-emulator-test.sh`).
   - *Pixel*: checked on the real phone with the Pixel checklists, in the order of
     [pixel-day.md](pixel-day.md). Record the phone's model and Android build with each result.
-    All Pixel results are still **pending**; Phase 0's go in [Phase 0 results](#phase-0-results).
+    Record Phase 0 checks in [Phase 0 results](#phase-0-results). A1 and K4 record
+    separate checks on a Pixel 7a.
 
 ## Summary
 
@@ -24,14 +25,14 @@ relying on something new, it goes here first, with a source.
 | P3 | `dpm set-device-owner` needs no accounts, no other users or profiles | Confirmed, plus a new Android 17 condition | AOSP (the refusals); Emulator (the clean case) |
 | P4 | `dpm remove-active-admin` only for test-only admins; otherwise factory reset | Confirmed, with nuance | AOSP; Emulator (debug) |
 | P5 | What `dpm set-device-owner` broadcasts, and what starts Belay | Confirmed; the broadcasts miss a never-run app | AOSP; Emulator |
-| A1 | A Family Link child account can't sit next to a device owner | Very likely; unconfirmed by Google | Sources only |
+| A1 | Google Play sign-in with a Family Link account while Belay manages the phone | Sign-in loop observed, ownership conflict likely | Pixel 7a, Android 17 and AOSP |
 | A2 | A parent-owned regular Google account works with Play on a fully managed phone | Third-party sources only | Pixel pending (step 3) |
 | A3 | The Android Management API isn't open to parental control | Confirmed | Docs |
 | A4 | Play's `allowed_accounts` managed configuration keeps Play to the accounts listed | Confirmed in the docs; Android stores it whether Play is there or not | Docs; AOSP; Emulator (Phase 2 CI: set and taken back, on images without Play); Pixel pending (Phase 2 checklist) |
 | K1 | Manifest receivers only get `PACKAGE_FULLY_REMOVED` and `PACKAGE_DATA_CLEARED` | Confirmed | Docs; AOSP; Emulator |
 | K2 | `getChangedPackages` resets every boot; key it to `BOOT_COUNT` | Confirmed | Docs; AOSP |
 | K3 | Seeing every package needs `QUERY_ALL_PACKAGES`, no device-owner exemption | Confirmed | Docs; AOSP; Emulator |
-| K4 | Install source: what each field says for Play, adb, sideloads, preinstalled | Mostly confirmed; Play's values to measure | AOSP; Pixel pending |
+| K4 | Install source for Play, adb, sideloads and preinstalled apps | Play installer and initiator checked for two services | AOSP, Pixel |
 | B1 | Device owners may start a foreground service from the background, type `systemExempted` | Confirmed; the docs get two details wrong | Docs; AOSP; Emulator |
 | B2 | The managed notice can't be dismissed (Android 14+) | Confirmed, needs `setOngoing(true)` | Docs; AOSP; Emulator |
 | B3 | The notice can't be turned off once `POST_NOTIFICATIONS` is granted by policy | Partly: the channel only locks after the next boot | AOSP |
@@ -296,21 +297,26 @@ is offered. They exist so the QR test in Phase 0 step 4 is a fair one.
 
 ### A1. Family Link child account next to a device owner
 
-**Very likely incompatible; not confirmed by Google; not tested.**
+**Observed on a Pixel 7a, Android 17 (API 37), 2026-12-15.** Signing in to Google Play
+with a [Family Link account](https://support.google.com/families/answer/7158477?hl=en)
+started supervision setup. Each tap on **Allow** returned to **Setting up supervision**.
+Google Play services waited for profile owner activation. On retries, Android reported that
+the supervision receiver was already an active administrator. `dpm list-owners` showed only
+Belay as device owner.
 
-- Family Link supervision has made Google Play services the profile owner of the
-  supervised user. Developers have seen `com.google.android.gms/.kids.account.receiver.ProfileOwnerReceiver`
-  refuse a device owner (Dhizuku issue #34, 2023), and the Zygotroller README shows
-  `com.google.android.gms.supervision/…ProfileOwnerReceiver` as profile owner.
-- Android 17 refuses a profile owner on a user that has a device owner:
-  "Trying to set the profile owner…, but the user already has a device owner"
-  (`DevicePolicyManagerService`, the profile-owner preconditions).
-- On an Intune fully managed phone, Family Link hung at "Allowing supervision"
-  (Microsoft Q&A 1855379, August 2024).
-- Nuance: Android 17's `SupervisionService` mentions a transition to a `SYSTEM_SUPERVISION`
-  role. Family Link may stop needing a profile owner, so this could change.
+**Likely cause.** Android 17's
+[DevicePolicyManagerService](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-17.0.0_r1/services/devicepolicy/java/com/android/server/devicepolicy/DevicePolicyManagerService.java#10539)
+rejects a profile owner on the same user as a device owner. The
+[reverse order](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-17.0.0_r1/services/devicepolicy/java/com/android/server/devicepolicy/DevicePolicyManagerService.java#16984)
+also fails when a profile owner already manages that user.
+[DeviceAdminAdd](https://android.googlesource.com/platform/packages/apps/Settings/+/refs/tags/android-17.0.0_r1/src/com/android/settings/applications/specialaccess/deviceadmin/DeviceAdminAdd.java#545)
+tries to assign profile ownership separately after activating the administrator. If that
+assignment throws, Settings returns a cancellation. This fits the loop we saw. We didn't
+observe the underlying exception or establish that every version of Family Link requires
+profile ownership.
 
-Belay's plan: a separate, parent-owned regular Google account (A2), not a child account.
+See [Which Google account](pixel.md#which-google-account) for how to exit the loop and
+the separate, parent-owned account plan (A2).
 
 ### A2. A parent-owned regular Google account with Play on a fully managed phone
 
@@ -420,7 +426,7 @@ miss, no duplicate.
 
 ### K4. Install source
 
-**Fields confirmed; per-case values from AOSP; Play's to measure on the Pixel.**
+**Fields confirmed.** Play's installer and initiator were checked for two system services.
 
 `getInstallSourceInfo` (API 30), `getPackageSource()` (API 33), `getUpdateOwnerPackageName()` (API 34).
 
@@ -429,12 +435,24 @@ miss, no duplicate.
 | `adb install` | `com.android.shell` ("adb installs can override the installingPackageName, but not the initiatingPackageName") | null, unless `-i` | OTHER ("Set package source to other by default") |
 | Preinstalled, never updated | null | null | UNSPECIFIED |
 | An APK opened from Files or a browser | the system package installer | same | DOWNLOADED_FILE with a referrer, else LOCAL_FILE |
-| Play Store | `com.android.vending` (widely seen; undocumented) | same | to measure on the Pixel |
+| Play Store | `com.android.vending` (observed, not guaranteed) | same | to measure on the Pixel |
 
 - The originating package needs `INSTALL_PACKAGES`, so Belay always sees null.
 - The update owner is hidden on organization-managed devices, which includes ours.
 - The mapping is `InstallSources.classify` in `:core`, with tests. Belay's screen shows
   the raw fields for itself, and the result for each change, so step 3 can check them.
+
+On a Pixel 7a running Android 17 (2026-12-15), Play installed
+[Android System Key Verifier](https://play.google.com/store/apps/details?id=com.google.android.contactkeys)
+and [Android System SafetyCore](https://play.google.com/store/apps/details?id=com.google.android.safetycore).
+Both had Play as [initiator and installer](https://developer.android.com/reference/android/content/pm/InstallSourceInfo),
+no launcher activity and neither [system flag](https://developer.android.com/reference/android/content/pm/ApplicationInfo#FLAG_SYSTEM).
+The installer alone says nothing about whether a package is a system service.
+
+`PlaySystemServices` pins the sole current signing certificate for each exact package
+(I6, verified with `apksigner verify --print-certs`, using the app signer, not the source stamp).
+It also checks both installer fields, the system flags and launcher status. A different key,
+missing evidence or a launcher icon sends a user app through normal approval.
 
 ---
 

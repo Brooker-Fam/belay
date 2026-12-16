@@ -102,6 +102,7 @@ data class WirePackage(
      * server offers Belay's updates, so it's always at least as new.
      */
     val permissions: List<String>,
+    @SerialName("play_system_service") val playSystemService: Boolean? = null,
 )
 
 @Serializable
@@ -727,6 +728,7 @@ fun PackageRecord.toWire(): WirePackage = WirePackage(
         packageSource = installer.packageSource,
     ),
     permissions = permissions,
+    playSystemService = playSystemService.takeIf { it },
 )
 
 /**

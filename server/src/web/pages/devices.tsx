@@ -4,7 +4,7 @@ import type { AgentFile } from "../../family/agent.js";
 import type { RecoveryState } from "../../family/recovery.js";
 import type { Command } from "../../family/commands.js";
 import { RESTRICTION_WORDS } from "../../family/android.js";
-import { type App, type Change, type Review, PERMISSION_NAMES, SOURCE_NAMES, playStoreUrl, versionText } from "../../family/apps.js";
+import { type App, type Change, type Review, PERMISSION_NAMES, SOURCE_NAMES, isSystemApp, playStoreUrl, versionText } from "../../family/apps.js";
 import { type DeviceView, type Problem, patchAgeDays } from "../../family/devices.js";
 import { type AskAgain, type Decision, LIMITS, type Rules } from "../../family/policy.js";
 import type { AppRequestView as RequestView } from "../../family/requests.js";
@@ -52,7 +52,7 @@ export interface PhoneRules {
   rules: Rules;
   /** User apps on the phone without a decision: what turning protection on allows. */
   undecidedApps: number;
-  ruleOf: (app: Pick<App, "package" | "system">) => AppRule;
+  ruleOf: (app: App) => AppRule;
   /** The kid's requests a parent hasn't settled (waiting, or "let's talk"). */
   openRequests: RequestView[];
   /** Of those, the ones for apps the server doesn't know on the phone yet. */
@@ -124,7 +124,7 @@ const RuleChip: FC<{ rule: AppRule }> = ({ rule }) =>
  * Allow or block, for the page's "decide" form (forms can't nest in the review form). Each button
  * names its app to a screen reader: the list has dozens of them.
  */
-const DecideButtons: FC<{ app: Pick<App, "package" | "system" | "label">; rule: AppRule }> = ({ app, rule }) => (
+const DecideButtons: FC<{ app: App; rule: AppRule }> = ({ app, rule }) => (
   <div class="row decide">
     {rule.state === "blocked" ? (
       <button type="submit" form={`decide-${app.package}`} name="allow" value={app.package} class="quiet">
@@ -132,7 +132,7 @@ const DecideButtons: FC<{ app: Pick<App, "package" | "system" | "label">; rule: 
       </button>
     ) : (
       <>
-        {rule.state !== "allowed" && !app.system && (
+        {rule.state !== "allowed" && !isSystemApp(app) && (
           <button type="submit" form={`decide-${app.package}`} name="allow" value={app.package} class="quiet">
             Allow<span class="sr-only"> {app.label}</span>
           </button>
@@ -367,6 +367,7 @@ const AppItem: FC<{ app: App; deviceId: string; view: View; rule: AppRule; reque
         <RuleChip rule={rule} />
         {app.unreviewed && <span class="chip new">new</span>}
         {app.system && <span class="chip">system</span>}
+        {app.playSystemService && <span class="chip">system service</span>}
         {!app.enabled && <span class="chip">turned off</span>}
       </div>
       <div class="pkg">{app.package}</div>
@@ -638,6 +639,12 @@ const STATE_WORDS: Record<AppRule["state"], string> = {
   runs: "Runs: there's no decision, and new apps run without asking",
 };
 
+function ruleWords(app: App, state: AppRule["state"]): string {
+  if (state === "runs" && app.playSystemService) return "Runs without approval as a verified system service from Google Play";
+  if (state === "runs" && app.system) return "Runs: it's a system app";
+  return STATE_WORDS[state];
+}
+
 /** An app's rule beside its icon: allowed, blocked, waiting for a parent, or no decision. */
 const RULE_ICONS: Record<AppRule["state"], IconName> = { allowed: "allowed", blocked: "blocked", waiting: "time", runs: "app" };
 
@@ -669,7 +676,7 @@ const AppRuleCard: FC<{ view: View; device: DeviceView; app: App; rule: AppRule;
             <Icon name={RULE_ICONS[rule.state]} />
           </span>
           <div>
-            <strong>{app.system && rule.state === "runs" ? "Runs: it's a system app" : STATE_WORDS[rule.state]}</strong>
+            <strong>{ruleWords(app, rule.state)}</strong>
             {rule.decision && (
               <p class="small muted">
                 {decidedByWords(rule.decision)}, <Time ms={rule.decision.decidedAt} tz={view.tz} />
@@ -696,7 +703,7 @@ const AppRuleCard: FC<{ view: View; device: DeviceView; app: App; rule: AppRule;
             <label for="decide-note">Note (optional): why</label>
             <textarea id="decide-note" name="note" maxlength={LIMITS.decisionNote}></textarea>
             <div class="row">
-              {rule.state !== "allowed" && (
+              {rule.state !== "allowed" && (rule.state === "blocked" || !app.playSystemService) && (
                 <button type="submit" name="allow" value={app.package}>
                   {rule.state === "blocked" ? "Unblock" : "Allow"}
                 </button>

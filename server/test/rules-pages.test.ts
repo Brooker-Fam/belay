@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { listAudit } from "../src/audit.js";
+import { applyInventory } from "../src/device/apps.js";
 import { Policy } from "../src/device/schemas.js";
 import { buildPolicy, decideApp, getRules, setHardening, type PolicyContext } from "../src/family/policy.js";
 import { createProposal, listProposals } from "../src/family/proposals.js";
@@ -39,6 +40,25 @@ const appRevision = (html: string) => /name="app_revision" value="([^"]+)"/.exec
 const decisionRevision = (html: string) => /name="decision_revision" value="([^"]+)"/.exec(html)?.[1] ?? "";
 
 describe("the phone's Rules section", () => {
+  it("shows a verified Play system service as running without an approval and respects an explicit block", async () => {
+    const { t, phone, page, send, policy, at } = await family();
+    const service = pkg("com.example.service", { launchable: false, play_system_service: true });
+    const widget = pkg("com.example.widget", { launchable: false });
+    applyInventory(t.db, phone.deviceId, snapshot([service, widget], T0 + 1), t.now());
+    await send(at("/protect"));
+    expect(policy().apps.decisions).toEqual([{ package: widget.package, state: "allowed" }]);
+    expect(await page()).not.toContain(service.package);
+    const list = await page(at("?system=1"));
+    expect(list).toContain(service.package);
+    expect(list).not.toContain(`name="allow" value="${service.package}"`);
+    const detail = at(`/apps/${service.package}`);
+    const before = await page(detail);
+    expect(before).toContain("Runs without approval");
+    expect(before).not.toContain('name="allow"');
+    await send(at("/decide"), { block: service.package, decision_revision: decisionRevision(before) });
+    expect(await page(detail)).toContain("Blocked: hidden and suspended");
+  });
+
   it("shows the protection switch with a summary of what it does, and the hardening warning", async () => {
     const { page } = await family();
     const html = await page();

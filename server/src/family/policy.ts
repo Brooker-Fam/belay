@@ -828,7 +828,8 @@ function undecidedUserApps(db: DB, deviceId: string): { package: string; label: 
   const decided = currentDecisions(db, deviceId);
   return db
     .prepare<[string], { package: string; label: string; install_seen_at: number }>(
-      "SELECT package, label, install_seen_at FROM apps WHERE apps.family_id = @family AND device_id = ? AND present = 1 AND system = 0 ORDER BY label COLLATE NOCASE, package",
+      `SELECT package, label, install_seen_at FROM apps WHERE apps.family_id = @family AND device_id = ? AND present = 1
+       AND system = 0 AND play_system_service = 0 ORDER BY label COLLATE NOCASE, package`,
     )
     .all(deviceId)
     .filter((a) => !decided.has(a.package));

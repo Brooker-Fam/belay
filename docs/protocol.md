@@ -963,6 +963,9 @@ server decides whether a change tightens or loosens.
 - **New apps** (`new_apps: ask`): a user app (not a system app) without a decision is
   suspended the moment Belay sees it install, and stays suspended until the policy says
   `allowed`. There's no pre-install hook, so an app can run for a moment before that.
+  Verified Play system services (platform notes K4) skip automatic requests and review.
+  Explicit parent blocks still apply. The phone reports the result of its checks without
+  sending any service's certificate. Update the server before the phone.
   When a parent first turns `ask` on, the server records every user app already on the
   phone as `allowed`, so nothing the kid already has stops working by surprise. Only the
   first time: turning `ask` on again after `allow`, the parent chooses which apps without a
@@ -1051,6 +1054,7 @@ server decides whether a change tightens or loosens.
 | `version_code` | int | |
 | `first_install_time`, `last_update_time` | int | |
 | `system`, `updated_system`, `enabled`, `launchable` | bool | |
+| `play_system_service` | optional true | Only for a verified Play system service without a launcher, with both system flags false, source `play_store`, and Play as both installer and initiator. Omitted otherwise. |
 | `target_sdk`, `category` | int | `category` is `ApplicationInfo.category` (-1: none) |
 | `source` | `play_store` `other_store` `other_app` `sideloaded` `adb` `preinstalled` `unknown` | |
 | `installer` | `{installing?, initiating?, originating?, update_owner?, package_source?}` | raw `InstallSourceInfo` |

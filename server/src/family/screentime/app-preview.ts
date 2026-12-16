@@ -1,6 +1,6 @@
 import type { DB } from "../../db.js";
 import { isoInZone } from "../../time.js";
-import type { App } from "../apps.js";
+import { type App, isSystemApp } from "../apps.js";
 import type { DeviceView } from "../devices.js";
 import { activePause, currentDecision, getRules, NEVER_BLOCKED } from "../policy.js";
 import { addDays, at, clockMinutes, dayAt, dayClock, weekdayOf } from "./days.js";
@@ -74,7 +74,7 @@ export function previewApp(db: DB, { device, phone, zone, app, date, time, now }
     lastUnmeasured: device.enforcement?.screen_time?.measured === false,
     pauseUnmeasured: phone.rules.if_unmeasured === "pause_limited",
     blocked: !protectedByPhone && decision?.state === "blocked",
-    waiting: !protectedByPhone && !app.system && rules.newApps === "ask" && !decision,
+    waiting: !protectedByPhone && !isSystemApp(app) && rules.newApps === "ask" && !decision,
     paused: pause && (pause.setAt === null || pause.setAt <= when) ? pause : null,
     schedules: subjectToTime ? schedulesAt(phone.rules.schedules, pkg, date, when, zone) : [],
     limits: subjectToTime ? limitsOn(db, deviceId, phone, pkg, day) : [],

@@ -131,6 +131,50 @@ class EnforcementTest {
     // New apps, decisions and blocks.
 
     @Test
+    fun `Play system services do not trigger automatic requests but ordinary apps still do`() {
+        val play = InstallSources.PLAY_STORE_PACKAGE
+        val installer = InstallerInfo(installing = play, initiating = play)
+        val signers = mutableSetOf<String>()
+        val services = listOf("com.google.android.contactkeys", "com.google.android.safetycore").map {
+            val service = app(it, installer = installer).copy(launchable = false)
+            PlaySystemServices.classify(service) { pin -> pin.length == 64 && signers.add(pin) }
+        }
+        val installed = (services + widget + game).associateBy { it.packageName }
+        val plan = plan(policy(newApps = WireNewApps.ASK), installed = installed)
+        val requests = Requests.toMake(plan.waiting, emptyList()) { installed.getValue(it).firstInstallTime }
+        assertEquals(setOf(widget.packageName, game.packageName), requests.toSet())
+        assertEquals(requests.toSet(), plan.suspend)
+        for (service in services) {
+            val wire = service.toWire()
+            assertEquals(true, wire.playSystemService)
+            assertEquals("play_store", wire.source)
+            assertFalse(wire.system)
+            val block = policy(newApps = WireNewApps.ASK, decisions = mapOf(service to WireAppState.BLOCKED))
+            assertTrue(service.packageName in plan(block, installed = installed).hide)
+        }
+    }
+
+    @Test
+    fun `Play system services lose the exemption without every check`() {
+        val play = InstallSources.PLAY_STORE_PACKAGE
+        val installer = InstallerInfo(installing = play, initiating = play)
+        val service = app("com.google.android.safetycore", installer = installer).copy(launchable = false)
+        val verified = PlaySystemServices.classify(service) { true }
+        val ask = policy(newApps = WireNewApps.ASK)
+        assertTrue(plan(ask, installed = inventory(verified)).waiting.isEmpty())
+        val others = listOf(
+            verified.copy(packageName = "com.google.android.safetycore.extra"),
+            verified.copy(launchable = true),
+            verified.copy(installer = installer.copy(initiating = InstallSources.SHELL_PACKAGE)),
+            verified.copy(installer = installer.copy(installing = null, updateOwner = play)),
+        ).map { PlaySystemServices.classify(it) { true } } + PlaySystemServices.classify(verified) { false }
+        for (other in others) {
+            assertEquals(listOf(other.packageName), plan(ask, installed = inventory(other)).waiting)
+            assertFalse("play_system_service" in Wire.json.encodeToString(WirePackage.serializer(), other.toWire()))
+        }
+    }
+
+    @Test
     fun `with ask, a new user app without a decision waits, suspended`() {
         val plan = plan(policy(newApps = WireNewApps.ASK, decisions = mapOf(game to WireAppState.ALLOWED)))
         assertEquals(listOf(chat, notes, widget).map { it.packageName }.sorted(), plan.waiting)

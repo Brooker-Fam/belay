@@ -46,6 +46,7 @@ export interface AppRow {
   first_install_time: number | null;
   last_update_time: number | null;
   system: number;
+  play_system_service: number;
   updated_system: number;
   enabled: number;
   launchable: number;
@@ -70,6 +71,7 @@ const COLUMNS = [
   "first_install_time",
   "last_update_time",
   "system",
+  "play_system_service",
   "updated_system",
   "enabled",
   "launchable",
@@ -108,6 +110,7 @@ function withDetails(row: AppRow, pkg: Package): AppRow {
     first_install_time: pkg.first_install_time,
     last_update_time: pkg.last_update_time,
     system: pkg.system ? 1 : 0,
+    play_system_service: pkg.play_system_service ? 1 : 0,
     updated_system: pkg.updated_system ? 1 : 0,
     enabled: pkg.enabled ? 1 : 0,
     launchable: pkg.launchable ? 1 : 0,
@@ -131,6 +134,7 @@ function bareRow(deviceId: string, pkg: string, label: string, now: number): App
     first_install_time: null,
     last_update_time: null,
     system: 0,
+    play_system_service: 0,
     updated_system: 0,
     enabled: 1,
     launchable: 1,
@@ -257,6 +261,7 @@ function applyEvent(db: DB, deviceId: string, e: Event, now: number): void {
   }
   if (newInstall) next.install_seen_at = now;
   if (e.app && e.app.package === e.package) next = withDetails(next, e.app);
+  else next.play_system_service = 0;
   writeApp(db, next);
 }
 
