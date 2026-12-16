@@ -99,6 +99,8 @@ function what(e: AuditEntry, tz: string): string {
     case "companion.paired": return "paired with Belay Kids";
     case "companion.agreement": return "updated a Belay Kids agreement";
     case "companion.replied": return "replied to a Belay Kids request";
+    case "companion.texts_enabled": return "requested text alerts in Belay Kids";
+    case "companion.texts_disabled": return "turned off text alerts in Belay Kids and deleted saved alerts";
     case "companion.revoked": return "disconnected Belay Kids and deleted its history";
     case "parent.setup":
       return `set up Belay${google}${on ? `, signed in${on}` : ""}`;

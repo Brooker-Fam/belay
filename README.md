@@ -6,8 +6,10 @@ Open-source, AI-first parental controls for a kid's first Android phone.
 > more slack as you get better.
 
 **Using Family Link?** Keep your child's Google account and Play Store. The
-[Belay Kids preview](docs/companion.md) handles requests, replies and a family
-agreement. Family Link controls downloads and time limits. No reset needed.
+[Belay Kids preview](docs/companion.md) handles requests, replies, a family
+agreement and [optional alerts for new texts](docs/companion.md#text-alerts).
+RCS coverage is unverified. Family Link controls downloads and time limits.
+No reset needed.
 
 **For fully managed phones**, check [which Google account it needs](docs/pixel.md#which-google-account).
 On a Pixel 7a with Android 17, signing in to Google Play with a supervised child account

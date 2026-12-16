@@ -18,7 +18,13 @@ export const HostedPrivacy: FC = () => (
     <p>
       Belay Kids companion stores a phone name, last connection time, family agreement and requests with replies on the family server.
       It keeps up to 50 open requests and the last 50 answered ones until you disconnect the phone. These records aren’t available to AI tools.
-      It doesn’t read apps, texts, browsing history or location.
+      It doesn’t collect installed apps, browsing history or location.
+    </p>
+    <p>
+      Optional companion text alerts require parent setup and consent on the child’s phone. The phone checks new SMS and MMS text locally.
+      It shares the check status and time, plus the kind of concern, direction and time of a flagged text. Message contents, phone numbers and
+      contacts stay on the phone. The server keeps up to 50 text alerts per companion for seven days. Turning alerts off on the parent page
+      or disconnecting the phone deletes those alerts. AI tools have no access to these records.
     </p>
     <p>
       A fully managed phone reports its installed apps, device health, the rules it received, and your child’s requests, including anything they write.
@@ -28,7 +34,7 @@ export const HostedPrivacy: FC = () => (
       location off. Existing phones keep their location settings.
     </p>
     <p>
-      Your choices can add screen time, calls and contacts, text counts and alerts, the domains apps look up, and mobile data usage. At the most
+      On fully managed phones you can add screen time, calls and contacts, text counts and alerts, the domains apps look up, and mobile data usage. At the most
       detailed text setting, an alert can include up to 280 characters of a flagged message. Your child can open <strong>What your parent can see</strong>{" "}
       on the phone to see which features you’ve enabled. <a href="https://github.com/brooker-fam/belay/blob/main/docs/privacy.md">What Belay collects</a>
     </p>

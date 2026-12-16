@@ -3,7 +3,7 @@ import { nameLine, sameName } from "../text.js";
 import { z } from "zod";
 import {
   cancelCompanionCode, createCompanionCode, listCompanions, pendingCompanionCodes,
-  replyToCompanion, revokeCompanion, setCompanionAgreement,
+  replyToCompanion, revokeCompanion, setCompanionAgreement, setCompanionTexts,
 } from "../companion/store.js";
 import type { Deps } from "../deps.js";
 import { fam, render, type WebEnv } from "./routes.js";
@@ -15,6 +15,10 @@ type WebContext = Context<WebEnv>;
 const text = (max: number) => z.string().trim().min(1).max(max);
 const code = z.object({ name: text(60).transform((s) => nameLine(s, 60)).pipe(z.string().min(1)) });
 const cancel = z.object({ hash: z.string().regex(/^[0-9a-f]{64}$/) });
+const texts = z.discriminatedUnion("enabled", [
+  z.strictObject({ _csrf: z.string(), enabled: z.literal("1") }),
+  z.strictObject({ _csrf: z.string(), enabled: z.literal("0"), confirm: z.literal("delete") }),
+]);
 const disconnect = z.object({ confirm: z.literal("remove") });
 const agreement = z.object({ agreement: z.string().trim().max(2000) });
 const answer = z.object({ reply: text(500), back: z.enum(["requests", "phone"]).optional() });
@@ -54,6 +58,13 @@ export function companionWebRoutes(deps: Deps, view: (c: WebContext) => View) {
     const phone = listCompanions(fam(c)).find((p) => p.id === c.req.param("id"));
     if (!phone) return gone(c);
     return render(c, <CompanionPage view={view(c)} phone={phone} saved={c.req.query("saved")} />);
+  });
+  app.post("/companions/:id/texts", async (c) => {
+    const form = texts.safeParse(await c.req.parseBody({ all: true }));
+    if (!form.success) return invalid(c, "Choose whether to enable alerts or confirm their deletion.");
+    const id = c.req.param("id");
+    if (!setCompanionTexts(fam(c), deps.now(), parent(c), id, form.data.enabled === "1")) return gone(c);
+    return c.redirect(`/companions/${id}#texts`);
   });
   app.post("/companions/:id/agreement", async (c) => {
     const form = agreement.safeParse(await c.req.parseBody({ all: true }));

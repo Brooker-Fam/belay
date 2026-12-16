@@ -16,7 +16,19 @@ Companion records aren't exposed to AI tools. A parent can choose to type inform
 into chat after consent. Help alerts can reach a subscribed parent's browser without
 the child's message text.
 
-The companion uses no device administrator and collects no location, apps, texts,
+[Optional text alerts](companion.md#text-alerts) start only after parent setup,
+on-phone consent and permission. An ongoing notification identifies checks. Built-in
+rules scan newly accessible SMS and MMS text locally. No AI service gets these alerts.
+The server receives check status and time, plus a random ID, risk category, direction
+and timestamp for each match. Message content, phone numbers and contacts aren't
+uploaded. The phone keeps its place in the message store, the time for a local
+support card and any pending alerts in private storage excluded from backup.
+Stopping locally discards its saved progress and pending alerts. The server keeps
+up to 50 alerts per phone, expires them at seven days during cleanup, and deletes
+them when a parent turns alerts off or disconnects the phone. Existing backups
+have their own retention.
+
+The companion uses no device administrator and collects no location, installed apps,
 calls, searches or usage. The sections below describe the fully managed app.
 
 ## What the phone collects (Phase 1)

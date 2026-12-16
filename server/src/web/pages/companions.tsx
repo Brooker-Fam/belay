@@ -2,6 +2,7 @@ import type { FC } from "hono/jsx";
 import type { Companion, CompanionRequest, createCompanionCode, pendingCompanionCodes } from "../../companion/store.js";
 import { formatDuration } from "../../time.js";
 import { Csrf, Layout, Notice, PostButton, Time, type View } from "../ui.js";
+import { CompanionTexts, TextSummary } from "./companion-texts.js";
 
 const inbox = "https://familylink.google.com/notifications";
 const title = {
@@ -29,7 +30,7 @@ export const NewCompanionPage: FC<{ view: View; pending: ReturnType<typeof pendi
         <PostButton view={view} action="/companions/cancel" kind="quiet" fields={{ hash: p.codeHash }}>Cancel code</PostButton>
       </div>
     ))}
-    <p class="muted small">Belay shares requests, replies and your agreement. Family Link handles downloads and screen time.</p>
+    <p class="muted small">Share requests, replies and your agreement. Text alerts are optional. Family Link handles downloads and screen time.</p>
   </Layout>
 );
 
@@ -55,6 +56,7 @@ export const CompanionSummary: FC<{ phone: Companion; view: View }> = ({ phone, 
     <h2 class="in-card"><a href={`/companions/${phone.id}`}><bdi>{phone.name}</bdi></a></h2>
     <p class="small muted">Belay Kids · Last sync <Time ms={phone.lastSync} tz={view.tz} /></p>
     {phone.pending > 0 && <p><a href="/requests">{phone.requests.some(r => r.kind === "help" && r.reply === null) ? "Help requested" : `${phone.pending} waiting for you`}</a></p>}
+    <TextSummary phone={phone} view={view} />
     <a href={`/companions/${phone.id}`}>{phone.agreement ? "View agreement and replies" : "Set a family agreement"}</a>
   </section>
 );
@@ -118,6 +120,7 @@ export const CompanionPage: FC<{ phone: Companion; view: View; saved?: string }>
     {saved === "agreement" && <Notice>Saved. The phone will see the agreement on its next sync.</Notice>}
     {saved === "reply" && <Notice>Reply saved for the next sync.</Notice>}
     <CompanionInbox phones={[phone]} view={view} back="phone" />
+    <CompanionTexts phone={phone} view={view} />
     <form class="stack card" method="post" action={`/companions/${phone.id}/agreement`}>
       <Csrf view={view} />
       <label for="agreement">Family agreement</label>
@@ -129,11 +132,14 @@ export const CompanionPage: FC<{ phone: Companion; view: View; saved?: string }>
         {view.chat && <a href={"/chat?new=1&guide=companion"}>Draft with Belay chat</a>}
       </div>
     </form>
-    <p><a href={inbox}>Play approvals</a> · <a href="/settings#notifications">Help notifications</a></p>
+    <p><a href={inbox}>Play approvals</a> · <a href="/settings#notifications">Notification settings</a></p>
     <details class="card">
       <summary>What Belay can see</summary>
-      <p>This phone shares its name, last sync, agreement and messages sent inside Belay Kids. Belay can’t see its location, texts, installed apps or browsing history.</p>
-      <p>Disconnecting deletes this agreement and request history from Belay. Family Link stays on.</p>
+      <p>
+        This phone shares its name, last sync, agreement and messages sent inside Belay Kids. Optional text alerts share the type of concern,
+        direction and time. SMS and MMS content, contacts, location, installed apps and browsing history stay private.
+      </p>
+      <p>Disconnecting deletes this agreement, request history and any text alerts from Belay. Family Link stays on.</p>
       <form method="post" action={`/companions/${phone.id}/disconnect`} class="stack">
         <Csrf view={view} />
         <label><input type="checkbox" name="confirm" value="remove" required /> Delete this phone’s Belay Kids history</label>
