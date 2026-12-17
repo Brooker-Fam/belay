@@ -344,14 +344,20 @@ parent server. A routine text, a simulated incoming text from 988 and messages
 before consent or during pause didn't add alerts. Stopping on the phone paused
 reporting. Disabling and re-enabling on the parent page cleared history and
 required a new choice on the phone. The offline opt-in test included a new
-message received before reconnecting.
+message received before reconnecting. Revoking SMS access changed both screens
+to **Permission needed**.
+
+Google Messages also recorded outgoing SMS in the emulator. An invented school
+name triggered a sent personal information alert with a full international
+number. The same text to the emulator's placeholder number without a leading
+plus was skipped. Belay skips addresses it cannot identify as full phone numbers.
 
 The preview uses [WorkManager periodic work](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work)
 with a network constraint plus a check at app sync. Delivery can be delayed.
 It checks the current session before opening message content. Android's SMS
 permission is hard restricted and installer-dependent. This emulator test
 doesn't establish permission eligibility on a supervised Android 17 phone,
-coverage of sent messages, MMS or RCS, or eligibility for
+carrier delivery, MMS or RCS coverage, or eligibility for
 [Google Play distribution](https://support.google.com/googleplay/android-developer/answer/10208820?hl=en).
 
 On Android 17, [ProviderUtil](https://android.googlesource.com/platform/packages/providers/TelephonyProvider/+/refs/tags/android-17.0.0_r1/src/com/android/providers/telephony/ProviderUtil.java#97)
